@@ -2,11 +2,14 @@
 import { appendFileSync, existsSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { isAbsolute, join, relative, resolve } from 'node:path';
 import { applyBaseline, BASELINE_FILE, loadBaseline, writeBaseline } from './baseline.js';
+import { type ChangeMode, changedFiles } from './changed.js';
 import { createDemoProject, removeOnSignal } from './demo.js';
 import { renderFixes } from './fixes.js';
 import { explainGitHubError, postPrFeedback, prContextFromEnv } from './github.js';
 import { failingFindings } from './grade.js';
 import { DEFAULT_HISTORY_DEPTH } from './history.js';
+import { type HookKind, runHook } from './hook.js';
+import { setupHooks } from './hooks-setup.js';
 import { CATEGORY_IDS, runDoctor } from './index.js';
 import { runInit } from './init.js';
 import { runLiveScan } from './live.js';
@@ -24,6 +27,7 @@ const HELP = `
   ${bold('Usage')}
     npx launch-doctor [folder] [options]
     npx launch-doctor init [folder]     Create .launchdoctorignore and a GitHub Actions workflow
+    npx launch-doctor init --hooks      Set up hooks that check every AI edit and every commit
     npx launch-doctor scan <url>        Check your deployed site (exposed files, source maps, open Supabase tables, headers)
     npx launch-doctor mcp               Start an MCP server so Claude Code, Cursor and other AI tools can run checks
 
@@ -47,6 +51,8 @@ const HELP = `
                           tag or commit) instead of the folder, and ignore inline ignore comments on
                           lines changed since then. The GitHub Action uses it so a pull request
                           can't silence its own findings
+    --changed             Only report on files changed since the last commit (fast, for hooks)
+    --staged              Only report on files staged for the next commit (for a pre-commit hook)
     --demo                Scan a built-in sample app full of mistakes
     -h, --help            Show this help
     -v, --version         Show the version
@@ -87,12 +93,18 @@ interface Args {
   prComment: boolean;
   updateBaseline: boolean;
   baseline: boolean;
+  changeMode?: ChangeMode;
   configFrom?: string;
   history: boolean;
   historyDepth: number;
   demo: boolean;
   help: boolean;
   version: boolean;
+}
+
+function setChangeMode(current: ChangeMode | undefined, next: ChangeMode): ChangeMode {
+  if (current && current !== next) fail('Use either --changed or --staged, not both');
+  return next;
 }
 
 function parseArgs(argv: string[]): Args {
@@ -128,6 +140,8 @@ function parseArgs(argv: string[]): Args {
     else if (a === '--no-file') args.writeFile = false;
     else if (a === '--update-baseline') args.updateBaseline = true;
     else if (a === '--no-baseline') args.baseline = false;
+    else if (a === '--changed') args.changeMode = setChangeMode(args.changeMode, 'changed');
+    else if (a === '--staged') args.changeMode = setChangeMode(args.changeMode, 'staged');
     else if (a === '--config-from') args.configFrom = value();
     else if (a.startsWith('--config-from=')) args.configFrom = a.slice(14);
     else if (a === '--history') args.history = true;
@@ -196,14 +210,50 @@ function fail(message: string): never {
 }
 
 function init(argv: string[]): void {
-  const extra = argv.filter((a) => a.startsWith('-'));
-  if (extra.length) fail(`init doesn't take options (got ${extra.join(' ')})`);
-  if (argv.length > 1) fail('init takes at most one folder');
-  const root = resolve(argv[0] ?? '.');
+  const hooks = argv.includes('--hooks');
+  const rest = argv.filter((a) => a !== '--hooks');
+  const extra = rest.filter((a) => a.startsWith('-'));
+  if (extra.length) fail(`init only takes --hooks (got ${extra.join(' ')})`);
+  if (rest.length > 1) fail('init takes at most one folder');
+  const root = resolve(rest[0] ?? '.');
   if (!existsSync(root) || !statSync(root).isDirectory()) fail(`Folder not found: ${root}`);
+  if (hooks) {
+    const result = setupHooks(root);
+    for (const f of result.created)
+      process.stdout.write(`  created  ${f}
+`);
+    for (const f of result.updated)
+      process.stdout.write(`  updated  ${f} ${dim('(a launch-doctor hook was added; your other settings are untouched)')}
+`);
+    for (const [f, why] of result.skipped)
+      process.stdout.write(`  skipped  ${f} ${dim(`(${why})`)}
+`);
+    return;
+  }
   const { created, skipped } = runInit(root);
   for (const f of created) process.stdout.write(`  created  ${f}\n`);
   for (const f of skipped) process.stdout.write(`  skipped  ${f} ${dim('(already exists)')}\n`);
+}
+
+/** The JSON an AI tool sends to a hook on stdin. A terminal has nothing to send. */
+async function readStdin(): Promise<string> {
+  if (process.stdin.isTTY) return '';
+  const chunks: Buffer[] = [];
+  for await (const chunk of process.stdin) chunks.push(chunk as Buffer);
+  return Buffer.concat(chunks).toString('utf8');
+}
+
+async function hook(argv: string[]): Promise<void> {
+  const kind = argv[0];
+  if (kind !== 'claude' && kind !== 'cursor') {
+    fail(
+      'hook needs the tool it runs for: "launch-doctor hook claude" or "launch-doctor hook cursor". Set both up with "launch-doctor init --hooks".',
+    );
+  }
+  const result = await runHook(kind as HookKind, await readStdin());
+  if (result.stdout) process.stdout.write(result.stdout);
+  if (result.stderr) process.stderr.write(result.stderr);
+  process.exitCode = result.exitCode;
 }
 
 const MCP_HELP = `
@@ -367,6 +417,7 @@ async function main(): Promise<void> {
   if (process.argv[2] === 'init') return init(process.argv.slice(3));
   if (process.argv[2] === 'scan') return scan(process.argv.slice(3));
   if (process.argv[2] === 'mcp') return mcp(process.argv.slice(3));
+  if (process.argv[2] === 'hook') return hook(process.argv.slice(3));
   const args = parseArgs(process.argv.slice(2));
   if (args.help) {
     process.stdout.write(HELP);
@@ -404,9 +455,28 @@ async function main(): Promise<void> {
     }
   }
 
+  let onlyFiles: string[] | undefined;
+  if (args.changeMode) {
+    const flag = `--${args.changeMode}`;
+    if (args.demo) fail(`${flag} needs a real project folder, not --demo`);
+    for (const [on, name] of [
+      [args.updateBaseline, '--update-baseline'],
+      [args.prComment, '--pr-comment'],
+      [args.history, '--history'],
+    ] as const) {
+      if (on) fail(`${flag} reports on some files only, so it can't be used with ${name}`);
+    }
+    const files = changedFiles(root, args.changeMode);
+    if (!files) fail(`${flag} needs a folder inside a git repository`);
+    onlyFiles = files;
+    // A partial report must not overwrite LAUNCH_FIXES.md, which describes the whole project.
+    if (!args.out) args.writeFile = false;
+  }
+
   let report: Report;
   try {
     report = await runDoctor(root, {
+      onlyFiles,
       offline: args.offline,
       domain: args.domain,
       only: args.only,

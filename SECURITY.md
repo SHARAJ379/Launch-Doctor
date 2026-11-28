@@ -34,7 +34,7 @@ Launch Doctor reads projects that may not be yours or may not be trustworthy, so
   - **MCP server:** the same requests as the CLI, made by its `scan_project` and `scan_url` tools.
 
   `--demo` makes no network requests.
-- **Writing outside the expected places.** Files written anywhere other than `LAUNCH_FIXES.md`, the `--out` / `--sarif` targets, `.launchdoctor-baseline.json`, the files created by `init`, or the `GITHUB_STEP_SUMMARY` and `GITHUB_OUTPUT` files. This includes path traversal through crafted file names.
+- **Writing outside the expected places.** Files written anywhere other than `LAUNCH_FIXES.md`, the `--out` / `--sarif` targets, `.launchdoctor-baseline.json`, the files created by `init` (with `init --hooks`: `.claude/settings.json`, `.cursor/hooks.json` and the git `pre-commit` hook, which are merged into rather than replaced), or the `GITHUB_STEP_SUMMARY` and `GITHUB_OUTPUT` files. This includes path traversal through crafted file names.
 - **Denial of service.** A small, crafted project that makes a scan hang or use huge amounts of memory.
 
 These are **not** security bugs (please open a normal issue instead):

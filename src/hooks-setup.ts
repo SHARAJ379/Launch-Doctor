@@ -1,0 +1,154 @@
+import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
+import { findGitRoot, git } from './project.js';
+
+export interface HookSetupResult {
+  created: string[];
+  /** Existing files that a launch-doctor hook was added to. */
+  updated: string[];
+  /** [file, why] for everything left alone. */
+  skipped: [string, string][];
+}
+
+/** `--yes` so npx never stops to ask for permission when an AI tool or git runs it without a terminal. */
+const CLAUDE_COMMAND = 'npx --yes launch-doctor hook claude';
+const CURSOR_COMMAND = 'npx --yes launch-doctor hook cursor';
+
+type Json = Record<string, unknown>;
+const isObject = (v: unknown): v is Json => !!v && typeof v === 'object' && !Array.isArray(v);
+
+/** Read a JSON file. `null` = it doesn't exist, `'invalid'` = it isn't a JSON object. */
+function readJson(path: string): Json | null | 'invalid' {
+  if (!existsSync(path)) return null;
+  try {
+    const v = JSON.parse(readFileSync(path, 'utf8'));
+    return isObject(v) ? v : 'invalid';
+  } catch {
+    return 'invalid';
+  }
+}
+
+function writeJson(path: string, data: Json): void {
+  mkdirSync(dirname(path), { recursive: true });
+  writeFileSync(path, `${JSON.stringify(data, null, 2)}\n`);
+}
+
+/** Does this hook list already run a launch-doctor hook command? */
+const hasOurCommand = (entries: unknown, command: string): boolean => JSON.stringify(entries ?? null).includes(command);
+
+/** .claude/settings.json: a PostToolUse hook that checks every file Claude Code writes or edits. */
+function setupClaude(root: string, result: HookSetupResult): void {
+  const rel = '.claude/settings.json';
+  const path = join(root, rel);
+  const settings = readJson(path);
+  if (settings === 'invalid')
+    return void result.skipped.push([rel, "it isn't a valid JSON object, so it was left alone"]);
+  const data: Json = settings ?? {};
+  const hooks = data.hooks ?? {};
+  if (!isObject(hooks)) return void result.skipped.push([rel, '"hooks" has an unexpected shape, so it was left alone']);
+  const post = hooks.PostToolUse ?? [];
+  if (!Array.isArray(post))
+    return void result.skipped.push([rel, '"hooks.PostToolUse" has an unexpected shape, so it was left alone']);
+  if (hasOurCommand(post, CLAUDE_COMMAND)) return void result.skipped.push([rel, 'already set up']);
+  post.push({ matcher: 'Write|Edit|MultiEdit', hooks: [{ type: 'command', command: CLAUDE_COMMAND, timeout: 60 }] });
+  writeJson(path, { ...data, hooks: { ...hooks, PostToolUse: post } });
+  (settings === null ? result.created : result.updated).push(rel);
+}
+
+/** .cursor/hooks.json: a stop hook that checks the files the agent changed before it finishes. */
+function setupCursor(root: string, result: HookSetupResult): void {
+  const rel = '.cursor/hooks.json';
+  const path = join(root, rel);
+  const config = readJson(path);
+  if (config === 'invalid')
+    return void result.skipped.push([rel, "it isn't a valid JSON object, so it was left alone"]);
+  const data: Json = config ?? {};
+  const hooks = data.hooks ?? {};
+  if (!isObject(hooks)) return void result.skipped.push([rel, '"hooks" has an unexpected shape, so it was left alone']);
+  const stop = hooks.stop ?? [];
+  if (!Array.isArray(stop))
+    return void result.skipped.push([rel, '"hooks.stop" has an unexpected shape, so it was left alone']);
+  if (hasOurCommand(stop, CURSOR_COMMAND)) return void result.skipped.push([rel, 'already set up']);
+  stop.push({ command: CURSOR_COMMAND, timeout: 60 });
+  writeJson(path, { version: 1, ...data, hooks: { ...hooks, stop } });
+  (config === null ? result.created : result.updated).push(rel);
+}
+
+const MARK_START = '# >>> launch-doctor (added by "launch-doctor init --hooks") >>>';
+const MARK_END = '# <<< launch-doctor <<<';
+
+/**
+ * The block added to the pre-commit hook. Only exit code 1 (critical problems in the staged files)
+ * stops the commit. If the tool itself fails (no network for npx, for example) the commit goes ahead.
+ */
+export function preCommitBlock(projectDir: string): string {
+  const dir = projectDir ? ` "${projectDir}"` : '';
+  return [
+    MARK_START,
+    '# Quiet when everything is fine: the report is only shown if something is wrong.',
+    `launch_doctor_output=$(npx --yes launch-doctor${dir} --staged --ci --no-file 2>&1)`,
+    'launch_doctor_status=$?',
+    'if [ "$launch_doctor_status" -ne 0 ]; then',
+    '  printf "%s\\n" "$launch_doctor_output" >&2',
+    'fi',
+    'if [ "$launch_doctor_status" -eq 1 ]; then',
+    '  echo "Launch Doctor found critical problems in the files you are committing. Fix them, or commit anyway with: git commit --no-verify" >&2',
+    '  exit 1',
+    'fi',
+    MARK_END,
+    '',
+  ].join('\n');
+}
+
+/** A hook script a POSIX shell can run (so the block can be added to it). */
+const SHELL_SHEBANG = /^#!\s*(?:\/usr\/bin\/env\s+(?:-S\s+)?)?(?:\S*\/)?(?:sh|bash|zsh|dash|ash)\b/;
+
+/** .git/pre-commit (or wherever core.hooksPath points): checks the staged files. */
+function setupPreCommit(root: string, result: HookSetupResult): void {
+  const gitRoot = findGitRoot(root);
+  if (!gitRoot) return void result.skipped.push(['pre-commit hook', "this folder isn't in a git repository"]);
+  const hooksPath = git(root, ['rev-parse', '--git-path', 'hooks'])?.trim();
+  if (!hooksPath) return void result.skipped.push(['pre-commit hook', "couldn't find the git hooks folder"]);
+  const file = resolve(root, hooksPath, 'pre-commit');
+  const shown = relative(root, file).replace(/\\/g, '/');
+  const label = shown.startsWith('..') || isAbsolute(shown) ? file : shown;
+  // When the project is a subfolder of the repository, tell the CLI which folder to check.
+  // Real paths on both sides: git and the shell may spell the same folder differently (symlinks, Windows short names).
+  const projectDir = relative(realpathSync.native(gitRoot), realpathSync.native(root)).replace(/\\/g, '/');
+  const block = preCommitBlock(projectDir);
+
+  if (!existsSync(file)) {
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(file, `#!/bin/sh\n${block}`);
+    try {
+      chmodSync(file, 0o755);
+    } catch {
+      // Windows has no file modes; Git for Windows runs the hook anyway.
+    }
+    return void result.created.push(label);
+  }
+  const text = readFileSync(file, 'utf8');
+  if (text.includes(MARK_START)) return void result.skipped.push([label, 'already set up']);
+  const lines = text.split('\n');
+  const hasShebang = lines[0]!.startsWith('#!');
+  if (hasShebang && !SHELL_SHEBANG.test(lines[0]!)) {
+    return void result.skipped.push([
+      label,
+      'it is not a shell script, so add "npx launch-doctor --staged --ci --no-file" to it yourself',
+    ]);
+  }
+  // Right after the shebang, so a later "exit 0" in the existing hook can't skip it.
+  const head = hasShebang ? [lines[0]!] : [];
+  const rest = hasShebang ? lines.slice(1) : lines;
+  writeFileSync(file, [...head, block.trimEnd(), ...rest].join('\n'));
+  result.updated.push(label);
+}
+
+/** Set up the Claude Code hook, the Cursor hook and the git pre-commit hook. Existing files are merged into, never replaced. */
+export function setupHooks(root: string): HookSetupResult {
+  const result: HookSetupResult = { created: [], updated: [], skipped: [] };
+  setupClaude(root, result);
+  setupCursor(root, result);
+  setupPreCommit(root, result);
+  return result;
+}

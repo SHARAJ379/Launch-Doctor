@@ -59,6 +59,9 @@ export async function runDoctor(root: string, options: Options = {}): Promise<Re
   const unknown = [...(options.only ?? []), ...(options.skip ?? [])].filter((id) => !CATEGORY_IDS().includes(id));
   if (unknown.length)
     throw new Error(`Unknown category: ${unknown.join(', ')}. Use one of: ${CATEGORY_IDS().join(', ')}`);
+  // Reporting on a few files is for quick checks, so it never waits for DNS.
+  if (options.onlyFiles) options = { ...options, offline: true };
+  const only = options.onlyFiles ? new Set(options.onlyFiles) : null;
   const ctx = new ProjectContext(root, options);
   const categories: CategoryResult[] = [];
   let ignored = 0;
@@ -97,6 +100,16 @@ export async function runDoctor(root: string, options: Options = {}): Promise<Re
         }
         if (history.truncated) out.passed.push('Git history scan stopped early because the history is very large');
       }
+    }
+    // Reporting on some files only: keep findings in those files. "Passed" lines and the checklist describe
+    // the whole project, so they would mislead here.
+    if (only) {
+      out = {
+        ...out,
+        findings: out.findings.filter((f) => f.location && only.has(f.location.file)),
+        manual: [],
+        passed: [],
+      };
     }
     // Inline: a "launch-doctor-ignore <id>" comment on the finding's line or the line above.
     const inline = out.findings.filter((f) => isInlineIgnored(ctx, f));
@@ -140,6 +153,7 @@ export async function runDoctor(root: string, options: Options = {}): Promise<Re
     ignored,
     unknownIgnoreIds,
     ...(ctx.nestedRepos.length ? { nestedRepos: ctx.nestedRepos } : {}),
+    ...(options.onlyFiles ? { partial: { files: options.onlyFiles } } : {}),
     ...summary,
     categories,
     generatedAt: new Date().toISOString(),
