@@ -44,8 +44,9 @@ const HELP = `
     --update-baseline     Save today's findings to .launchdoctor-baseline.json as accepted
     --no-baseline         Ignore .launchdoctor-baseline.json and show every finding
     --config-from <ref>   Read .launchdoctorignore and the baseline from this git ref (a branch,
-                          tag or commit) instead of the folder. The GitHub Action uses it so a
-                          pull request can't silence its own findings
+                          tag or commit) instead of the folder, and ignore inline ignore comments on
+                          lines changed since then. The GitHub Action uses it so a pull request
+                          can't silence its own findings
     --demo                Scan a built-in sample app full of mistakes
     -h, --help            Show this help
     -v, --version         Show the version

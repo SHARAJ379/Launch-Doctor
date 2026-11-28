@@ -40,8 +40,11 @@ export function isInlineIgnored(ctx: ProjectContext, f: Finding): boolean {
   const file = ctx.file(loc.file);
   if (!file) return false;
   const lines = file.content.split(/\r?\n/);
-  for (const text of [lines[loc.line - 1], lines[loc.line - 2]]) {
+  for (const lineNo of [loc.line, loc.line - 1]) {
+    const text = lines[lineNo - 1];
     if (!text) continue;
+    // With --config-from, a comment on a line added since that ref is not trusted (a pull request could add it).
+    if (ctx.addedSinceConfigRef(loc.file, lineNo)) continue;
     for (const m of text.matchAll(INLINE_IGNORE)) {
       if (m[1]!.split(/\s*,\s*/).includes(f.id)) return true;
     }
