@@ -355,6 +355,36 @@ test('a write policy open to any signed-in user is a warning', async () => {
   assert.ok(!findingFor(r, 'supabase-open-policy'));
 });
 
+test('a read policy open to any signed-in user is a warning', async () => {
+  for (const sql of [
+    'create policy "read" on posts for select to authenticated using (true);',
+    'create policy "read" on public.posts for select to "authenticated" using ( true );',
+    'CREATE POLICY read ON "public"."posts" AS PERMISSIVE FOR SELECT TO authenticated USING (true);',
+  ]) {
+    const r = await policyReport(sql);
+    const f = findingFor(r, 'supabase-signed-in-read-policy');
+    assert.equal(f?.severity, 'warning', sql);
+    assert.match(f!.title, /any signed-in user can read every row in posts/);
+    assert.equal(f!.location?.file, 'supabase/migrations/001.sql');
+    assert.equal(f!.location?.line, 3);
+    assert.match(f!.fixPrompt, /auth\.uid\(\)\) = user_id/);
+    assert.match(f!.fixPrompt, /supabase\/migrations\/001\.sql/);
+    assert.ok(!findingFor(r, 'supabase-signed-in-write-policy'), sql);
+    assert.ok(!findingFor(r, 'supabase-open-policy'), sql);
+  }
+});
+
+test('signed-in read policies that check the owner, or that include anon, are not this finding', async () => {
+  const owner = await policyReport(
+    'create policy "own" on posts for select to authenticated using ((select auth.uid()) = user_id);',
+  );
+  assert.ok(!findingFor(owner, 'supabase-signed-in-read-policy'));
+  // Readable by signed-out visitors too: that is the public-read checklist item, not this warning.
+  const both = await policyReport('create policy "read" on posts for select to anon, authenticated using (true);');
+  assert.ok(!findingFor(both, 'supabase-signed-in-read-policy'));
+  assert.ok(category(both, 'database').manual.some((m) => m.id === 'supabase-public-read'));
+});
+
 test('service_role policies are ignored and public reads go on the checklist', async () => {
   const r = await policyReport(
     'create policy "svc" on posts for all to service_role using (true);\ncreate policy "read" on posts for select to anon using (true);',

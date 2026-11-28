@@ -20,6 +20,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - `supabase-getsession-server`: `supabase.auth.getSession()` trusted in server code without `getClaims()` or `getUser()`.
   - Checklist: try to open another user's data with a second test account.
 - The demo app has an admin page that is only protected in the browser.
+- `supabase-signed-in-read-policy` (warning): a Supabase policy like `for select to authenticated using (true)`, which lets anyone who creates an account read every row. The fix prompt replaces it with an owner check (`auth.uid() = user_id`).
 - `--config-from <ref>` reads `.launchdoctorignore` and `.launchdoctor-baseline.json` from a git branch, tag or commit instead of the folder. A ref that doesn't exist is an error, not a silent pass.
 
 ### Security

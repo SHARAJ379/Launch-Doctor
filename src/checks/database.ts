@@ -80,9 +80,10 @@ function analyzeSupabaseSql(files: SourceFile[]) {
       else rls.delete(name);
     }
 
-    const policyRe = /create\s+policy\s+("([^"]+)"|(\w+))\s+on\s+(?:"?\w+"?\s*\.\s*)?"?(\w+)"?([\s\S]*?);/gi;
+    const policyRe = /create\s+policy\s+("([^"]+)"|(\w+))\s+on\s+(?:"?(\w+)"?\s*\.\s*)?"?(\w+)"?([\s\S]*?);/gi;
     while ((m = policyRe.exec(sql))) {
-      const body = m[5] ?? '';
+      const schema = (m[4] ?? 'public').toLowerCase();
+      const body = m[6] ?? '';
       const open = /(?:using|with\s+check)\s*\(\s*true\s*\)/i.test(body);
       if (!open) continue;
       // No "to ..." clause means the policy applies to everyone (public).
@@ -98,11 +99,12 @@ function analyzeSupabaseSql(files: SourceFile[]) {
       if (writes && toEveryone) kind = 'open-write';
       else if (writes && toSignedIn) kind = 'signed-in-write';
       else if (!writes && toEveryone) kind = 'public-read';
+      else if (!writes && toSignedIn && schema !== 'storage') kind = 'signed-in-read';
       if (kind) {
         policies.push({
           kind,
           name: m[2] ?? m[3] ?? 'policy',
-          table: m[4]!.toLowerCase(),
+          table: m[5]!.toLowerCase(),
           loc: { file: file.path, line: lineAt(sql, m.index) },
         });
       }
@@ -114,8 +116,11 @@ function analyzeSupabaseSql(files: SourceFile[]) {
 }
 
 interface PolicyInfo {
-  /** open-write: anyone can write · signed-in-write: any signed-in user can write every row · public-read: anyone can read */
-  kind: 'open-write' | 'signed-in-write' | 'public-read';
+  /**
+   * open-write: anyone can write · signed-in-write: any signed-in user can write every row ·
+   * public-read: anyone can read · signed-in-read: any signed-in user can read every row
+   */
+  kind: 'open-write' | 'signed-in-write' | 'public-read' | 'signed-in-read';
   name: string;
   table: string;
   loc: Location;
@@ -129,6 +134,7 @@ export const databaseCheck: Check = {
     'supabase-rls-missing',
     'supabase-open-policy',
     'supabase-signed-in-write-policy',
+    'supabase-signed-in-read-policy',
     'supabase-public-read',
     'supabase-rls-dashboard',
     'firebase-open-rules',
@@ -198,6 +204,23 @@ export const databaseCheck: Check = {
           fixPrompt:
             `In ${where(p.loc)} the Supabase policy "${p.name}" on "${p.table}" lets any authenticated user write any row (using/with check (true)). ` +
             `Please change it so users can only change rows they own (e.g. using (auth.uid() = user_id) with check (auth.uid() = user_id)), adding a user_id column if the table needs one.`,
+        });
+      }
+      for (const p of policies.filter((x) => x.kind === 'signed-in-read').slice(0, 3)) {
+        out.findings.push({
+          id: 'supabase-signed-in-read-policy',
+          severity: 'warning',
+          title: `Supabase policy "${p.name}": any signed-in user can read every row in ${p.table}`,
+          why:
+            'The policy is limited to signed-in users, but its rule is "true". Anyone who creates a free account can read every row, ' +
+            "including other people's data. This is how many AI-built apps have leaked their users' emails, messages and orders.",
+          location: p.loc,
+          fixPrompt:
+            `In ${where(p.loc)} the Supabase policy "${p.name}" on "${p.table}" is "for select to authenticated using (true)", so any signed-in user can read every row. ` +
+            `Please write a new SQL migration that drops it and creates a policy that only lets users read their own rows: ` +
+            `create policy "Users read their own ${p.table}" on public.${p.table} for select to authenticated using ((select auth.uid()) = user_id); ` +
+            `adding a user_id uuid column (references auth.users, default auth.uid()) if the table doesn't have one. ` +
+            `If every signed-in user really is meant to see every row (for example a shared list of categories), keep the policy, tell me so, and explain why that data is safe to share.`,
         });
       }
       const publicReadTables = [...new Set(policies.filter((x) => x.kind === 'public-read').map((x) => x.table))];
