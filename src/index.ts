@@ -143,7 +143,7 @@ export async function runDoctor(root: string, options: Options = {}): Promise<Re
   };
 
   if (options.baseline !== false) {
-    const baseline = loadBaseline(ctx.root);
+    const baseline = loadBaseline(ctx.root, options.configFrom);
     if (baseline) applyBaseline(report, baseline);
   }
   return report;

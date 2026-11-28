@@ -101,6 +101,11 @@ export interface Options {
   skip?: string[];
   /** Load .launchdoctor-baseline.json if present (default true). */
   baseline?: boolean;
+  /**
+   * Read .launchdoctorignore and .launchdoctor-baseline.json from this git ref (a branch, tag or commit)
+   * instead of the working folder. Used on pull requests, so the pull request can't silence its own findings.
+   */
+  configFrom?: string;
   /** Also scan git history for removed keys (opt-in). depth = how many commits. */
   history?: { depth: number };
 }

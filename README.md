@@ -237,6 +237,7 @@ npx launch-doctor mcp
 | `--history-depth <n>` | `500` | How many commits `--history` reads |
 | `--update-baseline` | off | Save today's findings to `.launchdoctor-baseline.json` as accepted |
 | `--no-baseline` | off | Ignore `.launchdoctor-baseline.json` and show every finding |
+| `--config-from <ref>` | off | Read `.launchdoctorignore` and `.launchdoctor-baseline.json` from this git ref (branch, tag or commit) instead of the folder. The GitHub Action passes the pull request's base commit |
 | `--demo` | off | Scan a built-in sample app full of mistakes |
 | `-h`, `--help` | | Show help |
 | `-v`, `--version` | | Show the version |
@@ -338,6 +339,7 @@ The Launch Doctor GitHub Action reviews each pull request like a teammate would:
 - **Inline comments** on the lines the pull request adds, each with the plain-English risk, a fix prompt you can paste into your AI tool, and the `launch-doctor-ignore` comment that silences it.
 - **One summary comment** with the grade, what this pull request added, what was already in the project, and the category scorecard. It is edited in place on every push, not posted again.
 - Findings that were already commented on are not repeated, findings in `.launchdoctor-baseline.json` are left out, and each run posts at most 20 inline comments (the rest are listed in the summary).
+- `.launchdoctorignore` and `.launchdoctor-baseline.json` are read from the base branch (with `--config-from`), not from the pull request, so a pull request can't silence its own findings by adding lines to them. An ignore or baseline change takes effect once it is merged. Inline `launch-doctor-ignore` comments are part of the code, so they are still read from the pull request: review them like any other change.
 
 ```yaml
 name: Launch Doctor
