@@ -456,7 +456,7 @@ export const secretsCheck: Check = {
     for (const m of ctx.find(PUBLIC_VAR_RE, (f) => isCodeFile(f) || isEnvPath(f.path), 200_000)) {
       const full = m.match[0];
       if (!isSensitivePublicName(m.match[2]!) || publicHits.has(full)) continue;
-      // NEXT_PUBLIC_AUTH_PASSWORD=true or process.env.NEXT_PUBLIC_X === 'true': a switch, not a secret.
+      // A variable that is set to, or compared with, true / false / a number is a switch, not a secret.
       if (FLAG_USE.test(m.file.content.slice(m.index + full.length, m.index + full.length + 60))) continue;
       publicHits.set(full, at(m));
     }
