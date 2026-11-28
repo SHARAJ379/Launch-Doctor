@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import type { ProjectContext } from './project.js';
+import { type ProjectContext, readAtRef } from './project.js';
 import type { Finding, Report } from './types.js';
 
 export const BASELINE_FILE = '.launchdoctor-baseline.json';
@@ -35,14 +35,22 @@ export function fingerprint(ctx: ProjectContext, f: Finding): string {
   return `${f.id}|${file}|${hash}`;
 }
 
-/** Fingerprints in the project's baseline file, or null if there is none (or it can't be read). */
-export function loadBaseline(root: string): Set<string> | null {
-  let raw: string;
-  try {
-    raw = readFileSync(join(root, BASELINE_FILE), 'utf8');
-  } catch {
-    return null;
+/**
+ * Fingerprints in the project's baseline file, or null if there is none (or it can't be read).
+ * With `configFrom`, the file is read from that git ref instead of the working folder.
+ */
+export function loadBaseline(root: string, configFrom?: string): Set<string> | null {
+  let raw: string | null;
+  if (configFrom) {
+    raw = readAtRef(root, configFrom, BASELINE_FILE);
+  } else {
+    try {
+      raw = readFileSync(join(root, BASELINE_FILE), 'utf8');
+    } catch {
+      return null;
+    }
   }
+  if (raw === null) return null;
   try {
     const data = JSON.parse(raw) as Partial<BaselineFile>;
     return new Set((data.findings ?? []).map((e) => e.fingerprint).filter((f): f is string => typeof f === 'string'));

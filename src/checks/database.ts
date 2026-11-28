@@ -3,6 +3,7 @@ import { isTestPath, type ProjectContext, type SourceFile } from '../project.js'
 import type { Check, Location } from '../types.js';
 import { lineAt, plural } from '../util.js';
 import { appCode, at, emptyOutput, notApplicable, where } from './common.js';
+import { analyzeStorage, PRIVATE_BUCKET_NAME } from './supabase-storage.js';
 
 // ---------- Convex ----------
 
@@ -80,9 +81,12 @@ function analyzeSupabaseSql(files: SourceFile[]) {
       else rls.delete(name);
     }
 
-    const policyRe = /create\s+policy\s+("([^"]+)"|(\w+))\s+on\s+(?:"?\w+"?\s*\.\s*)?"?(\w+)"?([\s\S]*?);/gi;
+    const policyRe = /create\s+policy\s+("([^"]+)"|(\w+))\s+on\s+(?:"?(\w+)"?\s*\.\s*)?"?(\w+)"?([\s\S]*?);/gi;
     while ((m = policyRe.exec(sql))) {
-      const body = m[5] ?? '';
+      const schema = (m[4] ?? 'public').toLowerCase();
+      // Storage policies (storage.objects) are judged by the storage check, which knows about buckets.
+      if (schema === 'storage') continue;
+      const body = m[6] ?? '';
       const open = /(?:using|with\s+check)\s*\(\s*true\s*\)/i.test(body);
       if (!open) continue;
       // No "to ..." clause means the policy applies to everyone (public).
@@ -98,11 +102,12 @@ function analyzeSupabaseSql(files: SourceFile[]) {
       if (writes && toEveryone) kind = 'open-write';
       else if (writes && toSignedIn) kind = 'signed-in-write';
       else if (!writes && toEveryone) kind = 'public-read';
+      else if (!writes && toSignedIn) kind = 'signed-in-read';
       if (kind) {
         policies.push({
           kind,
           name: m[2] ?? m[3] ?? 'policy',
-          table: m[4]!.toLowerCase(),
+          table: m[5]!.toLowerCase(),
           loc: { file: file.path, line: lineAt(sql, m.index) },
         });
       }
@@ -114,8 +119,11 @@ function analyzeSupabaseSql(files: SourceFile[]) {
 }
 
 interface PolicyInfo {
-  /** open-write: anyone can write · signed-in-write: any signed-in user can write every row · public-read: anyone can read */
-  kind: 'open-write' | 'signed-in-write' | 'public-read';
+  /**
+   * open-write: anyone can write · signed-in-write: any signed-in user can write every row ·
+   * public-read: anyone can read · signed-in-read: any signed-in user can read every row
+   */
+  kind: 'open-write' | 'signed-in-write' | 'public-read' | 'signed-in-read';
   name: string;
   table: string;
   loc: Location;
@@ -129,8 +137,12 @@ export const databaseCheck: Check = {
     'supabase-rls-missing',
     'supabase-open-policy',
     'supabase-signed-in-write-policy',
+    'supabase-signed-in-read-policy',
     'supabase-public-read',
     'supabase-rls-dashboard',
+    'supabase-public-bucket',
+    'supabase-storage-open-write',
+    'supabase-storage-dashboard',
     'firebase-open-rules',
     'firebase-rules-console',
     'convex-public-mutation',
@@ -200,6 +212,78 @@ export const databaseCheck: Check = {
             `Please change it so users can only change rows they own (e.g. using (auth.uid() = user_id) with check (auth.uid() = user_id)), adding a user_id column if the table needs one.`,
         });
       }
+      for (const p of policies.filter((x) => x.kind === 'signed-in-read').slice(0, 3)) {
+        out.findings.push({
+          id: 'supabase-signed-in-read-policy',
+          severity: 'warning',
+          title: `Supabase policy "${p.name}": any signed-in user can read every row in ${p.table}`,
+          why:
+            'The policy is limited to signed-in users, but its rule is "true". Anyone who creates a free account can read every row, ' +
+            "including other people's data. This is how many AI-built apps have leaked their users' emails, messages and orders.",
+          location: p.loc,
+          fixPrompt:
+            `In ${where(p.loc)} the Supabase policy "${p.name}" on "${p.table}" is "for select to authenticated using (true)", so any signed-in user can read every row. ` +
+            `Please write a new SQL migration that drops it and creates a policy that only lets users read their own rows: ` +
+            `create policy "Users read their own ${p.table}" on public.${p.table} for select to authenticated using ((select auth.uid()) = user_id); ` +
+            `adding a user_id uuid column (references auth.users, default auth.uid()) if the table doesn't have one. ` +
+            `If every signed-in user really is meant to see every row (for example a shared list of categories), keep the policy, tell me so, and explain why that data is safe to share.`,
+        });
+      }
+      // ---- Supabase Storage ----
+      const storage = analyzeStorage(ctx);
+      const privateLooking = storage.buckets.filter((b) => PRIVATE_BUCKET_NAME.test(b.name));
+      for (const b of privateLooking.slice(0, 3)) {
+        out.findings.push({
+          id: 'supabase-public-bucket',
+          severity: 'warning',
+          title: `Supabase Storage bucket "${b.name}" is public, but its name suggests private files`,
+          why:
+            'Every file in a public bucket can be downloaded by anyone who has its URL, with no sign-in and no policy check. ' +
+            'URLs end up in emails, logs and browser history, and names are often easy to guess. Invoices, IDs and documents should not be there.',
+          location: b.loc,
+          fixPrompt:
+            `In ${where(b.loc)} the Supabase Storage bucket "${b.name}" is made public. ` +
+            `Please make it private (public = false in the SQL migration or supabase/config.toml, or in Supabase → Storage → bucket settings), ` +
+            `add storage.objects policies so users can only read their own files (for example: for select to authenticated using (bucket_id = '${b.name}' and (select auth.uid())::text = (storage.foldername(name))[1])), ` +
+            `store each user's files under a folder named after their user id, and serve files with supabase.storage.from('${b.name}').createSignedUrl(path, 60) instead of getPublicUrl(). ` +
+            `If these files really are meant to be public, keep it and tell me why that is safe.`,
+        });
+      }
+      for (const p of storage.policies.slice(0, 3)) {
+        const scope = p.buckets.length
+          ? `the ${p.buckets.map((b) => `"${b}"`).join(', ')} bucket${p.buckets.length > 1 ? 's' : ''}`
+          : 'every bucket';
+        const who = p.signedIn ? 'any signed-in user' : 'anyone, even signed-out visitors,';
+        const what = p.insertOnly ? 'upload files to' : 'replace or delete every file in';
+        out.findings.push({
+          id: 'supabase-storage-open-write',
+          severity: p.signedIn || p.insertOnly ? 'warning' : 'critical',
+          title: `Supabase Storage policy "${p.name}" lets ${who.replace(/,$/, '')} ${what} ${scope}`,
+          why: p.insertOnly
+            ? 'Signed-out visitors can upload as many files as they like: your storage bill grows, and your bucket can be used to host spam or malware under your domain.'
+            : `The policy only checks which bucket a file is in, not who owns it, so ${who.replace(/,$/, '')} can overwrite or delete other people's files.`,
+          location: p.loc,
+          fixPrompt:
+            `In ${where(p.loc)} the Supabase Storage policy "${p.name}" on storage.objects lets ${who} ${what} ${scope}. ` +
+            `Please write a new SQL migration that drops it and creates policies for authenticated users only, limited to their own folder: ` +
+            `using (bucket_id = '${p.buckets[0] ?? '<bucket>'}' and (select auth.uid())::text = (storage.foldername(name))[1]) ` +
+            `(and the same condition in "with check" for uploads), and upload each user's files under a folder named after their user id.`,
+        });
+      }
+      if (storage.usesStorage) {
+        const others = storage.buckets.filter((b) => !PRIVATE_BUCKET_NAME.test(b.name)).map((b) => b.name);
+        out.manual.push({
+          id: 'supabase-storage-dashboard',
+          title: others.length
+            ? `Public Supabase Storage buckets: ${others.slice(0, 5).join(', ')}${others.length > 5 ? ` and ${others.length - 5} more` : ''}. Make sure nothing private goes in them`
+            : 'Check your Supabase Storage buckets on the dashboard',
+          how:
+            'Open Supabase → Storage. A bucket marked "Public" serves every file to anyone with its URL, with no sign-in. ' +
+            'Keep only things like avatars and product images there; anything personal (documents, invoices, IDs, private messages) belongs in a private bucket with policies, served with signed URLs. ' +
+            'Buckets created in the dashboard are not in your code, so Launch Doctor cannot see them. Then open Storage → Policies and check that no policy lets signed-out visitors upload, replace or delete files.',
+        });
+      }
+
       const publicReadTables = [...new Set(policies.filter((x) => x.kind === 'public-read').map((x) => x.table))];
       for (const table of publicReadTables.slice(0, 5)) {
         out.manual.push({

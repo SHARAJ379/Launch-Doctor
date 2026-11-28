@@ -345,10 +345,17 @@ export class ProjectContext {
    */
   private readIgnoreFile(): void {
     let text: string;
-    try {
-      text = readFileSync(join(this.root, '.launchdoctorignore'), 'utf8');
-    } catch {
-      return;
+    if (this.options.configFrom) {
+      assertConfigRef(this.root, this.options.configFrom);
+      const atRef = readAtRef(this.root, this.options.configFrom, '.launchdoctorignore');
+      if (atRef === null) return;
+      text = atRef;
+    } else {
+      try {
+        text = readFileSync(join(this.root, '.launchdoctorignore'), 'utf8');
+      } catch {
+        return;
+      }
     }
     const pathRules: string[] = [];
     for (const raw of text.split(/\r?\n/)) {
@@ -730,6 +737,28 @@ function git(cwd: string, args: string[]): string | null {
   } catch {
     return null;
   }
+}
+
+/** A ref is a branch, tag or commit name. A leading "-" would be read by git as an option. */
+const SAFE_REF = /^[\w][\w./@^~-]*$/;
+
+/** Throws unless `ref` names a commit in the git repository that holds `root`. */
+export function assertConfigRef(root: string, ref: string): void {
+  if (!SAFE_REF.test(ref)) throw new Error(`"${ref}" is not a valid git ref`);
+  const gitRoot = findGitRoot(resolve(root));
+  if (!gitRoot) throw new Error('--config-from needs a folder inside a git repository');
+  if (git(gitRoot, ['rev-parse', '--verify', '--quiet', `${ref}^{commit}`]) === null) {
+    throw new Error(
+      `Git ref "${ref}" was not found. On GitHub Actions, fetch the base commit first (git fetch --depth=1 origin <sha>).`,
+    );
+  }
+}
+
+/** The text of `file` (a name inside `root`) as it was at git ref `ref`, or null if it didn't exist there. */
+export function readAtRef(root: string, ref: string, file: string): string | null {
+  // "<ref>:./<file>" is resolved against the folder git runs in, so a project in a subfolder
+  // reads its own file, and short Windows paths (C:\Users\NAME~1) don't confuse it.
+  return git(resolve(root), ['show', `${ref}:./${file}`]);
 }
 
 function samePath(a: string, b: string): boolean {

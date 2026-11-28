@@ -11,6 +11,7 @@ import { CATEGORY_IDS, runDoctor } from './index.js';
 import { runInit } from './init.js';
 import { runLiveScan } from './live.js';
 import { runMcpServer } from './mcp.js';
+import { assertConfigRef } from './project.js';
 import { bold, dim, renderReport } from './report.js';
 import { renderSarif } from './sarif.js';
 import { renderStepSummary } from './summary.js';
@@ -42,6 +43,9 @@ const HELP = `
     --history-depth <n>   How many commits --history reads (default 500)
     --update-baseline     Save today's findings to .launchdoctor-baseline.json as accepted
     --no-baseline         Ignore .launchdoctor-baseline.json and show every finding
+    --config-from <ref>   Read .launchdoctorignore and the baseline from this git ref (a branch,
+                          tag or commit) instead of the folder. The GitHub Action uses it so a
+                          pull request can't silence its own findings
     --demo                Scan a built-in sample app full of mistakes
     -h, --help            Show this help
     -v, --version         Show the version
@@ -82,6 +86,7 @@ interface Args {
   prComment: boolean;
   updateBaseline: boolean;
   baseline: boolean;
+  configFrom?: string;
   history: boolean;
   historyDepth: number;
   demo: boolean;
@@ -122,6 +127,8 @@ function parseArgs(argv: string[]): Args {
     else if (a === '--no-file') args.writeFile = false;
     else if (a === '--update-baseline') args.updateBaseline = true;
     else if (a === '--no-baseline') args.baseline = false;
+    else if (a === '--config-from') args.configFrom = value();
+    else if (a.startsWith('--config-from=')) args.configFrom = a.slice(14);
     else if (a === '--history') args.history = true;
     else if (a === '--history-depth') args.historyDepth = depthArg(value());
     else if (a.startsWith('--history-depth=')) args.historyDepth = depthArg(a.slice(16));
@@ -386,6 +393,16 @@ async function main(): Promise<void> {
   const root = resolve(args.path ?? '.');
   if (!existsSync(root) || !statSync(root).isDirectory()) fail(`Folder not found: ${root}`);
 
+  if (args.configFrom) {
+    if (args.updateBaseline)
+      fail('--config-from reads the baseline from git, so it cannot be used with --update-baseline');
+    try {
+      assertConfigRef(root, args.configFrom);
+    } catch (err) {
+      fail((err as Error).message);
+    }
+  }
+
   let report: Report;
   try {
     report = await runDoctor(root, {
@@ -395,6 +412,7 @@ async function main(): Promise<void> {
       skip: args.skip,
       // When updating, start from scratch so every current finding is saved.
       baseline: args.baseline && !args.updateBaseline,
+      configFrom: args.configFrom,
       history: args.history ? { depth: args.historyDepth } : undefined,
     });
   } finally {

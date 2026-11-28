@@ -20,6 +20,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - `supabase-getsession-server`: `supabase.auth.getSession()` trusted in server code without `getClaims()` or `getUser()`.
   - Checklist: try to open another user's data with a second test account.
 - The demo app has an admin page that is only protected in the browser.
+- `supabase-signed-in-read-policy` (warning): a Supabase policy like `for select to authenticated using (true)`, which lets anyone who creates an account read every row. The fix prompt replaces it with an owner check (`auth.uid() = user_id`).
+- Supabase Storage checks. `supabase-public-bucket` (warning): a bucket made public in a SQL migration, `supabase/config.toml` or `createBucket(..., { public: true })` whose name suggests private files (invoices, documents, IDs, backups...). `supabase-storage-open-write`: storage policies that only check the bucket, so signed-out visitors can replace or delete files (critical), upload files (warning), or any signed-in user can replace or delete everyone's files (warning). Apps that use Storage get a checklist item to review their buckets on the dashboard, listing the public buckets found in the code. Storage policies are no longer reported as policies on an "objects" table.
+- `--config-from <ref>` reads `.launchdoctorignore` and `.launchdoctor-baseline.json` from a git branch, tag or commit instead of the folder. A ref that doesn't exist is an error, not a silent pass.
+
+### Security
+
+- The GitHub Action read `.launchdoctorignore` and `.launchdoctor-baseline.json` from the pull request itself, so a pull request could silence its own findings by adding lines to them. On pull requests it now fetches the base commit and reads both files from there. Inline `launch-doctor-ignore` comments are still read from the pull request, since they are part of the code.
 
 ### Changed
 
