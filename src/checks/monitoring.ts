@@ -72,15 +72,19 @@ export const monitoringCheck: Check = {
     // Friendly crash screen instead of a blank white page
     if (ctx.uses('react') || ctx.uses('next')) {
       const nextAppRouter = ctx.hasPath(/(^|\/)app\/(?:.*\/)?page\.(?:t|j)sx?$/);
+      // A boundary written by hand counts in any framework: a class with componentDidCatch, react-error-boundary,
+      // Remix / React Router's exported ErrorBoundary, or a router's errorElement / errorComponent.
+      const handWritten =
+        ctx.uses('react-error-boundary') ||
+        ctx.findCode(/ErrorBoundary|componentDidCatch|errorElement\s*[:=]|errorComponent\s*[:=]/, appCode, 1).length >
+          0;
       let hasBoundary: boolean;
       if (nextAppRouter) {
-        hasBoundary = ctx.hasPath(/(^|\/)app\/(?:.*\/)?(?:error|global-error)\.(?:t|j)sx?$/);
+        hasBoundary = ctx.hasPath(/(^|\/)app\/(?:.*\/)?(?:error|global-error)\.(?:t|j)sx?$/) || handWritten;
       } else if (ctx.uses('next')) {
-        hasBoundary = ctx.hasPath(/(^|\/)pages\/(?:_error|500)\.(?:t|j)sx?$/);
+        hasBoundary = ctx.hasPath(/(^|\/)pages\/(?:_error|500)\.(?:t|j)sx?$/) || handWritten;
       } else {
-        hasBoundary =
-          ctx.uses('react-error-boundary') ||
-          ctx.findCode(/ErrorBoundary|componentDidCatch|errorElement\s*[:=]/, appCode, 1).length > 0;
+        hasBoundary = handWritten;
       }
       if (hasBoundary) {
         out.passed.push('Crashes show an error screen instead of a blank page');

@@ -24,9 +24,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Supabase Storage checks. `supabase-public-bucket` (warning): a bucket made public in a SQL migration, `supabase/config.toml` or `createBucket(..., { public: true })` whose name suggests private files (invoices, documents, IDs, backups...). `supabase-storage-open-write`: storage policies that only check the bucket, so signed-out visitors can replace or delete files (critical), upload files (warning), or any signed-in user can replace or delete everyone's files (warning). Apps that use Storage get a checklist item to review their buckets on the dashboard, listing the public buckets found in the code. Storage policies are no longer reported as policies on an "objects" table.
 - `--config-from <ref>` reads `.launchdoctorignore` and `.launchdoctor-baseline.json` from a git branch, tag or commit instead of the folder, and ignores inline `launch-doctor-ignore` comments on lines changed since that ref. A ref that doesn't exist is an error, not a silent pass.
 
+- `scripts/corpus.mjs`: a test set of 50 public open-source apps, cloned at pinned commits into a git-ignored folder (none of their code is stored in this repository). `fetch` clones them, `snapshot` and `diff` save and compare the findings per app so every rule change shows what it added and removed, `review` prints everything, and `list` shows each app's license. See CONTRIBUTING.md.
+
 ### Security
 
 - The GitHub Action read `.launchdoctorignore` and `.launchdoctor-baseline.json` from the pull request itself, so a pull request could silence its own findings by adding lines to them. On pull requests it now fetches the base commit and reads both files from there. Inline `launch-doctor-ignore` comments the pull request adds or changes are ignored as well (with `--config-from`, comments on lines changed since the ref are not trusted); comments already on the base branch keep working.
+
+### Fixed
+
+False alarms found by running Launch Doctor on 50 real open-source apps:
+
+- A committed `.env` file is critical only when it holds something that looks like a real secret. A file that only has placeholders (`changethis`, `your_key_here`, `test_secret`), switches, public keys, Supabase's local-development keys or a database URL for your own machine is a warning, because nothing has leaked yet. The same applies to `env-not-ignored`.
+- `.example.env` (the word "example" before `env`) is a template, like `.env.example`, not a real env file.
+- Public variables that are settings are no longer called secrets: names with `DISABLE`, `ENABLE`, `REQUIRE`, `PATTERN`, `REGEX` and similar words (`NEXT_PUBLIC_PASSWORD_REGEX_PATTERN`), and variables that are set to or compared with `true`, `false` or a number (`NEXT_PUBLIC_AUTH_PASSWORD=true`).
+- The keys that `supabase start` prints for a local database (their token says `iss: supabase-demo`) are the same for everyone and are no longer reported as a leaked `service_role` key.
+- A Stripe webhook that checks the signature in Python (`stripe.Webhook.construct_event`), Ruby (`Stripe::Webhook.construct_event`), PHP, Go or Java is no longer reported as unverified. Before, only the JavaScript spelling was recognised.
+- `express.json({ verify })`, which keeps the raw body for the webhook on purpose (Stripe's own samples do this), is no longer reported as a body parser that breaks signature checks.
+- Importing a helper from an AI SDK in browser code (`together-ai/lib/ChatCompletionStream.mjs`) is no longer reported as calling a paid API from the browser. The package's main import still is.
+- Django: a function in `views.py` that no URL points at (its name starts with `_`, or it is handed a model object) is not an endpoint. A view that takes a secret in its URL (a signed link, a ping key, a token), or that is a contact or inquiry form, is not reported as unprotected. A signature check with `django.core.signing` or `itsdangerous` counts as proof of who is calling.
+- A handler guarded by a service-to-service check such as `authenticateVoiceGateway(request)` is not reported for a missing owner check, since the caller is a machine, not a user.
+- A hand-written `ErrorBoundary` (a class, `react-error-boundary`, Remix and React Router's exported `ErrorBoundary`, or a router's `errorElement` / `errorComponent`) now counts in any framework, even when `next` is a dependency somewhere in the repository.
+- `hardcoded-localhost` no longer reports localhost in a fallback or development-only branch written a few lines from the URL (`dev ? 'http://localhost:5173' : ...`, `process.env.X ?? ... 'http://localhost:3000'`, `DEFAULT_HOST`, `window.location.origin === ...`), in comments, in setup, seed and docs or example folders, in test tool config, or in framework settings files.
 
 ### Changed
 

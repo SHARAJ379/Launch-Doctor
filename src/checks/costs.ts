@@ -28,7 +28,14 @@ const AI_PACKAGES = [
 
 /** SDKs that need a secret key, so they must never run in the browser. */
 const BROWSER_FORBIDDEN_IMPORT =
-  /(?:\bfrom\s*|\brequire\s*\(\s*|\bimport\s*\(\s*)["'](?:npm:)?(openai|@anthropic-ai\/sdk|@google\/generative-ai|@google\/genai|groq-sdk|@mistralai\/mistralai|replicate|cohere-ai|together-ai|twilio)(?:[@/][^"']*)?["']/;
+  /(?:\bfrom\s*|\brequire\s*\(\s*|\bimport\s*\(\s*)["'](?:npm:)?(openai|@anthropic-ai\/sdk|@google\/generative-ai|@google\/genai|groq-sdk|@mistralai\/mistralai|replicate|cohere-ai|together-ai|twilio)((?:[@/][^"']*)?)["']/;
+
+/**
+ * "together-ai/lib/ChatCompletionStream.mjs" is a helper for reading a stream your own server sends, not the
+ * client that holds the key. A deep import counts only when it is the package's index file.
+ */
+const isHelperSubpath = (sub: string | undefined) =>
+  !!sub && sub.startsWith('/') && !/^\/index(?:\.[cm]?js)?$/.test(sub);
 
 const AI_DIRECT_URL =
   /api\.openai\.com|api\.anthropic\.com|generativelanguage\.googleapis\.com|api\.groq\.com|openrouter\.ai\/api|api\.mistral\.ai|api\.deepseek\.com|api\.replicate\.com|api\.elevenlabs\.io|api\.together\.xyz/;
@@ -148,7 +155,8 @@ export const costsCheck: Check = {
     // "import type" is removed at build time, so it never reaches the browser.
     const realImports = ctx
       .find(BROWSER_FORBIDDEN_IMPORT, client)
-      .filter((m) => !/^\s*(?:import|export)\s+type\b/.test(lineTextAt(m.file.content, m.index)));
+      .filter((m) => !/^\s*(?:import|export)\s+type\b/.test(lineTextAt(m.file.content, m.index)))
+      .filter((m) => !isHelperSubpath(m.match[2]));
     const browserHits = uniqueBy(
       [...realImports, ...ctx.find(AI_DIRECT_URL, client), ...ctx.find(/dangerouslyAllowBrowser\s*:\s*true/, appCode)],
       (m) => m.file.path,

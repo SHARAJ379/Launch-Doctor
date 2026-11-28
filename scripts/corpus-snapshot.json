@@ -45,7 +45,6 @@
       ],
       "filesScanned": 71,
       "findings": [
-        "warning hardcoded-localhost utils/helpers.ts:16 | Your app calls localhost in 2 places",
         "warning no-account-deletion (project-wide) | Users can't delete their account",
         "warning no-contact (project-wide) | No contact page or email",
         "warning no-description (project-wide) | No page description",
@@ -84,7 +83,6 @@
       ],
       "filesScanned": 51,
       "findings": [
-        "warning hardcoded-localhost lib/db/setup.ts:202 | Your app calls localhost",
         "warning no-contact (project-wide) | No contact page or email",
         "warning no-error-boundary (project-wide) | No friendly error screen",
         "warning no-error-tracking (project-wide) | No error tracking",
@@ -139,8 +137,8 @@
     },
     "documenso": {
       "sha": "3cfdf7f7648117846d7a78b9b37be19641ba8e0d",
-      "grade": "F",
-      "score": 39,
+      "grade": "B",
+      "score": 89,
       "stack": [
         "Next.js",
         "Vite",
@@ -152,10 +150,7 @@
       ],
       "filesScanned": 2911,
       "findings": [
-        "critical public-secret-variable .env.example:179 | Secret exposed through the public variable NEXT_PUBLIC_DISABLE_EMAIL_PASSWORD_SIGNUP",
-        "critical public-secret-variable .env.example:191 | Secret exposed through the public variable NEXT_PUBLIC_DISABLE_EMAIL_PASSWORD_SIGNIN",
-        "warning hardcoded-localhost packages/api/v1/examples/01-create-and-send-document.ts:7 | Your app calls localhost in 41 places",
-        "warning no-error-boundary (project-wide) | No friendly error screen",
+        "warning hardcoded-localhost packages/email/template-components/template-access-auth-2fa.tsx:20 | Your app calls localhost in 32 places",
         "warning no-refund-policy (project-wide) | No refund or cancellation policy"
       ],
       "manual": [
@@ -212,8 +207,8 @@
     },
     "nextjs-saas-starter-kit-lite": {
       "sha": "9ff430df9c58516add0136bd01ed800ce551675e",
-      "grade": "F",
-      "score": 39,
+      "grade": "B",
+      "score": 88,
       "stack": [
         "Next.js",
         "React",
@@ -221,14 +216,9 @@
       ],
       "filesScanned": 354,
       "findings": [
-        "critical env-committed apps/web/.env | apps/web/.env is saved in git",
-        "critical env-committed apps/web/.env.development | apps/web/.env.development is saved in git",
-        "critical env-committed apps/web/.env.test | apps/web/.env.test is saved in git",
-        "critical public-secret-variable apps/web/.env:17 | Secret exposed through the public variable NEXT_PUBLIC_AUTH_PASSWORD",
-        "critical public-secret-variable packages/features/auth/src/schemas/password.schema.ts:11 | Secret exposed through the public variable NEXT_PUBLIC_PASSWORD_REQUIRE_SPECIAL_CHARS",
-        "critical public-secret-variable packages/features/auth/src/schemas/password.schema.ts:12 | Secret exposed through the public variable NEXT_PUBLIC_PASSWORD_REQUIRE_NUMBERS",
-        "critical public-secret-variable packages/features/auth/src/schemas/password.schema.ts:13 | Secret exposed through the public variable NEXT_PUBLIC_PASSWORD_REQUIRE_UPPERCASE",
-        "critical supabase-service-role-key tooling/scripts/src/checks.mjs:6 | Supabase service_role key is written directly in your code",
+        "warning env-committed apps/web/.env | apps/web/.env is saved in git",
+        "warning env-committed apps/web/.env.development | apps/web/.env.development is saved in git",
+        "warning env-committed apps/web/.env.test | apps/web/.env.test is saved in git",
         "warning no-error-tracking (project-wide) | No error tracking"
       ],
       "manual": [
@@ -246,8 +236,8 @@
     },
     "SaaS-Boilerplate": {
       "sha": "e3952a7ed5b0ef172ac4363c4644b8c334d1094b",
-      "grade": "F",
-      "score": 39,
+      "grade": "B",
+      "score": 85,
       "stack": [
         "Next.js",
         "Vite",
@@ -257,8 +247,8 @@
       ],
       "filesScanned": 114,
       "findings": [
-        "critical env-committed .env | .env is saved in git",
-        "critical env-committed .env.production | .env.production is saved in git",
+        "warning env-committed .env | .env is saved in git",
+        "warning env-committed .env.production | .env.production is saved in git",
         "warning hardcoded-localhost src/utils/Helpers.ts:20 | Your app calls localhost",
         "warning no-account-deletion (project-wide) | Users can't delete their account",
         "warning no-description (project-wide) | No page description",
@@ -301,8 +291,8 @@
     },
     "mvp-boilerplate": {
       "sha": "7b450887df87ede31ae4b1282df8a13456f45243",
-      "grade": "F",
-      "score": 39,
+      "grade": "B",
+      "score": 89,
       "stack": [
         "Next.js",
         "React",
@@ -311,9 +301,6 @@
       ],
       "filesScanned": 227,
       "findings": [
-        "critical supabase-service-role-key nextjs/e2e/helpers/env.ts:16 | Supabase service_role key is written directly in your code",
-        "critical supabase-service-role-key supabase/seed.sql:2 | Supabase service_role key is written directly in your code",
-        "warning hardcoded-localhost nextjs/utils/helpers.ts:12 | Your app calls localhost",
         "warning no-privacy-policy (project-wide) | No privacy policy page",
         "warning no-refund-policy (project-wide) | No refund or cancellation policy",
         "warning no-terms (project-wide) | No terms of service page"
@@ -347,7 +334,6 @@
       ],
       "filesScanned": 44,
       "findings": [
-        "warning hardcoded-localhost src/lib/helpers.ts:7 | Your app calls localhost",
         "warning no-account-deletion (project-wide) | Users can't delete their account",
         "warning no-contact (project-wide) | No contact page or email",
         "warning no-error-boundary (project-wide) | No friendly error screen",
@@ -388,7 +374,6 @@
       "filesScanned": 139,
       "findings": [
         "warning email-test-sender src/app/api/webhooks/training/route.ts:59 | Emails are sent from Resend's test address (onboarding@resend.dev)",
-        "warning hardcoded-localhost src/lib/helpers.ts:16 | Your app calls localhost",
         "warning no-account-deletion (project-wide) | Users can't delete their account",
         "warning no-contact (project-wide) | No contact page or email",
         "warning no-error-boundary (project-wide) | No friendly error screen",
@@ -505,8 +490,8 @@
     },
     "llamacoder": {
       "sha": "5d57b706208d1de6718853e3b18c66e97cda420c",
-      "grade": "F",
-      "score": 39,
+      "grade": "B",
+      "score": 89,
       "stack": [
         "Next.js",
         "React",
@@ -514,11 +499,8 @@
       ],
       "filesScanned": 241,
       "findings": [
-        "critical ai-in-browser app/(main)/chats/[id]/page.client.tsx:39 | A paid AI API is called straight from the browser",
-        "critical env-committed .example.env | .example.env is saved in git",
         "warning ai-endpoint-no-auth app/api/create-chat/route.ts:19 | Paid API endpoint doesn't check who is calling it (POST /api/create-chat)",
         "warning ai-endpoint-no-auth app/api/generate-chat-title/route.ts:23 | Paid API endpoint doesn't check who is calling it (POST /api/generate-chat-title)",
-        "warning hardcoded-localhost lib/domain.ts:10 | Your app calls localhost",
         "warning no-error-tracking (project-wide) | No error tracking",
         "warning no-privacy-policy (project-wide) | No privacy policy page"
       ],
@@ -535,8 +517,8 @@
     },
     "nextjs-ollama-llm-ui": {
       "sha": "79c53f4ab0db3ebe18e9389e56eb639e1371c75f",
-      "grade": "F",
-      "score": 39,
+      "grade": "B",
+      "score": 89,
       "stack": [
         "Next.js",
         "React",
@@ -544,7 +526,6 @@
       ],
       "filesScanned": 63,
       "findings": [
-        "critical env-committed .example.env | .example.env is saved in git",
         "warning ai-endpoint-no-auth src/app/api/chat/route.ts:7 | Paid API endpoint doesn't check who is calling it (POST /api/chat)",
         "warning no-error-boundary (project-wide) | No friendly error screen",
         "warning no-error-tracking (project-wide) | No error tracking",
@@ -602,12 +583,9 @@
       ],
       "filesScanned": 1695,
       "findings": [
-        "critical public-secret-variable apps/web/src/lib/validations/password.ts:4 | Secret exposed through the public variable NEXT_PUBLIC_PASSWORD_REGEX_PATTERN",
         "critical supabase-rls-missing apps/web/src/lib/db/migrations/pg/0000_past_nebula.sql:1 | 86 Supabase tables without Row Level Security: chat_message, chat_thread, user, mcp_server, account, session and 80 more",
         "warning ai-endpoint-no-auth apps/web/src/lib/ai/image/generate-image.ts:122 | Paid API endpoint doesn't check who is calling it (apps/web/src/lib/ai/image/generate-image.ts)",
-        "warning hardcoded-localhost apps/web/src/app/api/user/local-models/discover/route.ts:202 | Your app calls localhost in 5 places",
-        "warning missing-ownership-check apps/web/src/app/api/voice/sessions/[sessionId]/heartbeat/route.ts:36 | Changes a VoiceSessionTable record by an id from the request without checking who owns it (POST /api/voice/sessions/:sessionId/heartbeat)",
-        "warning missing-ownership-check apps/web/src/app/api/voice/sessions/[sessionId]/segments/route.ts:31 | Loads a VoiceSessionTable record by an id from the request without checking who owns it (POST /api/voice/sessions/:sessionId/segments)",
+        "warning hardcoded-localhost apps/web/src/components/local-models/local-models-dialog.tsx:52 | Your app calls localhost in 2 places",
         "warning no-privacy-policy (project-wide) | No privacy policy page",
         "warning no-rate-limit (project-wide) | No rate limiting on your AI features",
         "warning no-social-preview (project-wide) | No preview image when your link is shared",
@@ -639,8 +617,7 @@
       ],
       "filesScanned": 1458,
       "findings": [
-        "warning hardcoded-localhost pages/link/share_target.tsx:140 | Your app calls localhost in 17 places",
-        "warning no-error-boundary (project-wide) | No friendly error screen",
+        "warning hardcoded-localhost src/modules/llms/vendors/lmstudio/lmstudio.vendor.ts:25 | Your app calls localhost in 4 places",
         "warning prisma-db-push package.json | Database changes use \"prisma db push\" instead of migrations"
       ],
       "manual": [
@@ -666,7 +643,6 @@
       ],
       "filesScanned": 249,
       "findings": [
-        "warning no-error-boundary (project-wide) | No friendly error screen",
         "warning no-error-tracking (project-wide) | No error tracking"
       ],
       "manual": [
@@ -719,8 +695,7 @@
       ],
       "filesScanned": 789,
       "findings": [
-        "warning hardcoded-localhost container/process-monitor.ts:1229 | Your app calls localhost in 14 places",
-        "warning no-error-boundary (project-wide) | No friendly error screen",
+        "warning hardcoded-localhost container/process-monitor.ts:1229 | Your app calls localhost in 6 places",
         "warning no-social-preview (project-wide) | No preview image when your link is shared"
       ],
       "manual": [
@@ -785,7 +760,6 @@
       ],
       "filesScanned": 77,
       "findings": [
-        "warning hardcoded-localhost src/lib/server/auth.ts:39 | Your app calls localhost",
         "warning no-account-deletion (project-wide) | Users can't delete their account",
         "warning no-contact (project-wide) | No contact page or email",
         "warning no-refund-policy (project-wide) | No refund or cancellation policy",
@@ -905,7 +879,6 @@
       ],
       "filesScanned": 618,
       "findings": [
-        "critical env-committed .env.production | .env.production is saved in git",
         "critical public-secret-variable .env.example:127 | Secret exposed through the public variable VITE_GITHUB_ACCESS_TOKEN",
         "critical public-secret-variable .env.example:159 | Secret exposed through the public variable VITE_GITLAB_ACCESS_TOKEN",
         "critical public-secret-variable .env.example:177 | Secret exposed through the public variable VITE_VERCEL_ACCESS_TOKEN",
@@ -914,7 +887,8 @@
         "warning ai-endpoint-no-auth app/routes/api.chat.ts:473 | Paid API endpoint doesn't check who is calling it (app/routes/api.chat.ts)",
         "warning ai-endpoint-no-auth app/routes/api.enhancer.ts:38 | Paid API endpoint doesn't check who is calling it (app/routes/api.enhancer.ts)",
         "warning ai-endpoint-no-auth app/routes/api.llmcall.ts:108 | Paid API endpoint doesn't check who is calling it (app/routes/api.llmcall.ts)",
-        "warning hardcoded-localhost app/components/@settings/tabs/mcp/McpTab.tsx:21 | Your app calls localhost in 12 places",
+        "warning env-committed .env.production | .env.production is saved in git",
+        "warning hardcoded-localhost app/components/@settings/tabs/mcp/McpTab.tsx:21 | Your app calls localhost in 7 places",
         "warning no-error-tracking (project-wide) | No error tracking",
         "warning no-social-preview (project-wide) | No preview image when your link is shared"
       ],
@@ -941,7 +915,6 @@
       ],
       "filesScanned": 280,
       "findings": [
-        "warning hardcoded-localhost server/index.ts:221 | Your app calls localhost",
         "warning no-social-preview (project-wide) | No preview image when your link is shared"
       ],
       "manual": [
@@ -1001,7 +974,6 @@
       "filesScanned": 101,
       "findings": [
         "critical env-committed test/.env.test | test/.env.test is saved in git",
-        "warning hardcoded-localhost app.js:442 | Your app calls localhost in 2 places",
         "warning no-error-tracking (project-wide) | No error tracking",
         "warning no-refund-policy (project-wide) | No refund or cancellation policy",
         "warning no-social-preview (project-wide) | No preview image when your link is shared",
@@ -1058,7 +1030,6 @@
       ],
       "filesScanned": 86,
       "findings": [
-        "warning hardcoded-localhost app/views/tutorial/a1.html:297 | Your app calls localhost in 2 places",
         "warning no-error-tracking (project-wide) | No error tracking",
         "warning no-privacy-policy (project-wide) | No privacy policy page",
         "warning no-social-preview (project-wide) | No preview image when your link is shared"
@@ -1077,7 +1048,7 @@
     "react-express-stripe": {
       "sha": "3a7b04f321f309dba596e1b0d2d25aeb28518061",
       "grade": "B",
-      "score": 86,
+      "score": 89,
       "stack": [
         "React",
         "Express",
@@ -1092,8 +1063,7 @@
         "warning no-privacy-policy (project-wide) | No privacy policy page",
         "warning no-refund-policy (project-wide) | No refund or cancellation policy",
         "warning no-social-preview (project-wide) | No preview image when your link is shared",
-        "warning no-terms (project-wide) | No terms of service page",
-        "warning stripe-webhook-parsed-body backend/src/server.js:4 | A global JSON body parser runs before your Stripe webhook"
+        "warning no-terms (project-wide) | No terms of service page"
       ],
       "manual": [
         "failed-and-cancelled",
@@ -1118,7 +1088,7 @@
       "filesScanned": 1001,
       "findings": [
         "warning ai-endpoint-no-auth routes/chat.ts:204 | Paid API endpoint doesn't check who is calling it (routes/chat.ts)",
-        "warning hardcoded-localhost cypress.config.ts:16 | Your app calls localhost in 4 places",
+        "warning hardcoded-localhost data/datacreator.ts:812 | Your app calls localhost in 3 places",
         "warning jwt-not-verified routes/authenticatedUsers.ts:20 | A login token is read without checking its signature (routes/authenticatedUsers.ts)",
         "warning no-error-tracking (project-wide) | No error tracking",
         "warning no-social-preview (project-wide) | No preview image when your link is shared"
@@ -1137,8 +1107,8 @@
     },
     "full-stack-fastapi-template": {
       "sha": "f8c6c147b12bb1c4d3253cc1b06f8b5ef81b10dd",
-      "grade": "F",
-      "score": 39,
+      "grade": "B",
+      "score": 85,
       "stack": [
         "Vite",
         "React",
@@ -1146,11 +1116,10 @@
       ],
       "filesScanned": 205,
       "findings": [
-        "critical env-committed .env | .env is saved in git",
-        "critical env-committed frontend/.env | frontend/.env is saved in git",
         "warning api-write-no-auth backend/app/api/routes/private.py:24 | Endpoint changes data without checking who is calling (create_user (POST /users/))",
         "warning default-favicon frontend/index.html:5 | Your site icon is still the Vite logo",
-        "warning hardcoded-localhost backend/app/core/config.py:26 | Your app calls localhost",
+        "warning env-committed .env | .env is saved in git",
+        "warning env-committed frontend/.env | frontend/.env is saved in git",
         "warning no-description (project-wide) | No page description",
         "warning no-privacy-policy (project-wide) | No privacy policy page",
         "warning no-social-preview (project-wide) | No preview image when your link is shared"
@@ -1179,7 +1148,6 @@
       ],
       "filesScanned": 1107,
       "findings": [
-        "warning hardcoded-localhost sugar/docs_src/cors/tutorial001.py:7 | Your app calls localhost in 4 places",
         "warning no-description (project-wide) | No page description",
         "warning no-error-tracking (project-wide) | No error tracking",
         "warning no-privacy-policy (project-wide) | No privacy policy page",
@@ -1197,8 +1165,8 @@
     },
     "ai-template": {
       "sha": "3a98f05087ae03ce0ae5570bf8ecc0e4def54bda",
-      "grade": "F",
-      "score": 39,
+      "grade": "B",
+      "score": 89,
       "stack": [
         "Next.js",
         "React",
@@ -1207,9 +1175,7 @@
       ],
       "filesScanned": 221,
       "findings": [
-        "critical stripe-webhook-unverified backend/src/dogeapi/billing/router.py:139 | Your Stripe webhook doesn't check that messages really come from Stripe",
-        "warning api-write-no-auth backend/src/dogeapi/magic_link/router.py:70 | Endpoint changes data without checking who is calling (consume_link (POST /consume))",
-        "warning hardcoded-localhost backend/src/dogeapi/settings.py:37 | Your app calls localhost in 6 places",
+        "warning hardcoded-localhost frontend/src/app/page.tsx:53 | Your app calls localhost",
         "warning no-contact (project-wide) | No contact page or email",
         "warning no-error-tracking (project-wide) | No error tracking",
         "warning no-privacy-policy (project-wide) | No privacy policy page",
@@ -1266,18 +1232,12 @@
     "healthchecks": {
       "sha": "c1039ad23395162c5e2f17d324d8ccdaa60a1d14",
       "grade": "B",
-      "score": 80,
+      "score": 89,
       "stack": [
         "Django"
       ],
       "filesScanned": 959,
       "findings": [
-        "warning api-write-no-auth hc/accounts/views.py:641 | Endpoint changes data without checking who is calling (unsubscribe_reports (hc/accounts/views.py))",
-        "warning api-write-no-auth hc/api/views.py:265 | Endpoint changes data without checking who is calling (ping_by_slug (hc/api/views.py))",
-        "warning api-write-no-auth hc/api/views.py:903 | Endpoint changes data without checking who is calling (bounces (hc/api/views.py))",
-        "warning api-write-no-auth hc/front/views.py:197 | Endpoint changes data without checking who is calling (_refresh_last_active_date (hc/front/views.py))",
-        "warning api-write-no-auth hc/integrations/group/views.py:15 | Endpoint changes data without checking who is calling (group_form (hc/integrations/group/views.py))",
-        "warning hardcoded-localhost docker/fetchstatus.py:17 | Your app calls localhost in 2 places",
         "warning no-error-tracking (project-wide) | No error tracking",
         "warning no-privacy-policy (project-wide) | No privacy policy page",
         "warning no-social-preview (project-wide) | No preview image when your link is shared"
@@ -1302,7 +1262,6 @@
       ],
       "filesScanned": 185,
       "findings": [
-        "warning hardcoded-localhost bakerydemo/settings/dev.py:8 | Your app calls localhost in 2 places",
         "warning no-error-tracking (project-wide) | No error tracking"
       ],
       "manual": [
@@ -1316,17 +1275,14 @@
     },
     "Django-SAAS-Boilerplate": {
       "sha": "913a626f6c34061175797b7bbfa6908721028d34",
-      "grade": "F",
-      "score": 39,
+      "grade": "B",
+      "score": 89,
       "stack": [
         "Django",
         "Stripe"
       ],
       "filesScanned": 185,
       "findings": [
-        "critical stripe-webhook-unverified transaction/webhooks.py:40 | Your Stripe webhook doesn't check that messages really come from Stripe",
-        "warning api-write-no-auth inquiry/views.py:12 | Endpoint changes data without checking who is calling (inquiry_view (inquiry/views.py))",
-        "warning hardcoded-localhost project/settings.py:78 | Your app calls localhost in 2 places",
         "warning mass-assignment blog/froms.py:15 | A serializer or form accepts every field of the model (blog/froms.py)",
         "warning mass-assignment inquiry/forms.py:11 | A serializer or form accepts every field of the model (inquiry/forms.py)",
         "warning no-contact (project-wide) | No contact page or email",
@@ -1359,7 +1315,6 @@
       "filesScanned": 64,
       "findings": [
         "warning default-title frontend/public/index.html:27 | Your browser tab still says \"React App\"",
-        "warning hardcoded-localhost backend/server/server/settings.py:83 | Your app calls localhost in 4 places",
         "warning no-error-boundary (project-wide) | No friendly error screen",
         "warning no-error-tracking (project-wide) | No error tracking",
         "warning no-social-preview (project-wide) | No preview image when your link is shared"
@@ -1390,15 +1345,14 @@
     },
     "flask-stripe-checkout": {
       "sha": "ee1ddac68f446887ffb66f3e91f3dd23465ec953",
-      "grade": "F",
-      "score": 39,
+      "grade": "B",
+      "score": 89,
       "stack": [
         "Flask",
         "Stripe"
       ],
       "filesScanned": 9,
       "findings": [
-        "critical stripe-webhook-unverified app.py:66 | Your Stripe webhook doesn't check that messages really come from Stripe",
         "warning hardcoded-localhost app.py:35 | Your app calls localhost",
         "warning no-contact (project-wide) | No contact page or email",
         "warning no-description (project-wide) | No page description",
@@ -1432,7 +1386,6 @@
       ],
       "filesScanned": 152,
       "findings": [
-        "warning hardcoded-localhost reactfire-end/hosting/src/app.tsx:26 | Your app calls localhost",
         "warning no-account-deletion (project-wide) | Users can't delete their account",
         "warning no-error-tracking (project-wide) | No error tracking",
         "warning no-privacy-policy (project-wide) | No privacy policy page",
@@ -1496,8 +1449,8 @@
       "filesScanned": 127,
       "findings": [
         "critical env-committed .env | .env is saved in git",
-        "critical env-committed .env.production | .env.production is saved in git",
-        "critical env-committed .env.test | .env.test is saved in git",
+        "warning env-committed .env.production | .env.production is saved in git",
+        "warning env-committed .env.test | .env.test is saved in git",
         "warning no-error-tracking (project-wide) | No error tracking",
         "warning no-social-preview (project-wide) | No preview image when your link is shared"
       ],
@@ -1515,8 +1468,8 @@
     },
     "checkout-single-subscription": {
       "sha": "19f81b6717c152cfa30911d16604fc7e6edfeefe",
-      "grade": "F",
-      "score": 39,
+      "grade": "B",
+      "score": 89,
       "stack": [
         "Next.js",
         "React",
@@ -1526,7 +1479,6 @@
       ],
       "filesScanned": 65,
       "findings": [
-        "critical stripe-webhook-unverified server/ruby/server.rb:131 | Your Stripe webhook doesn't check that messages really come from Stripe",
         "warning hardcoded-localhost server/ruby/config_helper.rb:115 | Your app calls localhost in 3 places",
         "warning no-contact (project-wide) | No contact page or email",
         "warning no-error-boundary (project-wide) | No friendly error screen",
@@ -1534,8 +1486,7 @@
         "warning no-privacy-policy (project-wide) | No privacy policy page",
         "warning no-refund-policy (project-wide) | No refund or cancellation policy",
         "warning no-social-preview (project-wide) | No preview image when your link is shared",
-        "warning no-terms (project-wide) | No terms of service page",
-        "warning stripe-webhook-parsed-body server/node/server.js:28 | A global JSON body parser runs before your Stripe webhook"
+        "warning no-terms (project-wide) | No terms of service page"
       ],
       "manual": [
         "failed-and-cancelled",

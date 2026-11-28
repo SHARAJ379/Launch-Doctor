@@ -183,7 +183,7 @@ const POLICY_HELPER =
   /\b(?:authori[sz]e\w*|can|cannot|ability\.can|checkPermission\w*|hasPermission\w*|checkAccess|hasAccess|canAccess|canEdit|canDelete|canView|canUpdate|isOwner|isMember|has_perm|has_object_permission|check_object_permissions|(?:assert|ensure|require|check|verify|enforce)\w*(?:Owner|Access|Permission|Member|Membership|Can)\w*|(?:assert|ensure|require|check|verify)_\w*(?:owner|access|permission|member)\w*)\s*\(/;
 /** Admin-only code may legitimately touch anyone's records. */
 const ADMIN_GATE =
-  /\brole\s*(?:!==?|===?|!=|==)\s*["'`](?:admin|superadmin|super_admin|owner|staff)["'`]|["'`](?:admin|superadmin)["'`]\s*(?:!==?|===?|!=|==)\s*[\w$.?]*\brole\b|\bisAdmin\b|\bis_admin\b|\bis_staff\b|\bis_superuser\b|\b(?:require|assert|ensure|check|verify)_?Admin\w*|\bisSuperAdmin\b|\bhasRole\s*\(|\bhas_role\s*\(|\badminProcedure\b|\bIsAdminUser\b|\bstaff_member_required\b|\bhas\(\s*\{\s*role/;
+  /\brole\s*(?:!==?|===?|!=|==)\s*["'`](?:admin|superadmin|super_admin|owner|staff)["'`]|["'`](?:admin|superadmin)["'`]\s*(?:!==?|===?|!=|==)\s*[\w$.?]*\brole\b|\bisAdmin\b|\bis_admin\b|\bis_staff\b|\bis_superuser\b|\b(?:require|assert|ensure|check|verify)_?Admin\w*|\bisSuperAdmin\b|\bhasRole\s*\(|\bhas_role\s*\(|\badminProcedure\b|\bIsAdminUser\b|\bstaff_member_required\b|\bhas\(\s*\{\s*role|\b(?:authenticate|verify|require|check|assert)\w*(?:Gateway|Internal|Worker|Machine)\w*\s*\(/;
 function checksOwnership(u: Unit): boolean {
   return u.adminOnly || OWNER_COMPARE.test(u.text) || POLICY_HELPER.test(u.text) || ADMIN_GATE.test(u.text);
 }
@@ -389,7 +389,7 @@ const PUBLIC_FLOW_NAME = new RegExp(
   '^(?:handle|submit|send|process|on|do)?_?' +
     '(?:(?:log_?in|sign_?in|sign_?up|register|log_?out|sign_?out|oauth|magic_?link|otp|webhook)\\w*' +
     '|(?:forgot|reset|request)_?password(?:_?reset)?|request_?password_?reset|verify_?(?:email|otp|code|token)?|confirm_?email' +
-    '|(?:auth_?)?callback|(?:un)?subscribe|(?:join_?)?(?:waitlist|newsletter)|contact|feedback|health_?check|cron)' +
+    '|(?:auth_?)?callback|(?:un)?subscribe\\w*|(?:join_?)?(?:waitlist|newsletter)|contact\\w*|feedback|(?:inquiry|enquiry)\\w*|consume\\w*|bounces?|ping\\w*|health_?check|cron)' +
     '(?:_?(?:form|action|handler|request|route))?$',
   'i',
 );
@@ -397,10 +397,16 @@ const PUBLIC_FLOW_NAME = new RegExp(
 const PUBLIC_FLOW_PATH =
   /(?:^|[/_.\-[])(?:webhooks?|hooks|cron|callback|oauth|auth|login|logout|signin|sign-in|signup|sign-up|register|inngest|qstash|health|contact|newsletter|subscribe|waitlist)(?=$|[/_.\-\]])/i;
 const SIGNED_REQUEST =
-  /constructEvent|webhooks?\.(?:verify|unwrap|constructEvent)|verifySignature|verifyWebhook|validateWebhook|\bsvix\b|new\s+Webhook\s*\(|createHmac|timingSafeEqual|x-hub-signature|stripe-signature|CRON_SECRET|new\s+Receiver\s*\(|verify_webhook|compare_digest/i;
+  /constructEvent|webhooks?\.(?:verify|unwrap|constructEvent)|verifySignature|verifyWebhook|validateWebhook|\bsvix\b|new\s+Webhook\s*\(|createHmac|timingSafeEqual|x-hub-signature|stripe-signature|CRON_SECRET|new\s+Receiver\s*\(|verify_webhook|compare_digest|signing\.(?:loads|unsign)|\bTimestampSigner\b|\bURLSafeTimedSerializer\b|\bitsdangerous\b/i;
+
+/** A Python view that takes a secret from its URL (a signed link, a ping key, a token) is authenticated by that secret. */
+const CAPABILITY_PARAM = /^(?:signed_\w+|\w*token|ping_key|api_key|secret|\w+_secret|magic\w*)$/i;
+const hasCapabilityParam = (params: string) =>
+  params.split(',').some((p) => CAPABILITY_PARAM.test(p.split(/[:=]/)[0]!.trim()));
 
 function meantToBePublic(u: Unit): boolean {
   if (PUBLIC_FLOW_NAME.test(u.name) && u.kind !== 'route') return true;
+  if (u.kind === 'python' && hasCapabilityParam(u.params)) return true;
   if (PUBLIC_FLOW_PATH.test(u.urlPath ?? '')) return true;
   // A Next.js route file is one URL, so its path is the URL. Files holding many routes are judged route by route.
   if (u.kind === 'route' && PUBLIC_FLOW_PATH.test(u.file.path)) return true;

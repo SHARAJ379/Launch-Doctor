@@ -16,7 +16,12 @@ const OTHER_PROVIDERS: Record<string, string> = {
 const STRIPE_EVENTS_RE =
   /checkout\.session\.completed|invoice\.paid|invoice\.payment_succeeded|customer\.subscription\.(?:created|updated|deleted)|payment_intent\.succeeded|stripe-signature/i;
 
-const VERIFY_RE = /webhooks\.constructEvent(?:Async)?\s*\(/;
+/**
+ * Stripe's signature check, in every language Stripe has a library for:
+ * stripe.webhooks.constructEvent (JS), stripe.Webhook.construct_event (Python), Stripe::Webhook.construct_event (Ruby),
+ * Webhook::constructEvent (PHP), webhook.ConstructEvent (Go), Webhook.constructEvent (Java).
+ */
+const VERIFY_RE = /\bwebhooks?(?:\.|::)construct_?event(?:async)?\s*\(/i;
 const READS_BODY =
   /\b(?:req|request|c\.req)\.(?:text|json|arrayBuffer|body|rawBody|raw|on)\b|\brawBody\b|\bbuffer\s*\(\s*req\b/;
 const SIGNATURE_PASSED = 'Stripe webhooks check the signature, so fake "payment succeeded" messages are rejected';
@@ -292,7 +297,10 @@ export const paymentsCheck: Check = {
 
       // A global JSON body parser (Express) eats the raw body before any webhook route sees it.
       if (verified.length || eventHints.length) {
-        const globalJson = ctx.find(GLOBAL_JSON_PARSER, server)[0];
+        // express.json({ verify: (req, res, buf) => { req.rawBody = buf } }) keeps the raw body on purpose: Stripe's own samples do this.
+        const globalJson = ctx
+          .find(GLOBAL_JSON_PARSER, server)
+          .filter((m) => !/\bverify\s*:/.test(m.file.content.slice(m.index, m.index + 600)))[0];
         const rawUsed = ctx.find(/\b(?:express|bodyParser)\.raw\s*\(/, server, 1).length > 0;
         if (globalJson && !rawUsed) out.findings.push(parsedBodyFinding(at(globalJson), true));
       }

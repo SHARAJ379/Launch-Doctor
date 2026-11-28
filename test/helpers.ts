@@ -69,3 +69,21 @@ export function hasGit(): boolean {
 export function git(cwd: string, ...args: string[]): void {
   execFileSync('git', args, { cwd, stdio: 'ignore' });
 }
+
+/** Run git with a throwaway identity (so commits work on any machine) and return its output. */
+export function gitOut(cwd: string, ...args: string[]): string {
+  return execFileSync(
+    'git',
+    ['-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'core.autocrlf=false', ...args],
+    { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] },
+  ).trim();
+}
+
+/** A git repository with one commit holding `files`. */
+export function makeRepo(files: Record<string, string>): string {
+  const dir = makeProject(files);
+  gitOut(dir, 'init', '-q');
+  gitOut(dir, 'add', '-A');
+  gitOut(dir, 'commit', '-q', '-m', 'base');
+  return dir;
+}

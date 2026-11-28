@@ -269,10 +269,62 @@ const DB_PART = /(DATABASE_URL|DB_URL|POSTGRES_URL|MONGODB_URI|MONGO_URI)/;
 const SAFE_SUFFIX =
   /(_URL|_URI|_ENDPOINT|_MODEL|_BASE|_HOST|_REGION|_VERSION|_ENABLED|_ID|_NAME|_LENGTH|_MIN|_MAX|_LIMIT|_COUNT|_TIMEOUT|_MODE|_LABEL|_TITLE|_TEXT|_PATH|_LINK)$/;
 
+// A name that says it is a switch or a rule (NEXT_PUBLIC_DISABLE_EMAIL_PASSWORD_SIGNUP, ..._PASSWORD_REGEX_PATTERN)
+// is a setting, not a secret, unless it still ends in a word that looks like one.
+const SETTING_WORD =
+  /(?:^|_)(?:DISABLE|DISABLED|ENABLE|ENABLED|REQUIRE|REQUIRED|ALLOW|ALLOWED|SHOW|HIDE|PATTERN|REGEX|REGEXP|POLICY|STRENGTH|COMPLEXITY)(?:_|$)/;
+const SECRET_ENDING = /(?:KEY|SECRET|TOKEN|PASSWORD|PASSWD|CREDENTIALS?)$/;
+/** What follows the name in an env file (=true, =1) or in code (=== 'true'): a switch, not a secret. */
+const FLAG_USE =
+  /^\s*(?:=\s*['"]?(?:true|false|yes|no|on|off|\d+)['"]?\s*(?:#.*)?(?:\r?\n|$)|(?:===|!==|==|!=)\s*['"]?(?:true|false|1|0)['"]?)/i;
+
 export function isSensitivePublicName(rest: string): boolean {
   if (DB_PART.test(rest)) return true;
   if (SAFE_SUFFIX.test(rest)) return false;
+  if (SETTING_WORD.test(rest) && !SECRET_ENDING.test(rest)) return false;
   return SENSITIVE_PART.test(rest);
+}
+
+const SECRETISH_NAME =
+  /SECRET|TOKEN|PASSWORD|PASSWD|PWD|PRIVATE|CREDENTIAL|API_?KEY|ACCESS_?KEY|AUTH_?KEY|SIGNING|SALT|DSN|DATABASE_URL|DB_URL|CONNECTION_STRING|(?:^|_)KEY$/i;
+const PLACEHOLDER_VALUE =
+  /^(?:changeme|changethis|change_me|change-me|secret|password|passw0rd|test|testing|dev|development|local|none|null|undefined|todo|tbd|xxx+|\*+|\.{2,})$/i;
+
+/**
+ * Does this value (of a variable whose name sounds secret) look like a real secret? Empty values,
+ * placeholders ("changethis", "your_key_here", "test_secret", "discord-client-secret"), switches and numbers,
+ * publishable keys, the public Supabase demo keys and database URLs for a local machine do not.
+ */
+export function envValueLooksReal(raw: string): boolean {
+  const v = raw.trim().replace(/^['"]|['"]$/g, '');
+  if (v.length < 8) return false;
+  // A database URL is judged by its password and host (its other parts, like a host called "example.net", prove nothing).
+  const db = new RegExp(DB_URL_RE.source).exec(v);
+  if (db) {
+    const password = db[2]!;
+    return !(LOCAL_HOST_RE.test(db[3]!) || WEAK_PLACEHOLDER_PW.test(password) || looksLikePlaceholder(password));
+  }
+  if (looksLikePlaceholder(v) || PLACEHOLDER_VALUE.test(v)) return false;
+  if (/^(?:true|false|yes|no|on|off|null|\d+)$/i.test(v)) return false;
+  if (/^(?:test|demo|fake|dummy|mock|sample)[-_]/i.test(v)) return false;
+  // Only lower-case words joined by - or _ describes the value ("alpha-vantage-api-key"); a secret has digits or mixed case.
+  if (/^[a-z]+(?:[-_ /][a-z]+)+$/.test(v)) return false;
+  if (/^pk_(?:test|live)_/.test(v)) return false;
+  const jwt = decodeJwtPayload(v);
+  if (jwt && (jwt.iss === 'supabase-demo' || jwt.role === 'anon')) return false;
+  return true;
+}
+
+/** Does an env file hold anything that looks like a real secret (a provider key, or a secret-sounding variable with a real-looking value)? */
+export function holdsRealSecret(content: string): boolean {
+  if (matchKeys(content).length > 0) return true;
+  for (const line of content.split(/\r?\n/)) {
+    const kv = /^\s*(?:export\s+)?([A-Za-z_]\w*)\s*=\s*(.*)$/.exec(line);
+    if (!kv || !SECRETISH_NAME.test(kv[1]!)) continue;
+    const value = kv[2]!.replace(/\s+#.*$/, '');
+    if (envValueLooksReal(value)) return true;
+  }
+  return false;
 }
 
 /** Files to search for hard-coded secrets: everything except real .env files (secrets belong there). */
@@ -367,6 +419,8 @@ export const secretsCheck: Check = {
     // 3. Supabase service_role keys (they bypass all database security)
     for (const m of ctx.find(JWT_RE, notRealEnv)) {
       const payload = decodeJwtPayload(m.match[0]);
+      // The keys `supabase start` prints for a local database are the same for everyone and are public.
+      if (payload?.iss === 'supabase-demo') continue;
       if (payload?.role !== 'service_role') {
         if (!/lemon[\s_-]?squeezy/i.test(lineTextAt(m.file.content, m.index))) continue;
         const key = `lemonsqueezy|${m.file.path}`;
@@ -402,6 +456,8 @@ export const secretsCheck: Check = {
     for (const m of ctx.find(PUBLIC_VAR_RE, (f) => isCodeFile(f) || isEnvPath(f.path), 200_000)) {
       const full = m.match[0];
       if (!isSensitivePublicName(m.match[2]!) || publicHits.has(full)) continue;
+      // NEXT_PUBLIC_AUTH_PASSWORD=true or process.env.NEXT_PUBLIC_X === 'true': a switch, not a secret.
+      if (FLAG_USE.test(m.file.content.slice(m.index + full.length, m.index + full.length + 60))) continue;
       publicHits.set(full, at(m));
     }
     // A public variable that actually holds a service_role key
@@ -411,7 +467,8 @@ export const secretsCheck: Check = {
           /^\s*(?:export\s+)?((?:NEXT_PUBLIC_|VITE_|REACT_APP_|EXPO_PUBLIC_|NUXT_PUBLIC_|PUBLIC_)[A-Z0-9_]+)\s*=\s*['"]?([^'"\s#]+)/.exec(
             line,
           );
-        if (kv && decodeJwtPayload(kv[2]!)?.role === 'service_role' && !publicHits.has(kv[1]!)) {
+        const payload = kv ? decodeJwtPayload(kv[2]!) : null;
+        if (kv && payload?.role === 'service_role' && payload.iss !== 'supabase-demo' && !publicHits.has(kv[1]!)) {
           publicHits.set(kv[1]!, { file: file.path, line: i + 1 });
         }
       });
@@ -452,25 +509,35 @@ export const secretsCheck: Check = {
       const exposed = notCommitted.filter((f) => !ignored.has(f.path));
 
       for (const f of committed.slice(0, 3)) {
+        // Critical only when the file holds something that looks like a real secret. Many starters commit a
+        // .env with placeholders and public settings on purpose; that is a habit to fix, but nothing has leaked.
+        const real = holdsRealSecret(f.content);
         out.findings.push({
           id: 'env-committed',
-          severity: 'critical',
+          severity: real ? 'critical' : 'warning',
           title: `${f.path} is saved in git`,
-          why: 'Your .env file holds your secret keys and it has been committed to git. If this repo is ever pushed to GitHub (even privately), those keys are exposed — and they stay in the git history even after you delete the file.',
+          why: real
+            ? 'Your .env file holds your secret keys and it has been committed to git. If this repo is ever pushed to GitHub (even privately), those keys are exposed — and they stay in the git history even after you delete the file.'
+            : "This .env file is saved in git. It only holds placeholders and public settings right now, so nothing has leaked, but the first real key you add to it will be uploaded with your code (and stays in git history). Keep real keys in an untracked file or in your host's settings.",
           location: { file: f.path },
-          fixPrompt:
-            `My ${f.path} file (with secret keys) is tracked by git. Please: add it to .gitignore, run "git rm --cached ${f.path}" so git stops tracking it (the file stays on my computer), ` +
-            `and create a .env.example with the same variable names but no values. Then list every key inside it and tell me how to rotate each one, because they are in my git history.`,
+          fixPrompt: real
+            ? `My ${f.path} file (with secret keys) is tracked by git. Please: add it to .gitignore, run "git rm --cached ${f.path}" so git stops tracking it (the file stays on my computer), ` +
+              `and create a .env.example with the same variable names but no values. Then list every key inside it and tell me how to rotate each one, because they are in my git history.`
+            : `My ${f.path} file is tracked by git. It only has placeholders and public settings today, but real keys will end up in it. Please rename it to ${f.path.replace(/\.env(?=[^/]*$)/, '.env.example')} (keep it in git as the template) ` +
+              `and add ${f.path} to .gitignore, so each developer's real values stay on their own machine.`,
         });
       }
       for (const f of exposed.slice(0, 3)) {
+        const real = holdsRealSecret(f.content);
         out.findings.push({
           id: 'env-not-ignored',
-          severity: ctx.gitRoot ? 'critical' : 'warning',
+          severity: ctx.gitRoot && real ? 'critical' : 'warning',
           title: `${f.path} is not in .gitignore`,
-          why: ctx.gitRoot
-            ? 'The next "git add ." will upload your secret keys along with your code.'
-            : 'As soon as you put this project on GitHub, your secret keys will be uploaded with it.',
+          why: !real
+            ? 'This .env file only holds placeholders and public settings right now, but it is not in .gitignore, so the first real key you add will be uploaded with your code.'
+            : ctx.gitRoot
+              ? 'The next "git add ." will upload your secret keys along with your code.'
+              : 'As soon as you put this project on GitHub, your secret keys will be uploaded with it.',
           location: { file: f.path },
           fixPrompt:
             `Add ${f.path} (and other .env files except .env.example) to my .gitignore so my secret keys are never committed. ` +

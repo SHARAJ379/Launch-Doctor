@@ -105,7 +105,10 @@ export function isEnvPath(p: string): boolean {
 }
 
 export function isExampleEnvPath(p: string): boolean {
-  return isEnvPath(p) && /(example|sample|template|defaults|dist|schema|tpl)$/i.test(basename(p));
+  // .env.example, .env.sample, and .example.env (the word can come before or after "env")
+  return (
+    isEnvPath(p) && /(?:^|[._-])(?:example|sample|template|defaults?|dist|schema|tpl)(?:[._-]|$)/i.test(basename(p))
+  );
 }
 
 export function isRealEnvPath(p: string): boolean {
