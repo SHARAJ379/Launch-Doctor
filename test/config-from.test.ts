@@ -146,3 +146,73 @@ test('the GitHub Action passes the pull request base commit to --config-from', (
   assert.match(action, /--config-from "\$LD_BASE_SHA"/);
   assert.match(action, /fetch --no-tags --depth=1 origin "\$LD_BASE_SHA"/);
 });
+
+const payPath = (dir: string) => join(dir, 'src', 'pay.ts');
+const insertAbove = (file: string, text: string) => writeFileSync(file, text + readFileSync(file, 'utf8'));
+/** Put a comment on the line directly above the key. */
+const commentAboveKey = (file: string, text: string) =>
+  writeFileSync(file, readFileSync(file, 'utf8').replace('// payments\n', `// payments\n${text}\n`));
+
+test('an inline ignore comment added by the pull request does not hide that pull request finding', {
+  skip,
+}, async () => {
+  const { dir, sha, id } = await baseCommit();
+  commentAboveKey(payPath(dir), `// launch-doctor-ignore ${id}`);
+  git(dir, 'add', '-A');
+  git(dir, 'commit', '-q', '-m', 'pr adds an inline ignore');
+
+  const trusting = await runDoctor(dir, { offline: true });
+  assert.ok(!ids(trusting).includes(id), 'without --config-from the comment silences the finding');
+
+  const fromBase = await runDoctor(dir, { offline: true, configFrom: sha });
+  assert.ok(ids(fromBase).includes(id), 'with --config-from the comment is not trusted');
+  assert.equal(fromBase.ignored, 0);
+});
+
+test('an inline ignore comment on a line the pull request leaves alone keeps working', { skip }, async () => {
+  const { dir, id } = await baseCommit();
+  // The comment is accepted on the base branch...
+  commentAboveKey(payPath(dir), `// launch-doctor-ignore ${id}`);
+  git(dir, 'add', '-A');
+  git(dir, 'commit', '-q', '-m', 'accept the finding inline');
+  const accepted = git(dir, 'rev-parse', 'HEAD');
+  // ...and the pull request adds lines above it, which moves it down, without touching it.
+  insertAbove(payPath(dir), '// new header\n// another line\n');
+  git(dir, 'add', '-A');
+  git(dir, 'commit', '-q', '-m', 'pr adds lines above');
+
+  const report = await runDoctor(dir, { offline: true, configFrom: accepted });
+  assert.ok(!ids(report).includes(id), 'the existing comment still silences the finding');
+  assert.ok(report.ignored >= 1);
+});
+
+test('an inline ignore comment in a file the pull request adds is not trusted', { skip }, async () => {
+  const { dir, sha } = await baseCommit();
+  const key = `export const other = "${fakeKey('sk_' + 'live_', 24, 21)}";\n`;
+  const { mkdirSync } = await import('node:fs');
+  mkdirSync(join(dir, 'src'), { recursive: true });
+  writeFileSync(join(dir, 'src', 'extra.ts'), `// launch-doctor-ignore PLACEHOLDER\n${key}`);
+  const before = await runDoctor(dir, { offline: true });
+  const extraId = before.categories.flatMap((c) => c.findings).find((f) => f.location?.file === 'src/extra.ts')?.id;
+  assert.ok(extraId);
+  writeFileSync(join(dir, 'src', 'extra.ts'), `// launch-doctor-ignore ${extraId}\n${key}`);
+  git(dir, 'add', '-A');
+  git(dir, 'commit', '-q', '-m', 'pr adds a file');
+  const found = (r: Awaited<ReturnType<typeof runDoctor>>) =>
+    r.categories.flatMap((c) => c.findings).some((f) => f.location?.file === 'src/extra.ts' && f.id === extraId);
+  assert.ok(!found(await runDoctor(dir, { offline: true })));
+  assert.ok(found(await runDoctor(dir, { offline: true, configFrom: sha })));
+});
+
+test('editing an existing inline ignore comment makes it untrusted', { skip }, async () => {
+  const { dir, id } = await baseCommit();
+  commentAboveKey(payPath(dir), '// launch-doctor-ignore some-other-id');
+  git(dir, 'add', '-A');
+  git(dir, 'commit', '-q', '-m', 'base has a comment for another id');
+  const base = git(dir, 'rev-parse', 'HEAD');
+  const text = readFileSync(payPath(dir), 'utf8').replace('some-other-id', `some-other-id, ${id}`);
+  writeFileSync(payPath(dir), text);
+  git(dir, 'add', '-A');
+  git(dir, 'commit', '-q', '-m', 'pr extends the comment');
+  assert.ok(ids(await runDoctor(dir, { offline: true, configFrom: base })).includes(id));
+});
