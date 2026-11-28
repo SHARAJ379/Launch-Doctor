@@ -279,6 +279,7 @@ export class ProjectContext {
   private readonly clientCache = new Map<string, boolean>();
   private readonly lineStarts = new Map<string, number[]>();
   private readonly codeCache = new Map<string, string>();
+  private readonly addedCache = new Map<string, Set<number> | 'all'>();
 
   private readonly maxFiles: number;
 
@@ -513,6 +514,23 @@ export class ProjectContext {
 
   file(path: string): SourceFile | undefined {
     return this.byPath.get(path);
+  }
+
+  /**
+   * With `configFrom`: was this line added or changed since that git ref? Used so an inline
+   * "launch-doctor-ignore" comment a pull request adds can't silence the pull request's own finding.
+   * Without `configFrom` this is always false. If git can't tell (it fails, or the file is new),
+   * the answer is true, so the comment is not trusted.
+   */
+  addedSinceConfigRef(relPath: string, line: number): boolean {
+    const ref = this.options.configFrom;
+    if (!ref) return false;
+    let added = this.addedCache.get(relPath);
+    if (!added) {
+      added = addedLinesSince(this.root, ref, relPath);
+      this.addedCache.set(relPath, added);
+    }
+    return added === 'all' || added.has(line);
   }
 
   hasPath(re: RegExp): boolean {
@@ -752,6 +770,25 @@ export function assertConfigRef(root: string, ref: string): void {
       `Git ref "${ref}" was not found. On GitHub Actions, fetch the base commit first (git fetch --depth=1 origin <sha>).`,
     );
   }
+}
+
+/**
+ * The line numbers (in the working copy) of `file` that were added or changed since git ref `ref`,
+ * or 'all' when the file is new or git can't say. `file` is relative to `root`.
+ */
+export function addedLinesSince(root: string, ref: string, file: string): Set<number> | 'all' {
+  const cwd = resolve(root);
+  // A file that isn't at the ref is new: every line is added.
+  if (git(cwd, ['cat-file', '-e', `${ref}:./${file}`]) === null) return 'all';
+  const diff = git(cwd, ['diff', '--no-ext-diff', '--no-color', '--unified=0', '--no-renames', ref, '--', file]);
+  if (diff === null) return 'all';
+  const out = new Set<number>();
+  for (const m of diff.matchAll(/^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@/gm)) {
+    const start = Number(m[1]);
+    const count = m[2] === undefined ? 1 : Number(m[2]);
+    for (let i = 0; i < count; i++) out.add(start + i);
+  }
+  return out;
 }
 
 /** The text of `file` (a name inside `root`) as it was at git ref `ref`, or null if it didn't exist there. */
