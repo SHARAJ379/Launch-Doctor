@@ -181,6 +181,9 @@ const FRONTEND_PACKAGES = [
   'lit',
 ];
 
+/** Server frameworks: a command-line tool that depends on one may well be serving a website. */
+const SERVER_FRAMEWORKS = ['express', 'fastify', 'hono', '@hono/node-server', 'koa', '@nestjs/core', '@hapi/hapi'];
+
 /** Turn an import specifier into a package name ("@scope/pkg/sub@1" -> "@scope/pkg"). */
 export function packageNameOf(spec: string): string | null {
   let s = spec
@@ -274,6 +277,8 @@ export class ProjectContext {
   readonly isMobileApp: boolean;
   /** Every package.json folder ("" for the root), and whether it is a mobile app. */
   private readonly packageDirs: { dir: string; mobile: boolean }[] = [];
+  /** Does the root package.json declare a "bin" (is this a command-line tool)? */
+  private rootIsCli = false;
   /** Finding / checklist ids silenced in .launchdoctorignore. */
   readonly ignoredIds = new Set<string>();
   private ignoredPathRules = '';
@@ -330,12 +335,17 @@ export class ProjectContext {
     const indexHtml = this.paths.some((p) => /^(?:public\/)?index\.html?$/i.test(p));
     // HTML under docs/ (and coverage/, node_modules/, which are never read) doesn't make a project a website.
     // A React Native app uses react too, and its server folder is the app's backend, not a website.
+    // A command-line tool (package.json "bin") often contains route-like text as data, such as
+    // regexes or sample code, so that alone doesn't make it a website unless it also depends on a
+    // server framework. Frontend packages and an index.html still count.
+    const routeEvidence = !this.rootIsCli || this.usesAny(SERVER_FRAMEWORKS);
     this.isWebApp = this.isMobileApp
       ? this.usesAny(WEB_FRAMEWORKS) || indexHtml
       : this.usesAny(FRONTEND_PACKAGES) ||
-        this.files.some(
-          (f) => isCodeFile(f) && !isTestPath(f.path) && !/(^|\/)docs\//.test(f.path) && isRouteLike(f),
-        ) ||
+        (routeEvidence &&
+          this.files.some(
+            (f) => isCodeFile(f) && !isTestPath(f.path) && !/(^|\/)docs\//.test(f.path) && isRouteLike(f),
+          )) ||
         indexHtml;
   }
 
@@ -439,6 +449,7 @@ export class ProjectContext {
           }
           const dir = dirname(file.path);
           this.packageDirs.push({ dir: dir === '.' ? '' : dir, mobile });
+          if (dir === '.' && pkg.bin) this.rootIsCli = true;
           for (const script of Object.values(pkg.scripts ?? {})) {
             if (typeof script === 'string') this.scripts.push(script);
           }

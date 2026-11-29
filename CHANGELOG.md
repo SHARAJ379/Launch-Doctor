@@ -51,6 +51,10 @@ False alarms found by running Launch Doctor on 50 real open-source apps:
 - SECURITY.md lists every network request Launch Doctor is expected to make: email DNS lookups, the `scan <url>` requests (including Supabase), the GitHub API calls for pull request comments, and the MCP server's tools.
 - LICENSE, README and package.json credit Namay Singh for early development.
 
+### Fixed
+
+- Fix: CLI tools that contain web-like sample code were misclassified as web apps. A project whose package.json declares a `bin` no longer counts as a website just because its source contains text like `"use server"` or `app.get(`, unless it depends on a server framework (Express, Fastify, Hono, Koa, NestJS or hapi), a frontend package or has an `index.html`. This removes the "No error tracking" warning from Launch Doctor's own scan.
+
 ## [0.3.0] - 2026-11-27
 
 ### Added
