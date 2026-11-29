@@ -2,3 +2,5 @@
 # The demo app and the tests contain launch mistakes on purpose, so skip them.
 src/demo.ts
 test/
+# The README demo GIF scans this sample app, so it is not part of the project itself.
+assets/demo-app/
