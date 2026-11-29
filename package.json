@@ -31,12 +31,12 @@
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/SHARAJ379/launch-doctor.git"
+    "url": "git+https://github.com/SHARAJ379/Launch-Doctor.git"
   },
   "bugs": {
-    "url": "https://github.com/SHARAJ379/launch-doctor/issues"
+    "url": "https://github.com/SHARAJ379/Launch-Doctor/issues"
   },
-  "homepage": "https://github.com/SHARAJ379/launch-doctor#readme",
+  "homepage": "https://github.com/SHARAJ379/Launch-Doctor#readme",
   "keywords": [
     "launch-readiness",
     "production-readiness",

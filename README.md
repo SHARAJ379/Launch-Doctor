@@ -2,7 +2,7 @@
 
 **A pre-launch checkup for vibe-coded apps: one command, an A-F grade, and a fix prompt for every problem.**
 
-[![CI](https://github.com/SHARAJ379/launch-doctor/actions/workflows/ci.yml/badge.svg)](https://github.com/SHARAJ379/launch-doctor/actions/workflows/ci.yml)
+[![CI](https://github.com/SHARAJ379/Launch-Doctor/actions/workflows/ci.yml/badge.svg)](https://github.com/SHARAJ379/Launch-Doctor/actions/workflows/ci.yml)
 [![npm version](https://img.shields.io/npm/v/launch-doctor)](https://www.npmjs.com/package/launch-doctor)
 [![Node](https://img.shields.io/badge/node-%3E%3D22-339933)](https://nodejs.org/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
@@ -352,7 +352,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: SHARAJ379/launch-doctor@v0
+      - uses: SHARAJ379/Launch-Doctor@v0
 ```
 
 | Input | Default | Description |
@@ -473,7 +473,7 @@ For apps that handle significant money or sensitive personal or health data, use
 
 ## Found a wrong finding?
 
-If Launch Doctor reports something that is fine, misses a real problem, or crashes, please open an issue: [report a false alarm](https://github.com/SHARAJ379/launch-doctor/issues/new?template=false_positive.yml) or [report a bug](https://github.com/SHARAJ379/launch-doctor/issues/new?template=bug_report.yml). A short code snippet that reproduces it (with any keys removed) is the most helpful thing you can include. Fixes are released as small patch versions.
+If Launch Doctor reports something that is fine, misses a real problem, or crashes, please open an issue: [report a false alarm](https://github.com/SHARAJ379/Launch-Doctor/issues/new?template=false_positive.yml) or [report a bug](https://github.com/SHARAJ379/Launch-Doctor/issues/new?template=bug_report.yml). A short code snippet that reproduces it (with any keys removed) is the most helpful thing you can include. Fixes are released as small patch versions.
 
 Meanwhile you can silence a finding with `.launchdoctorignore` or an inline `launch-doctor-ignore` comment (see [Configuration](#configuration)).
 
