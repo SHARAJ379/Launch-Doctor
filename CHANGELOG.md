@@ -55,7 +55,7 @@ False alarms found by running Launch Doctor on 50 real open-source apps:
 
 ### Added
 
-- GitHub Action (`uses: SHARAJ379/launch-doctor@v0`): runs the checkup on pull requests, posts inline comments with fix prompts on the lines the pull request adds, and keeps one summary comment up to date. Inputs: `path`, `fail-on` (`critical`, `warning` or `never`), `comment`, `args`, `github-token`.
+- GitHub Action (`uses: SHARAJ379/Launch-Doctor@v0`): runs the checkup on pull requests, posts inline comments with fix prompts on the lines the pull request adds, and keeps one summary comment up to date. Inputs: `path`, `fail-on` (`critical`, `warning` or `never`), `comment`, `args`, `github-token`.
 - `--pr-comment` posts the same pull request comments from the CLI. It never fails the run: outside a pull request, or without write access, it explains why it skipped.
 - When `GITHUB_OUTPUT` is set, the grade, score, critical and warning counts are saved as step outputs.
 - `launch-doctor mcp` runs a Model Context Protocol server, so Claude Code, Cursor and other AI tools can run the checkup themselves. Tools: `scan_project` (grade, findings with file, line and fix prompt, and the checklist), `scan_url` (the live site scan) and `list_checks`. Stdio only, no dependencies, protocol versions 2024-11-05 to 2025-11-25.
@@ -144,8 +144,8 @@ First release.
 - `.launchdoctorignore` for silencing findings by id or skipping paths.
 - Support for JavaScript / TypeScript and Python projects.
 
-[Unreleased]: https://github.com/SHARAJ379/launch-doctor/compare/v0.3.0...HEAD
-[0.3.0]: https://github.com/SHARAJ379/launch-doctor/compare/v0.2.1...v0.3.0
-[0.2.1]: https://github.com/SHARAJ379/launch-doctor/compare/v0.2.0...v0.2.1
-[0.2.0]: https://github.com/SHARAJ379/launch-doctor/compare/v0.1.0...v0.2.0
-[0.1.0]: https://github.com/SHARAJ379/launch-doctor/releases/tag/v0.1.0
+[Unreleased]: https://github.com/SHARAJ379/Launch-Doctor/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/SHARAJ379/Launch-Doctor/compare/v0.2.1...v0.3.0
+[0.2.1]: https://github.com/SHARAJ379/Launch-Doctor/compare/v0.2.0...v0.2.1
+[0.2.0]: https://github.com/SHARAJ379/Launch-Doctor/compare/v0.1.0...v0.2.0
+[0.1.0]: https://github.com/SHARAJ379/Launch-Doctor/releases/tag/v0.1.0
