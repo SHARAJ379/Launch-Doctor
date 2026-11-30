@@ -81,6 +81,12 @@ export function renderReport(report: Report, opts: { fixFile?: string } = {}): s
   const stack = report.stack.length ? ` · ${report.stack.join(', ')}` : '';
   const unit = report.mode === 'live' ? 'request' : 'file';
   lines.push(`  ${dim(`Checked ${report.projectName} · ${plural(report.filesScanned, unit)}${stack}`)}`);
+  if (report.partial) {
+    const n = report.partial.files.length;
+    lines.push(
+      `  ${yellow(`Only ${plural(n, 'changed file')} ${n === 1 ? 'was' : 'were'} reported on, not the whole project. Run without --changed or --staged for the full grade.`)}`,
+    );
+  }
   if (report.truncated) lines.push(`  ${yellow('Very large project: only the first 20,000 files were checked.')}`);
   if (report.nestedRepos?.length) lines.push(`  ${dim(nestedReposNote(report.nestedRepos))}`);
   lines.push('');

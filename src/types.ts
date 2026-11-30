@@ -77,6 +77,11 @@ export interface Report {
   unknownIgnoreIds: string[];
   /** Folders left out because they are separate git repositories (they have their own .git folder). */
   nestedRepos?: string[];
+  /**
+   * Set when only some files were reported on (--changed, --staged and the hooks). The grade then
+   * covers those files only, not the whole project.
+   */
+  partial?: { files: string[] };
   score: number;
   grade: Grade;
   verdict: string;
@@ -99,6 +104,12 @@ export interface Options {
   only?: string[];
   /** Skip these category ids. */
   skip?: string[];
+  /**
+   * Report only on these files (paths relative to the folder, with "/"). The whole project is still
+   * read, so checks that look across files keep working, but findings elsewhere, project-wide findings
+   * and the checklist are left out, and the email DNS lookups are skipped.
+   */
+  onlyFiles?: string[];
   /** Load .launchdoctor-baseline.json if present (default true). */
   baseline?: boolean;
   /**
