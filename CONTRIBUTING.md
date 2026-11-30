@@ -48,6 +48,9 @@ src/
   mcp.ts          `launch-doctor mcp`: the MCP server (JSON-RPC over stdio) and its tools
   live.ts         `launch-doctor scan <url>`
   init.ts         files created by `launch-doctor init`
+  hooks-setup.ts  `init --hooks`: merges the Claude Code, Cursor and pre-commit hooks into existing files
+  hook.ts         `launch-doctor hook <claude|cursor>`: what those hooks run
+  changed.ts      `--changed` / `--staged`: which files git says changed
   demo.ts         the sample project used by --demo
 test/             node:test tests; projects are built in temp folders
 action.yml        the GitHub Action (builds from source, then runs the CLI with --pr-comment)

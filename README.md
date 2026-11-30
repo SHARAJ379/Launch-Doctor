@@ -218,9 +218,10 @@ The report uses the same grades and `--json`, `--ci`, `--fail-on`, `--out` and `
 
 ```
 npx launch-doctor [folder] [options]
-npx launch-doctor init [folder]
+npx launch-doctor init [folder] [--hooks]
 npx launch-doctor scan <url> [options]
 npx launch-doctor mcp
+npx launch-doctor hook <claude|cursor>
 ```
 
 | Flag | Default | Description |
@@ -242,10 +243,14 @@ npx launch-doctor mcp
 | `--update-baseline` | off | Save today's findings to `.launchdoctor-baseline.json` as accepted |
 | `--no-baseline` | off | Ignore `.launchdoctor-baseline.json` and show every finding |
 | `--config-from <ref>` | off | Read `.launchdoctorignore` and `.launchdoctor-baseline.json` from this git ref (branch, tag or commit) instead of the folder, and ignore inline `launch-doctor-ignore` comments on lines changed since that ref. The GitHub Action passes the pull request's base commit |
+| `--changed` | off | Only report on files changed since the last commit (edited, staged or new). Fast, for hooks. See [Hooks and fast mode](#hooks-and-fast-mode) |
+| `--staged` | off | Only report on files staged for the next commit. For a pre-commit hook |
 | `--demo` | off | Scan a built-in sample app full of mistakes |
 | `-h`, `--help` | | Show help |
 | `-v`, `--version` | | Show the version |
 | `init [folder]` | `.` | Create `.launchdoctorignore` and `.github/workflows/launch-doctor.yml` (never overwrites) |
+| `init --hooks` | `.` | Set up the Claude Code, Cursor and git pre-commit hooks (merges into existing files, never overwrites) |
+| `hook <claude|cursor>` | | What the Claude Code and Cursor hooks run. Reads the tool's JSON from stdin; you don't run it yourself |
 | `scan <url>` | | Check your deployed site from the outside (see [Live site scan](#live-site-scan)) |
 | `mcp` | | Start an MCP server so AI coding tools can run checks themselves (see [MCP server](#mcp-server)) |
 | `--no-db` | off | With `scan`, don't test Supabase tables with the public key found in the page |
@@ -390,6 +395,42 @@ Fix the issues in LAUNCH_FIXES.md one at a time, starting with the critical ones
 4. Review and accept the code edit.
 5. Re-run `npx launch-doctor` to observe your score improve.
 
+### Hooks and fast mode
+
+An MCP tool only runs when the AI decides to call it. Hooks run every time, so problems are caught while the AI is still working on the file:
+
+```bash
+npx launch-doctor init --hooks
+```
+
+This sets up three things, merging into files you already have (it never replaces them, and a settings file that isn't valid JSON is left alone):
+
+| Where | What it does |
+|---|---|
+| `.claude/settings.json` | A Claude Code `PostToolUse` hook. After Claude writes or edits a file, Launch Doctor checks that one file. If it finds a problem, Claude gets the problem and the fix prompt straight away (exit code 2), so it can fix it in the same turn. |
+| `.cursor/hooks.json` | A Cursor `stop` hook. When the agent finishes, Launch Doctor checks the files changed since the last commit and, if it finds problems, sends them back to the agent as a follow-up message. (Cursor's `afterFileEdit` hook is not used: its documentation doesn't say that its output reaches the agent.) |
+| `.git/hooks/pre-commit` (or wherever `core.hooksPath` points) | Checks the staged files before each commit. Only critical problems stop the commit; it prints nothing when all is well. Skip it once with `git commit --no-verify`. If the tool itself fails (for example npx can't reach npm), you see the error and the commit goes ahead. An existing shell hook keeps its content and the check is added at the top; a hook written in another language is left alone. |
+
+The hooks run `npx --yes launch-doctor`, which uses your installed copy if there is one and otherwise downloads it from npm the first time. Everything else stays local.
+
+**`--changed` and `--staged`** are the fast mode the hooks use. You can run them yourself too:
+
+```bash
+npx launch-doctor --changed       # edited, staged and new files since the last commit
+npx launch-doctor --staged --ci   # what the next commit will contain; exit code 1 on critical problems
+```
+
+The whole project is still read, so checks that look across files (is there a middleware, does this route check who is calling) keep working. Then only findings *in the changed files* are reported. The email DNS lookups are skipped, `LAUNCH_FIXES.md` is not written (unless you pass `--out`), and the report says that it covers only some files. The grade is for those files, not for the project. `--changed` and `--staged` can't be combined with `--update-baseline`, `--pr-comment` or `--history`.
+
+**What fast mode can miss compared with a full scan:**
+- Problems with no single file: no error tracking, no privacy policy, no rate limiting, a missing `.env` entry in `.gitignore`, and the "check yourself" list.
+- Problems that appear in a file you didn't touch because of a change elsewhere. If you delete the middleware that protected your API routes, the routes are reported as unprotected only when they are in the changed set.
+- The Claude Code hook checks one file at a time, so it won't mention an older problem in another file.
+- `--staged` reads the files as they are on disk. If you staged only part of a file (`git add -p`), the unstaged part is checked too.
+- Deleted files are not checked, and files git ignores are not reported.
+
+Run a full `npx launch-doctor` before you launch, and keep `--ci` on pull requests (see [CI integration](#ci-integration)).
+
 ### MCP server
 
 `launch-doctor mcp` starts a [Model Context Protocol](https://modelcontextprotocol.io) server, so your AI assistant can run the checkup itself, read the findings and fix them without you copying anything.
@@ -430,11 +471,15 @@ Launch Doctor analyzes your codebase locally on your device. Your source code, f
 - **Git history analysis (`--history`):** Runs local `git log` commands directly on your system without network requests.
 - **Pull request comments (`--pr-comment`):** calls the GitHub API with the workflow's token to read the pull request's changed files and post comments. It only runs on GitHub Actions and sends finding titles, explanations, fix prompts and file paths, never your source code.
 - **MCP server (`mcp`):** talks to your AI tool over stdin and stdout only; it opens no port. Its tools make the same network calls as the CLI: email DNS lookups for `scan_project` (unless `offline`), and the requests to the site you name for `scan_url`.
+- **Hooks (`init --hooks`):** the hooks themselves make no network requests beyond `npx --yes launch-doctor`, which downloads the package from the npm registry the first time if it isn't installed. `--changed` and `--staged` skip the email DNS lookups.
 - **Package installation:** standard `npx` retrieval via the npm registry.
 
 ## What it cannot do
 
 Launch Doctor is useful because it is fast and specific. That also means it has clear blind spots. If any of these matter for your app, use another tool or a human review as well.
+
+**Fast mode and hooks check less than a full scan**
+- `--changed`, `--staged` and the hooks report only on the files that changed, so project-wide problems and anything caused by a change in another file are missed. See [Hooks and fast mode](#hooks-and-fast-mode) for the list. They are a safety net while you work, not a replacement for a full run before launch.
 
 **It doesn't see your running app or your production settings**
 - Production environment variables (Vercel, Netlify, Render and others) are invisible. A malformed URL, a wrong key or a bad model name in production will not be caught.
@@ -468,7 +513,7 @@ For apps that handle significant money or sensitive personal or health data, use
 
 ## How it is tested
 
-- 242 automated tests run on every change, on Windows, macOS and Linux, with Node.js 22 and 24.
+- 273 automated tests run on every change, on Windows, macOS and Linux, with Node.js 22 and 24.
 - Every check that existed in 0.2 has been confirmed against a small project (or fake site) that contains exactly that problem, and every command in this README has been run (the `scan` examples against a local test site rather than a real one).
 - The features new in 0.3.0 (the GitHub Action, the MCP server, mobile apps, and Clerk, Convex, Appwrite, Paddle and Lemon Squeezy) have their own tests and were spot-checked by hand, which found and fixed two bugs before release. They have been tried less than the older checks. Posting pull request comments is tested against a fake GitHub API; it has not yet run on many real pull requests.
 - The access-control category (new, not yet released) has 49 tests of its own, covering each rule and the correct patterns it must accept. It was also run on eight public open-source apps: Vercel's AI Chatbot, Taxonomy, Vercel's Next.js Subscription Payments starter, Next.js SaaS Starter, BoxyHQ SaaS Starter Kit, Documenso, the FastAPI full-stack template and OWASP Juice Shop. That turned up false alarms with six causes: admin-only FastAPI routes, admin-only tRPC procedures, a cookie mistaken for a database write, ownership checked by an earlier query in the same handler, ownership left to a helper called with the user's id, and a browser token library in a frontend it doesn't recognise. Each cause was fixed and has a regression test. What remains is one finding on a FastAPI route that has no sign-in check but is only mounted in local development, and one on Juice Shop decoding a token to show the login time; both match what the code does. It did not find Juice Shop's deliberate basket IDOR, because those handlers are registered from another file. A code review before merging found ten more problems (findings it should have raised but didn't, Python findings pointing at the wrong line, and a passed line shown for apps where nothing was checked); each is fixed and has a test.

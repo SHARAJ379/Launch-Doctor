@@ -756,7 +756,7 @@ export function gitArgs(args: string[]): string[] {
   return ['-c', 'core.fsmonitor=false', ...args];
 }
 
-function git(cwd: string, args: string[]): string | null {
+export function git(cwd: string, args: string[]): string | null {
   try {
     return execFileSync('git', gitArgs(args), {
       cwd,
@@ -831,7 +831,7 @@ function isSeparateRepo(dir: string): boolean {
   }
 }
 
-function findGitRoot(root: string): string | null {
+export function findGitRoot(root: string): string | null {
   const out = git(root, ['rev-parse', '--show-toplevel']);
   if (!out) return null;
   const top = out.trim();
