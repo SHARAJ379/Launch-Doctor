@@ -408,6 +408,18 @@ function pythonBodyEnd(code: string, def: PyDef): number {
 }
 
 /** FastAPI, Flask and Django views. */
+/**
+ * A function in views.py that no URL points at: its name starts with "_", or it is handed an object the URL
+ * can't carry (a parameter typed as a model, like "channel: Channel"). Its caller does the checking.
+ */
+function isHelperFunction(name: string, params: string): boolean {
+  if (name.startsWith('_')) return true;
+  return params
+    .split(',')
+    .slice(1)
+    .some((p) => /:\s*[A-Z]\w*/.test(p) && !/:\s*(?:UUID|Optional|Any|Union|Literal)\b/.test(p));
+}
+
 function pythonViews(ctx: ProjectContext, file: SourceFile, code: string, projectAuth: boolean): Unit[] {
   const out: Unit[] = [];
   const isViewsFile = /(^|\/)views(?:\.py$|\/)/.test(file.path);
@@ -423,7 +435,7 @@ function pythonViews(ctx: ProjectContext, file: SourceFile, code: string, projec
     const close = matchBracket(code, def.paren);
     if (close === -1) continue;
     const params = code.slice(def.paren + 1, close);
-    const djangoView = isViewsFile && /^\s*request\b/.test(params);
+    const djangoView = isViewsFile && /^\s*request\b/.test(params) && !isHelperFunction(def.name, params);
     if (!route && !apiView && !djangoView) continue;
     let method = 'ANY';
     if (route) {

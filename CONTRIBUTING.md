@@ -78,7 +78,23 @@ action.yml        the GitHub Action (builds from source, then runs the CLI with 
    - never include a full secret (use `mask()`).
 5. **Can't tell from code?** Add a `manual` checklist item instead of guessing.
 6. **Test it.** Add a test in `test/` with `makeProject({...})`. Cover the case that should be reported and a close case that shouldn't. For bug fixes, add a regression test to `test/regressions.test.ts`.
-7. **Document it.** Update the "What it checks" table in `README.md` and add a line under "Unreleased" in `CHANGELOG.md`.
+7. **Run it on real apps.** A rule that is quiet on small test projects can still raise false alarms on real code. Before opening a pull request, run `node scripts/corpus.mjs diff` (see below) and look at every new finding. If one is a false alarm, fix the rule, lower it to a warning or a checklist item, or drop it.
+8. **Document it.** Update the "What it checks" table in `README.md` and add a line under "Unreleased" in `CHANGELOG.md`.
+
+## Testing against real apps
+
+`scripts/corpus.json` lists about 50 public open-source apps (Next.js, Vite, SvelteKit, Remix, Express, FastAPI, Django, Flask, Firebase and Stripe samples), each pinned to one commit. None of their code is stored in this repository; it is cloned into `.corpus/`, which git ignores. Only apps with an identified open-source license are listed, and each entry records its license.
+
+```bash
+npm run build
+node scripts/corpus.mjs fetch          # clone the apps at their pinned commits (a few GB, once)
+node scripts/corpus.mjs diff           # scan them and list new and disappeared findings per app
+node scripts/corpus.mjs diff --update  # accept the new results as the snapshot (then commit it)
+node scripts/corpus.mjs review         # print every finding, app by app
+node scripts/corpus.mjs list           # the apps, their licenses and commits
+```
+
+`scripts/corpus-snapshot.json` holds the findings Launch Doctor reports on each app. After a rule change, `diff` shows exactly which findings it added or removed, so you can judge each one. Commit the updated snapshot together with the rule change. Pass app names to scan only some (`node scripts/corpus.mjs diff taxonomy juice-shop`), or `--check` to exit with code 1 when anything changed. To add an app, add it to `corpus.json` with the commit you want to pin, its license and a `kind`, then run `fetch` and `snapshot`.
 
 ## Rules for test data
 

@@ -12,6 +12,23 @@ const LOVABLE_DEFAULTS = /Lovable Generated Project|lovable\.dev\/opengraph-imag
 const CONFIG_OR_SCRIPT =
   /(^|\/)(vite|next|nuxt|svelte|astro|playwright|vitest|jest|webpack|tailwind|postcss|eslint|tsup|rollup)\.config\.|(^|\/)(scripts|tools|seed|e2e)\/|(^|\/)seed\.|\.md$/i;
 
+/** Places where localhost is expected: docs and examples, setup and seed scripts, test and tool config, framework settings files. */
+const LOCALHOST_DEV_PATH =
+  /(^|\/)(?:docs?|docs_src|examples?|tutorials?|samples?|setup|scripts?|tools|seed|e2e|cypress|docker|\.github)\/|(^|\/)(?:setup|seed|settings|conftest|dev|local|development)[\w.-]*\.(?:py|rb|php|[cm]?[jt]s)$|(^|\/)settings\/|(^|\/)config\.(?:py|rb)$|\.config\.[cm]?[jt]s$|\/tutorial\//i;
+
+/** Words that show a localhost URL is a fallback or only used in development. */
+const LOCALHOST_GUARD =
+  /process\.env|import\.meta\.env|Deno\.env|\bos\.environ|\?\?|\|\||NODE_ENV|console\.|logger\.|isDev|\bdev\b|\bDEBUG\b|__DEV__|development|emulator|\bDEFAULT_|\bdefault\b|location\.(?:origin|hostname|host)\b/i;
+
+/** The text of the line at `index` plus `before` lines above it and `after` lines below it. */
+function linesAround(text: string, index: number, before: number, after: number): string {
+  let start = text.lastIndexOf('\n', index - 1) + 1;
+  for (let i = 0; i < before && start > 0; i++) start = text.lastIndexOf('\n', start - 2) + 1;
+  let end = text.indexOf('\n', index);
+  for (let i = 0; i < after && end !== -1; i++) end = text.indexOf('\n', end + 1);
+  return text.slice(start, end === -1 ? text.length : end);
+}
+
 const htmlOrLayout = (f: SourceFile) =>
   appCode(f) &&
   (/\.html?$/i.test(f.path) ||
@@ -149,11 +166,17 @@ function websiteImpressions(ctx: ProjectContext, out: CheckOutput): void {
   const localhost = ctx
     .find(
       /https?:\/\/(?:localhost|127\.0\.0\.1)(?::\d+)?/,
-      (f) => appCode(f) && !CONFIG_OR_SCRIPT.test(f.path) && !ctx.isMobileFile(f.path),
+      (f) =>
+        appCode(f) && !CONFIG_OR_SCRIPT.test(f.path) && !LOCALHOST_DEV_PATH.test(f.path) && !ctx.isMobileFile(f.path),
     )
     .filter((m) => {
       const line = lineTextAt(m.file.content, m.index);
-      return !/process\.env|import\.meta\.env|Deno\.env|\?\?|\|\||NODE_ENV|console\.|isDev|development/i.test(line);
+      // A comment or documentation line is not code that ships.
+      if (/^\s*(?:\/\/|\*|\/\*|#|<!--)/.test(line)) return false;
+      // A fallback, or a development-only branch, is often written a few lines away from the URL:
+      //   const url = process.env.SITE_URL ?? ...\n  ?? 'http://localhost:3000'   |   dev ? 'http://localhost:5173' : ...
+      const around = linesAround(m.file.content, m.index, 4, 2);
+      return !LOCALHOST_GUARD.test(around);
     });
   if (localhost.length) {
     const m = localhost[0]!;
