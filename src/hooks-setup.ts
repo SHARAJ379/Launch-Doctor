@@ -1,6 +1,7 @@
 import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { findGitRoot, git } from './project.js';
+import { version } from './version.js';
 
 export interface HookSetupResult {
   created: string[];
@@ -10,9 +11,21 @@ export interface HookSetupResult {
   skipped: [string, string][];
 }
 
-/** `--yes` so npx never stops to ask for permission when an AI tool or git runs it without a terminal. */
-const CLAUDE_COMMAND = 'npx --yes launch-doctor hook claude';
-const CURSOR_COMMAND = 'npx --yes launch-doctor hook cursor';
+/**
+ * The package spec every generated hook runs: the current minor range from package.json ("launch-doctor@^0.3.0"), so a
+ * hook never silently picks up a newer minor version (or a new major one) just because it was published to npm.
+ */
+export function pinnedPackage(): string {
+  const [major, minor] = version().split('.');
+  return `launch-doctor@^${major}.${minor}.0`;
+}
+
+/**
+ * `--yes` so npx never stops to ask for permission when an AI tool or git runs it without a terminal. The package is in
+ * double quotes because "^" means something to cmd.exe and to zsh with extended globbing.
+ */
+const claudeCommand = () => `npx --yes "${pinnedPackage()}" hook claude`;
+const cursorCommand = () => `npx --yes "${pinnedPackage()}" hook cursor`;
 
 type Json = Record<string, unknown>;
 const isObject = (v: unknown): v is Json => !!v && typeof v === 'object' && !Array.isArray(v);
@@ -33,8 +46,12 @@ function writeJson(path: string, data: Json): void {
   writeFileSync(path, `${JSON.stringify(data, null, 2)}\n`);
 }
 
-/** Does this hook list already run a launch-doctor hook command? */
-const hasOurCommand = (entries: unknown, command: string): boolean => JSON.stringify(entries ?? null).includes(command);
+/**
+ * Does this hook list already run a launch-doctor hook command? Any version counts, including the unpinned commands
+ * older releases wrote: re-running init never adds a second hook, and never rewrites one the user already has.
+ */
+const hasOurCommand = (entries: unknown, tool: 'claude' | 'cursor'): boolean =>
+  new RegExp(String.raw`\blaunch-doctor(?:@[^\s"\\]+)?\\?"? hook ${tool}\b`).test(JSON.stringify(entries ?? null));
 
 /** .claude/settings.json: a PostToolUse hook that checks every file Claude Code writes or edits. */
 function setupClaude(root: string, result: HookSetupResult): void {
@@ -49,8 +66,8 @@ function setupClaude(root: string, result: HookSetupResult): void {
   const post = hooks.PostToolUse ?? [];
   if (!Array.isArray(post))
     return void result.skipped.push([rel, '"hooks.PostToolUse" has an unexpected shape, so it was left alone']);
-  if (hasOurCommand(post, CLAUDE_COMMAND)) return void result.skipped.push([rel, 'already set up']);
-  post.push({ matcher: 'Write|Edit|MultiEdit', hooks: [{ type: 'command', command: CLAUDE_COMMAND, timeout: 60 }] });
+  if (hasOurCommand(post, 'claude')) return void result.skipped.push([rel, 'already set up']);
+  post.push({ matcher: 'Write|Edit|MultiEdit', hooks: [{ type: 'command', command: claudeCommand(), timeout: 60 }] });
   writeJson(path, { ...data, hooks: { ...hooks, PostToolUse: post } });
   (settings === null ? result.created : result.updated).push(rel);
 }
@@ -68,8 +85,8 @@ function setupCursor(root: string, result: HookSetupResult): void {
   const stop = hooks.stop ?? [];
   if (!Array.isArray(stop))
     return void result.skipped.push([rel, '"hooks.stop" has an unexpected shape, so it was left alone']);
-  if (hasOurCommand(stop, CURSOR_COMMAND)) return void result.skipped.push([rel, 'already set up']);
-  stop.push({ command: CURSOR_COMMAND, timeout: 60 });
+  if (hasOurCommand(stop, 'cursor')) return void result.skipped.push([rel, 'already set up']);
+  stop.push({ command: cursorCommand(), timeout: 60 });
   writeJson(path, { version: 1, ...data, hooks: { ...hooks, stop } });
   (config === null ? result.created : result.updated).push(rel);
 }
@@ -86,7 +103,7 @@ export function preCommitBlock(projectDir: string): string {
   return [
     MARK_START,
     '# Quiet when everything is fine: the report is only shown if something is wrong.',
-    `launch_doctor_output=$(npx --yes launch-doctor${dir} --staged --ci --no-file 2>&1)`,
+    `launch_doctor_output=$(npx --yes "${pinnedPackage()}"${dir} --staged --ci --no-file 2>&1)`,
     'launch_doctor_status=$?',
     'if [ "$launch_doctor_status" -ne 0 ]; then',
     '  printf "%s\\n" "$launch_doctor_output" >&2',

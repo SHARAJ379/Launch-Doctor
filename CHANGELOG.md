@@ -32,6 +32,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Security
 
 - The GitHub Action read `.launchdoctorignore` and `.launchdoctor-baseline.json` from the pull request itself, so a pull request could silence its own findings by adding lines to them. On pull requests it now fetches the base commit and reads both files from there. Inline `launch-doctor-ignore` comments the pull request adds or changes are ignored as well (with `--config-from`, comments on lines changed since the ref are not trusted); comments already on the base branch keep working.
+- The hooks `init --hooks` writes are now pinned to the current minor range (`npx --yes "launch-doctor@^0.3.0" hook claude`, the same for Cursor and the pre-commit hook), read from `package.json`. Before, they ran `npx --yes launch-doctor`, so every hook installed whatever version was newest on npm without asking. The package is in double quotes because `^` means something to `cmd.exe` and to zsh. Hooks written by earlier releases are recognized and left as they are (never duplicated); edit the version in them by hand to move to a newer release.
 
 ### Fixed
 
@@ -57,6 +58,7 @@ False alarms found by running Launch Doctor on 50 real open-source apps:
 ### Fixed
 
 - Fix: CLI tools that contain web-like sample code were misclassified as web apps. A project whose package.json declares a `bin` no longer counts as a website just because its source contains text like `"use server"` or `app.get(`, unless it depends on a server framework (Express, Fastify, Hono, Koa, NestJS or hapi), a frontend package or has an `index.html`. This removes the "No error tracking" warning from Launch Doctor's own scan.
+- Public forms are matched by their whole name, not their first letters. `subscribe\w*` and `contact\w*` also exempted admin actions such as `subscribers_delete`, `contacts_export` and `contact_admin`, so a missing sign-in or ownership check on them went unreported. Now only the action itself is treated as public (`subscribe`, `unsubscribe`, `contact`, `contact_form`, `contact_submit`, `newsletter_signup`, `join_waitlist`, feedback, inquiry, `consume_link`, bounces, ping), and a name or URL that also says delete, update, edit, export, list, admin, remove or all is checked like any other endpoint. The same rule applies to URLs (`/api/contact/export`, `/api/contact_admin/:id`). Scanning the 50 corpus apps shows no other change.
 
 ## [0.3.0] - 2026-11-27
 

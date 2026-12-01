@@ -4,7 +4,8 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { setupHooks } from '../src/hooks-setup.js';
+import { pinnedPackage, setupHooks } from '../src/hooks-setup.js';
+import { version } from '../src/version.js';
 import { gitOut, hasGit, makeProject, makeRepo } from './helpers.js';
 
 const CLI = fileURLToPath(new URL('../src/cli.js', import.meta.url));
@@ -16,6 +17,9 @@ const write = (dir: string, rel: string, text: string) => {
   writeFileSync(join(dir, rel), text);
 };
 const PKG = { 'package.json': '{"name":"app"}' };
+const PIN = pinnedPackage();
+const CLAUDE_CMD = `npx --yes "${PIN}" hook claude`;
+const CURSOR_CMD = `npx --yes "${PIN}" hook cursor`;
 
 test('init --hooks creates the Claude Code, Cursor and pre-commit hooks', { skip }, () => {
   const dir = makeRepo(PKG);
@@ -28,16 +32,16 @@ test('init --hooks creates the Claude Code, Cursor and pre-commit hooks', { skip
   assert.deepEqual(claude.hooks.PostToolUse, [
     {
       matcher: 'Write|Edit|MultiEdit',
-      hooks: [{ type: 'command', command: 'npx --yes launch-doctor hook claude', timeout: 60 }],
+      hooks: [{ type: 'command', command: CLAUDE_CMD, timeout: 60 }],
     },
   ]);
   assert.deepEqual(json(dir, '.cursor/hooks.json'), {
     version: 1,
-    hooks: { stop: [{ command: 'npx --yes launch-doctor hook cursor', timeout: 60 }] },
+    hooks: { stop: [{ command: CURSOR_CMD, timeout: 60 }] },
   });
   const pre = read(dir, '.git/hooks/pre-commit');
   assert.match(pre, /^#!\/bin\/sh\n# >>> launch-doctor/);
-  assert.match(pre, /\$\(npx --yes launch-doctor --staged --ci --no-file 2>&1\)/);
+  assert.ok(pre.includes(`$(npx --yes "${PIN}" --staged --ci --no-file 2>&1)`));
   assert.match(pre, /-eq 1 \]; then/);
   assert.match(pre, /--no-verify/);
 });
@@ -74,7 +78,7 @@ test('existing Claude Code settings and hooks are kept, and ours is added', { sk
   assert.deepEqual(merged.hooks.Stop, existing.hooks.Stop);
   assert.equal(merged.hooks.PostToolUse.length, 2);
   assert.deepEqual(merged.hooks.PostToolUse[0], existing.hooks.PostToolUse[0]);
-  assert.equal(merged.hooks.PostToolUse[1].hooks[0].command, 'npx --yes launch-doctor hook claude');
+  assert.equal(merged.hooks.PostToolUse[1].hooks[0].command, CLAUDE_CMD);
 });
 
 test('existing Cursor hooks are kept, and ours is added', { skip }, () => {
@@ -155,7 +159,7 @@ test('outside git, the pre-commit hook is skipped and the others are still set u
 test('a project in a subfolder tells the pre-commit hook which folder to check', { skip }, () => {
   const dir = makeRepo({ 'app/package.json': '{"name":"app"}', 'README.md': 'x\n' });
   setupHooks(join(dir, 'app'));
-  assert.match(read(dir, '.git/hooks/pre-commit'), /\$\(npx --yes launch-doctor "app" --staged --ci --no-file 2>&1\)/);
+  assert.ok(read(dir, '.git/hooks/pre-commit').includes(`$(npx --yes "${PIN}" "app" --staged --ci --no-file 2>&1)`));
   assert.ok(existsSync(join(dir, 'app/.claude/settings.json')));
 });
 
@@ -175,4 +179,58 @@ test('launch-doctor init --hooks prints what it did and leaves the usual init fi
   const bad = run(['init', '--nope']);
   assert.equal(bad.status, 2);
   assert.match(bad.stderr, /init only takes --hooks/);
+});
+
+test('every generated hook command is pinned to the current minor range', { skip }, () => {
+  const [major, minor] = version().split('.');
+  const range = `launch-doctor@^${major}.${minor}.0`;
+  assert.equal(PIN, range);
+  const dir = makeRepo(PKG);
+  setupHooks(dir);
+  const commands = [
+    json(dir, '.claude/settings.json').hooks.PostToolUse[0].hooks[0].command,
+    json(dir, '.cursor/hooks.json').hooks.stop[0].command,
+    read(dir, '.git/hooks/pre-commit')
+      .split('\n')
+      .find((l) => l.includes('--staged')) ?? '',
+  ];
+  assert.equal(commands.length, 3);
+  for (const c of commands) {
+    assert.ok(c.includes(range), `${c} should contain ${range}`);
+    assert.ok(!/launch-doctor(?!@)/.test(c.replace(/^.*npx/, '')), `${c} must not use an unpinned launch-doctor`);
+  }
+});
+
+test('hooks written by an older release (no version) are left alone, not duplicated', { skip }, () => {
+  const dir = makeRepo(PKG);
+  const oldClaude = {
+    hooks: { PostToolUse: [{ matcher: 'Write', hooks: [{ command: 'npx --yes launch-doctor hook claude' }] }] },
+  };
+  write(dir, '.claude/settings.json', JSON.stringify(oldClaude));
+  write(
+    dir,
+    '.cursor/hooks.json',
+    JSON.stringify({ version: 1, hooks: { stop: [{ command: 'npx --yes launch-doctor hook cursor' }] } }),
+  );
+  const r = setupHooks(dir);
+  assert.deepEqual(json(dir, '.claude/settings.json'), oldClaude);
+  assert.equal(json(dir, '.cursor/hooks.json').hooks.stop.length, 1);
+  assert.deepEqual(r.created, ['.git/hooks/pre-commit']);
+});
+
+test('init --hooks run twice through the CLI leaves every file byte-for-byte the same', { skip }, () => {
+  const dir = makeRepo(PKG);
+  const files = ['.claude/settings.json', '.cursor/hooks.json', '.git/hooks/pre-commit'];
+  const run = () =>
+    spawnSync(process.execPath, [CLI, 'init', '--hooks', dir], {
+      encoding: 'utf8',
+      env: { ...process.env, NO_COLOR: '1' },
+    });
+  assert.equal(run().status, 0);
+  const before = files.map((f) => read(dir, f));
+  assert.equal(run().status, 0);
+  assert.deepEqual(
+    files.map((f) => read(dir, f)),
+    before,
+  );
 });
