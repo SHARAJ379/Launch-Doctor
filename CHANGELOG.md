@@ -32,6 +32,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Security
 
 - The GitHub Action read `.launchdoctorignore` and `.launchdoctor-baseline.json` from the pull request itself, so a pull request could silence its own findings by adding lines to them. On pull requests it now fetches the base commit and reads both files from there. Inline `launch-doctor-ignore` comments the pull request adds or changes are ignored as well (with `--config-from`, comments on lines changed since the ref are not trusted); comments already on the base branch keep working.
+- The hooks `init --hooks` writes are now pinned to the current minor range (`npx --yes "launch-doctor@^0.3.0" hook claude`, the same for Cursor and the pre-commit hook), read from `package.json`. Before, they ran `npx --yes launch-doctor`, so every hook installed whatever version was newest on npm without asking. The package is in double quotes because `^` means something to `cmd.exe` and to zsh. Hooks written by earlier releases are recognized and left as they are (never duplicated); edit the version in them by hand to move to a newer release.
 
 ### Fixed
 
