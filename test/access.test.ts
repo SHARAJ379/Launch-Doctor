@@ -979,3 +979,91 @@ test('review: unauthedProcedure is not signed in, and pool.query inside a proced
     [['api-write-no-auth', true]],
   );
 });
+
+// ---------- public forms are the action itself, not any name that starts with it ----------
+
+test('subscribe, unsubscribe and contact_submit are public; subscribers_delete, contacts_export and feedback_admin_list are checked', async () => {
+  const c = await access({
+    'package.json': nextPkg(),
+    'app/actions.ts': `'use server';
+export async function subscribe(email: string) { await prisma.subscriber.create({ data: { email } }); }
+export async function unsubscribe(email: string) { await prisma.subscriber.delete({ where: { email } }); }
+export async function contact_submit(text: string) { await prisma.message.create({ data: { text } }); }
+export async function subscribers_delete(id: string) { await prisma.subscriber.delete({ where: { id } }); }
+export async function contacts_export(id: string) { await prisma.contact.update({ where: { id }, data: { exported: true } }); }
+export async function feedback_admin_list(id: string) { await prisma.feedback.deleteMany({ where: { id } }); }
+`,
+  });
+  const f = c.findings.find((x) => x.id === 'server-action-no-auth');
+  assert.ok(f, 'the three admin actions are reported');
+  assert.match(f.title, /3 Server Actions/);
+  for (const name of ['subscribers_delete', 'contacts_export', 'feedback_admin_list'])
+    assert.ok(f.title.includes(name), `${name} is reported`);
+  for (const name of ['subscribe', 'unsubscribe', 'contact_submit'])
+    assert.ok(!new RegExp(`(^|[ ,])${name}([ ,)]|$)`).test(f.title), `${name} is not reported`);
+});
+
+test('only public forms stay quiet: no admin-style name is exempt, however it starts', async () => {
+  const names = [
+    'subscribe',
+    'unsubscribe',
+    'contact',
+    'contact_form',
+    'contact_submit',
+    'newsletter_signup',
+    'join_waitlist',
+    'submitFeedback',
+    'sendInquiry',
+    'consume_link',
+    'consumeMagicLink',
+  ];
+  const risky = [
+    'contact_admin',
+    'contactsExport',
+    'subscribersList',
+    'subscribeAll',
+    'removeSubscriber',
+    'feedbackEdit',
+    'inquiriesAll',
+    'consumeAndDelete',
+    'pingAll',
+    'bouncesList',
+  ];
+  const body = (n: string) =>
+    `export async function ${n}(id: string) { await prisma.thing.update({ where: { id }, data: { x: 1 } }); }\n`;
+  const quiet = await access({
+    'package.json': nextPkg(),
+    'app/actions.ts': `'use server';\n${names.map(body).join('')}`,
+  });
+  assert.deepEqual(findingIds(quiet), []);
+  const loud = await access({
+    'package.json': nextPkg(),
+    'app/actions.ts': `'use server';\n${risky.map(body).join('')}`,
+  });
+  const f = loud.findings.find((x) => x.id === 'server-action-no-auth');
+  assert.ok(f, 'reported');
+  assert.match(f.title, new RegExp(`${risky.length} Server Actions`));
+});
+
+test('URLs of public forms are public, but not when the URL also lists, exports, edits or deletes records', async () => {
+  const c = await access({
+    'package.json': JSON.stringify({ dependencies: { express: '^5.0.0', mongoose: '^9.0.0', passport: '^0.7.0' } }),
+    'server/routes.ts': `import express from 'express';
+const router = express.Router();
+router.post('/api/contact', async (req, res) => { await Message.create({ text: req.body.text }); res.sendStatus(201); });
+router.post('/api/subscribe', async (req, res) => { await Subscriber.create({ email: req.body.email }); res.sendStatus(201); });
+router.post('/api/contact/export', async (req, res) => { await Message.updateMany({}, { exported: true }); res.sendStatus(200); });
+router.delete('/api/contact_admin/:id', async (req, res) => { await Message.findByIdAndDelete(req.params.id); res.sendStatus(204); });
+router.delete('/api/newsletter/subscribers/delete', async (req, res) => { await Subscriber.deleteMany({}); res.sendStatus(204); });
+export default router;
+`,
+  });
+  const f = c.findings.filter((x) => x.id === 'api-write-no-auth');
+  const t = f.map((x) => x.title).join(' | ');
+  assert.ok(f.length >= 1);
+  assert.match(t, /\/api\/contact\/export/);
+  assert.match(t, /\/api\/contact_admin\/:id/);
+  assert.match(t, /\/api\/newsletter\/subscribers\/delete/);
+  assert.doesNotMatch(t, /\/api\/subscribe\b/);
+  assert.doesNotMatch(t, /POST \/api\/contact\b(?!\/|_)/);
+});

@@ -379,23 +379,53 @@ function writes(u: Unit, env: Env): boolean {
 
 // ---------- endpoints that are meant to be public ----------
 
-/** Sign-in flows, webhooks and public forms: they run before there is a user, or prove who is calling another way. */
 /**
- * Function names of flows that run before there is a user (or that are public by nature). The whole name has to be
- * that flow, optionally with a verb in front ("handleSignIn", "submitContactForm"): deleteContact or updatePassword
+ * Function names of sign-in flows and similar endpoints that run before there is a user. The whole name has to be that
+ * flow, optionally with a verb in front ("handleSignIn", "submitContactForm"): deleteContact or updatePassword
  * change existing data and are not exempt.
  */
 const PUBLIC_FLOW_NAME = new RegExp(
   '^(?:handle|submit|send|process|on|do)?_?' +
     '(?:(?:log_?in|sign_?in|sign_?up|register|log_?out|sign_?out|oauth|magic_?link|otp|webhook)\\w*' +
     '|(?:forgot|reset|request)_?password(?:_?reset)?|request_?password_?reset|verify_?(?:email|otp|code|token)?|confirm_?email' +
-    '|(?:auth_?)?callback|(?:un)?subscribe\\w*|(?:join_?)?(?:waitlist|newsletter)|contact\\w*|feedback|(?:inquiry|enquiry)\\w*|consume\\w*|bounces?|ping\\w*|health_?check|cron)' +
-    '(?:_?(?:form|action|handler|request|route))?$',
+    '|(?:auth_?)?callback|health_?check|cron)' +
+    '(?:_?(?:form|action|handler|request|route|view))?$',
+  'i',
+);
+/**
+ * Public forms and callbacks: subscribe, contact, feedback, inquiry, consume, bounces, ping. Only the action itself
+ * counts ("subscribe", "contact_submit", "newsletter_signup", "join_waitlist"), never a longer name that happens to
+ * start with it: "subscribers_delete" or "contacts_export" manage the records those forms collect.
+ */
+const PUBLIC_FORM_NAME = new RegExp(
+  '^(?:handle|submit|send|process|on|do)?_?' +
+    '(?:(?:un)?subscribe(?:_?(?:to_?)?(?:newsletter|emails?|updates|form|submit|request))?' +
+    '|(?:join_?)?(?:waitlist|newsletter)(?:_?(?:sign_?up|subscribe|join|submit))?' +
+    '|contact(?:_?(?:us|form|submit|message|email|request))?' +
+    '|feedback(?:_?(?:form|submit|message))?' +
+    '|(?:inquiry|enquiry)(?:_?(?:form|submit|message))?' +
+    '|consume(?:_?(?:token|invite|code|(?:magic_?)?link|webhook|event|message))?' +
+    '|bounces?|ping(?:_?(?:back|pong))?)' +
+    '(?:_?(?:form|action|handler|request|route|view))?$',
   'i',
 );
 /** URL segments of webhooks, sign-in flows and cron jobs. */
 const PUBLIC_FLOW_PATH =
-  /(?:^|[/_.\-[])(?:webhooks?|hooks|cron|callback|oauth|auth|login|logout|signin|sign-in|signup|sign-up|register|inngest|qstash|health|contact|newsletter|subscribe|waitlist)(?=$|[/_.\-\]])/i;
+  /(?:^|[/_.\-[])(?:webhooks?|hooks|cron|callback|oauth|auth|login|logout|signin|sign-in|signup|sign-up|register|inngest|qstash|health)(?=$|[/_.\-\]])/i;
+/** URL segments of public forms. Like the names above, they stop being public when the URL also manages records. */
+const PUBLIC_FORM_PATH = /(?:^|[/_.\-[])(?:contact|newsletter|subscribe|waitlist)(?=$|[/_.\-\]])/i;
+/** A word in a name or URL that means "this works on stored records, or is for admins", whatever else it contains. */
+const MANAGES_RECORDS = new Set([
+  ...['delete', 'update', 'edit', 'export', 'list', 'admin', 'remove', 'all'],
+  ...['deletes', 'updates', 'edits', 'exports', 'lists', 'admins', 'removes'],
+]);
+/** "subscribers_delete", "contactAdmin" and "/api/contacts/export" all contain a word from MANAGES_RECORDS. */
+const managesRecords = (text: string): boolean =>
+  text
+    .replace(/([a-z\d])([A-Z])/g, '$1 $2')
+    .toLowerCase()
+    .split(/[^a-z\d]+/)
+    .some((w) => MANAGES_RECORDS.has(w));
 const SIGNED_REQUEST =
   /constructEvent|webhooks?\.(?:verify|unwrap|constructEvent)|verifySignature|verifyWebhook|validateWebhook|\bsvix\b|new\s+Webhook\s*\(|createHmac|timingSafeEqual|x-hub-signature|stripe-signature|CRON_SECRET|new\s+Receiver\s*\(|verify_webhook|compare_digest|signing\.(?:loads|unsign)|\bTimestampSigner\b|\bURLSafeTimedSerializer\b|\bitsdangerous\b/i;
 
@@ -405,11 +435,17 @@ const hasCapabilityParam = (params: string) =>
   params.split(',').some((p) => CAPABILITY_PARAM.test(p.split(/[:=]/)[0]!.trim()));
 
 function meantToBePublic(u: Unit): boolean {
-  if (PUBLIC_FLOW_NAME.test(u.name) && u.kind !== 'route') return true;
+  if (
+    u.kind !== 'route' &&
+    (PUBLIC_FLOW_NAME.test(u.name) || (PUBLIC_FORM_NAME.test(u.name) && !managesRecords(u.name)))
+  )
+    return true;
   if (u.kind === 'python' && hasCapabilityParam(u.params)) return true;
-  if (PUBLIC_FLOW_PATH.test(u.urlPath ?? '')) return true;
+  const publicPath = (path: string) =>
+    PUBLIC_FLOW_PATH.test(path) || (PUBLIC_FORM_PATH.test(path) && !managesRecords(path));
+  if (publicPath(u.urlPath ?? '')) return true;
   // A Next.js route file is one URL, so its path is the URL. Files holding many routes are judged route by route.
-  if (u.kind === 'route' && PUBLIC_FLOW_PATH.test(u.file.path)) return true;
+  if (u.kind === 'route' && publicPath(u.file.path)) return true;
   // A signature check this handler actually runs (not one somewhere else in the file).
   return [u.text, u.reachedCode, ...calledHelpers(u)].some((code) => SIGNED_REQUEST.test(code));
 }
