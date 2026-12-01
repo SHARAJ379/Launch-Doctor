@@ -1,7 +1,7 @@
 # Launch Doctor architecture
 
-**Status: design draft for 0.5.0 (Phase R0). Nothing in sections 5 to 9 is built yet.**
-Written against `main` at `365fc3c` (1 December 2026). Sections 2 and 3 describe the code as it is today. Sections 4 to 9 are proposals for review.
+**Status: design for 0.5.0 (Phase R0), reviewed on 1 December 2026. Nothing in sections 5 to 8 is built yet.**
+Written against `main` at `365fc3c` (1 December 2026). Sections 2 and 3 describe the code as it was then. Sections 4 to 8 are the design, with the review's decisions worked in. Section 9 lists the decisions and what is still open.
 
 Contents
 
@@ -13,7 +13,7 @@ Contents
 6. [Migration plan](#6-migration-plan)
 7. [Parser requirements (input for R1)](#7-parser-requirements-input-for-r1)
 8. [Risks](#8-risks)
-9. [Open questions](#9-open-questions)
+9. [Decisions and open questions](#9-decisions-and-open-questions)
 10. [Appendix: where today's code goes](#appendix-where-todays-code-goes)
 
 ## 1. Summary
@@ -166,7 +166,7 @@ I reproduced every item below on `main` (`365fc3c`) with a throwaway project of 
 | Example | What happens today | Kind |
 |---|---|---|
 | `import { getServerSession } from 'next-auth'` at the top of a route file, never called. Inside the AI handler: `try { body = await req.json() } catch { throw new Error('bad json') }`. | The route counts as checking who is calling, and `ai-endpoint-no-auth` is not reported. The sign-in pattern and the "rejects" pattern (`throw`, `401`, `redirect(`) are tested independently on the handler plus the whole module, import lines included (`routes.ts:211`, `routes.ts:228`). Calling `getServerSession()` and never checking the result is also accepted. Without the import, or without the `throw`, the route is reported. | Miss |
-| A Server Action named `subscribers_delete`. | `subscribe\w*` in the public-flow name list matched it, so it was exempt as a public form (`checks/access.ts:388`). Open PR #12 fixes this case with a narrower name list. | Miss |
+| A Server Action named `subscribers_delete`. | `subscribe\w*` in the public-flow name list matched it, so it was exempt as a public form (`checks/access.ts:388`). PR #12 (merged on 1 December 2026) fixed this case, still with a name list. | Miss |
 | A hand-written rate limiter. | From reading the code: any identifier like `rate_limit` plus any `429` in the same file counts (`hasCustomLimiter()`, `checks/costs.ts:70`), whether or not the handler runs it. | Miss |
 | Webhook signature checks. | From reading the code: a webhook route is "verified" when its file mentions `constructEvent` anywhere, or calls any exported function of a non-route file that does (`checks/payments.ts:58`, `checks/payments.ts:264`). | Miss |
 
@@ -219,6 +219,7 @@ The stress test also found problems outside the engine: escape sequences from fi
 | Caps and grouping | They change finding counts, and so grades. For example: at most 10 hard-coded key findings and 5 public-variable findings; 3 per Supabase policy kind; 5 per access id; `ai-endpoint-no-auth` at most 3 whole-file plus 3 per-handler findings; Server Actions grouped per file; one ownership finding per handler. | Each rule declares its cap and grouping. |
 | Order of findings within a category | The terminal, `LAUNCH_FIXES.md`, `--json` and some tests show them in that order. | Rules run in today's order. |
 | Exit codes, flags, hook protocol, MCP tools | 0/1/2; every flag; Claude exit 2 and Cursor's `followup_message`; tool names and argument schemas | Unchanged. New subcommands and tools only. |
+| Library API | What `src/index.ts` exports: `runDoctor()`, `ProjectContext` and its public methods, `renderReport()`, `renderFixes()`, `renderPrComment()`, `postPrFeedback()`, `prContextFromEnv()`, `CHECKS`, `CATEGORY_IDS()`, `isInlineIgnored()` and the types | Names, signatures and return types stay. `CHECKS` stays a `Check[]`, now derived from the registry. `ProjectContext` keeps every public method (`find()`, `findCode()`, `codeOf()`, `isClient()`, `uses()`...) even once no rule uses them. Answers may get more accurate (for example `isClient()`); each such change is listed in the changelog. |
 | `--json` | Report field names, types and meaning | New fields only (`schemaVersion` in R7, later a finding `ref`). |
 | Grading | The formula, weights and categories | Unchanged. Per-rule severity overrides (R7) are the user's own config. |
 | Network and determinism | Folder scans make only the email DNS lookups. No telemetry. Same input, same output. | No model, no new requests. |
@@ -252,7 +253,7 @@ Fixes that belong here come in later phases, each in its own commit:
 
 - compile `.launchdoctorignore` once instead of once per path (R6);
 - a stat cache for `--staged` (R6);
-- possibly a cap on total bytes read. That one changes which files are read in very large projects, so it needs your decision.
+- a cap on total bytes read (approved; planned with the other reader limits in R6). It changes which files are read in very large projects, so the report says when it was hit, as it does today for the 20,000-file limit.
 
 ### 5.3 Parse layer (`src/parse/`)
 
@@ -365,7 +366,7 @@ Evidence based only on names (today's level) is kept as `byNameOnly`, and each r
 
 **Middleware:**
 
-- **Next.js** `middleware.ts`/`proxy.ts:** matchers with real path-to-regexp meaning (strings, arrays, and objects with `has`/`missing`, which give a "conditional" answer). The model also records what the middleware does (blocks signed-out users, only refreshes the session, rate limits) and whether protection is limited to some routes (`createRouteMatcher`, `if (isProtectedRoute(req))`).
+- **Next.js (`middleware.ts`, `proxy.ts`):** matchers with real path-to-regexp meaning (strings, arrays, and objects with `has`/`missing`, which give a "conditional" answer). The model also records what the middleware does (blocks signed-out users, only refreshes the session, rate limits) and whether protection is limited to some routes (`createRouteMatcher`, `if (isProtectedRoute(req))`).
 - **Express:** `app.use([path,] mw)` in registration order, across files through the graph (a router mounted at a prefix).
 - **Python:** FastAPI `include_router` dependencies, Django `LoginRequiredMiddleware`, Flask `before_request`.
 
@@ -405,7 +406,7 @@ The model keeps only the masked value and a hash, never the full token.
 
 ### 5.5 Framework adapters
 
-Adapters fill in the endpoints and add hints about where code runs. The first set matches what the current code already handles. That is more than R2's list in the plan: today's `access` and `database` categories also handle Server Actions, tRPC, FastAPI, Django and Convex, and leaving them out would make those migrations miss real findings. No new frameworks in 0.5.0.
+Adapters fill in the endpoints and add hints about where code runs. The first set matches what the current code already handles. That is more than R2's list in the plan: today's `access` and `database` categories also handle Server Actions, tRPC, FastAPI, Django and Convex, and leaving them out would make those migrations miss real findings. The review approved including them in R2. No new frameworks in 0.5.0.
 
 In R2 each adapter reproduces today's answers. The improvements in the last column change findings, so each lands in the category migration that needs it, as a classified corpus difference.
 
@@ -486,17 +487,17 @@ The output is a list of flows, each with its source, sink and path. Expression-l
 
 ### 5.8 Cache (R6)
 
-- **What and where.** File facts are stored in `.launchdoctor/cache/`, as you asked, keyed by `sha256(content)` plus the tool version, the facts schema version and the parser version. The model itself is rebuilt from cached facts on every run, which is cheap.
-- **Housekeeping.** Launch Doctor writes a `.gitignore` containing `*` inside `.launchdoctor/`, so the folder is ignored without editing the project's own `.gitignore`. The folder is safe to delete and has a size cap.
+- **What.** File facts, keyed by `sha256(content)` plus the tool version, the facts schema version and the parser version. The model itself is rebuilt from cached facts on every run, which is cheap.
+- **Where (decided in the review).** Outside the scanned folder, in the user's cache directory, with one folder per project named after a hash of the project's absolute path:
+  - Windows: `%LOCALAPPDATA%\launch-doctor\cache\`;
+  - macOS: `~/Library/Caches/launch-doctor/`;
+  - Linux: `$XDG_CACHE_HOME/launch-doctor/`, by default `~/.cache/launch-doctor/`.
+
+  Nothing is written inside the project, and the scanned project can't plant cache entries, so entries are not signed. The folder is safe to delete, and it has a size cap that prunes the least recently used projects first.
+- **Off in CI.** The cache is off when the `CI` environment variable is set (GitHub Actions and most CI services set it) and with `--config-from`, so the GitHub Action never uses it. It is not tied to the `--ci` flag, because the pre-commit hook passes `--ci` and is where the cache helps most. `"cache": false` in the config (R7) turns it off too.
 - **No secrets.** Facts hold no string values beyond the kinds in 5.3. Secret candidates are recomputed from raw text on every run: the changed files in `--staged`, every file in a full scan.
 - **`--staged` speed.** A stat check (path, size, mtime, like git's index) avoids even reading unchanged files. File-scoped rules run only on the changed files, and project-scoped rules run on the cached model. That is the plan for the 1.5 s budget.
-- **Trust.** A cache inside the scanned folder is input from that folder. A crafted or committed cache could make Launch Doctor "see" a sign-in check that isn't there. So:
-  - entries are signed (HMAC) with a random key kept in the user's own cache folder, and entries that don't verify are ignored;
-  - the cache is off with `--ci` and `--config-from`, so the GitHub Action never uses it;
-  - the cache folder is never followed through a symlink;
-  - a cache miss is always safe.
-
-  The alternative is to keep the whole cache in the user's cache folder instead of the project. Either way, SECURITY.md's list of places Launch Doctor writes to must be updated.
+- **A cache miss is always safe:** a missing, unreadable or outdated entry just means the file is parsed again. SECURITY.md's list of places Launch Doctor writes to gains the cache folder in R6.
 - **Worker threads** only if R6's measurements show a clear win: each worker has a start-up cost, and a WASM parser has to be loaded again in every worker.
 - **Budgets,** measured on the stress-test projects and documented in R6:
   - `--staged` with one changed file under 1.5 s with a warm cache;
@@ -527,7 +528,7 @@ The config goes in `launchdoctor.config.json` or under a `"launchDoctor"` key in
 
 **The command.** `launch-doctor verify <ref>` takes a finding id or a fingerprint.
 
-- A fingerprint contains `|`, which shells read as a pipe, so it has to be quoted. The proposal is a short ref printed next to each finding: `<id>:<first 12 hex of sha256(fingerprint)>`. It is shell-safe, and it is added to `--json` as `ref`.
+- A fingerprint contains `|`, which shells read as a pipe, so it has to be quoted. The review chose a short ref printed next to each finding: `<id>:<first 12 hex of sha256(fingerprint)>`. It is shell-safe, and it is added to `--json` as `ref`. A quoted full fingerprint is accepted too.
 - It reruns only the rules that produce that id, on the files in the finding's evidence (the handler, the modules it reaches, middleware, migrations). The rest of the model comes from the cache.
 
 **Gone or still there?** A fix usually edits the very line the fingerprint hashes, so the fingerprint alone can't tell whether the problem is gone. Each rule therefore defines a **subject**:
@@ -579,9 +580,9 @@ Old code is deleted as soon as nothing uses it:
 - `routes.ts` after costs and access;
 - `access.ts` after access;
 - the `detect.ts` helpers after their last users (email, legal, first impressions);
-- `comments.ts` too, unless a language without a parser (Ruby, PHP, Go) still needs it.
+- `comments.ts` too, unless a language without a parser (Ruby, PHP, Go) still needs it, or `ProjectContext.codeOf()` does (see below).
 
-`ProjectContext` shrinks to the reader.
+`ProjectContext` is part of the library API (section 4), so it stays, and every public method keeps working. Internally it becomes the reader plus the model, and methods like `find()`, `findCode()` and `isClient()` stay available even when no rule calls them any more.
 
 ### 6.3 Side by side
 
@@ -645,33 +646,41 @@ Points known before measuring:
 | Parser too big or too slow to start | Hooks get slow, the package grows | R1 numbers before any decision; lazy loading; facts cache |
 | Bundling breaks the Action or the npm package | Broken CI for users | R1 proves the build in CI on all three operating systems; `check-package.mjs` updated; the README names what is bundled |
 | Hostile input (deep nesting, huge or pathological files) | Hangs or crashes, which SECURITY.md counts as security bugs | Size, depth and time limits, fallback to text mode, the stress harness's fuzzer |
-| Cache poisoning | Hidden findings | Signed entries, off in CI and with `--config-from`, never follow symlinks |
+| A stale or broken cache | Wrong findings | Entries keyed by content hash and versions; the cache lives outside the scanned folder, so the project can't plant entries; off in CI and with `--config-from` |
 | Memory on large projects | Out of memory | Facts only; each syntax tree dropped after its file |
 | An adapter silently doesn't recognise something | Misses that look like passes | Unresolved and unknown counts in the model; rules fall back or lower confidence; the "real problem missed" label blocks |
 | Two engines to maintain during the migration | Fixes land in one engine only | Short category PRs; once a category flips, fixes go to the new rules only |
 | Offsets (UTF-8 against UTF-16), CRLF, BOM | Wrong lines | Conversion tests; Windows in the CI matrix already |
 | New `model` and `verify` subcommands | `npx launch-doctor model` would no longer scan a folder named `model` (the same is already true of `init`, `scan`, `mcp` and `hook`) | Documented; `./model` keeps working |
-| The exported library API (`runDoctor`, `ProjectContext`, renderers, types) | It isn't documented for users, but anyone can import it, and `ProjectContext` shrinks in R4 | Keep `runDoctor` and the types stable; mark `ProjectContext` internal in the changelog (open question 7) |
+| The exported library API (`runDoctor`, `ProjectContext`, renderers, types) | It isn't documented for users, but anyone can import it | On the compatibility list (section 4): `ProjectContext` keeps every public method through the migration, and a test pins the exported names |
 | Scope creep | 0.5.0 never ships | New frameworks and rules are out of scope; every phase stops for review |
 
-## 9. Open questions
+## 9. Decisions and open questions
 
-1. **PR #12** (open, CI green) already fixes the `subscribe\w*` case with a narrower name list, and it changes `access` rules. Merge it before R1, so the corpus snapshot includes it?
-2. **0.4.0.** `package.json` is still 0.3.0, and everything under "Unreleased" (the access category, hooks, the corpus) hasn't shipped. Is 0.4.0 released before this work starts?
-3. **The stress-test harness.** R6's budgets are measured "on the stress-test projects", but that harness is uncommitted on the paused `stress-test` branch. Commit it (or a trimmed version) before R6?
-4. **A total-bytes cap** (2 GB for 1,000 files of 1 MB in the stress test): in R6, or separately? It changes which files very large projects get read.
-5. **Cache location:** `.launchdoctor/cache/` with signed entries (recommended), or the user's own cache folder?
-6. **Verify refs:** the short `<id>:<hash12>` form, or quoted fingerprints only?
-7. **The library API:** is it fine to treat `ProjectContext` as internal from 0.5.0, keeping `runDoctor()` and the types stable?
-8. **The engine switch** for side-by-side runs: an internal option only (recommended), or also an environment variable for local comparisons on real projects?
+Decided in the review of this document on 1 December 2026:
+
+1. **PR #12** (the hook version pin, and public forms exempt only by their whole name) is merged before R1.
+2. **0.4.0 ships before R1.** It doesn't wait for Phase 3: grade history and the badge become 0.4.1. Before the release:
+   - the stress test resumes for security scenarios only (malicious git configs, symlinks and special files, regex backtracking, hostile servers for `scan <url>`, MCP `scan_url` to localhost and private addresses), and every security problem it finds is fixed with a regression test;
+   - two of the holes in section 3 are fixed on the current engine if each is small: Express routes registered before `app.use(requireAuth)`, and a sign-in helper that is only imported counting as a sign-in check. If either turns out bigger, it goes into the README as a known issue and waits for R4.
+3. **The stress-test harness** is committed with the security scenarios. Its speed budgets wait for R6.
+4. **R2's first adapters** include Server Actions, tRPC, FastAPI, Django and Convex (section 5.5).
+5. **Verify refs** use the `<id>:<hash12>` form (section 5.10).
+6. **The library API** (`runDoctor()`, `ProjectContext`, the renderers and the types) is on the compatibility list (section 4).
+7. **A cap on total bytes read** is approved for a later phase (R6, section 5.2).
+8. **Cache:** entries are not signed. The cache lives outside the scanned folder, in the user's cache directory, keyed by project path, and is off in CI (section 5.8).
+
+Still open:
+
+- **The engine switch** for side-by-side runs: an internal option only (recommended), or also an environment variable for local comparisons on real projects? This can wait until the first R4 pull request.
 
 ## Appendix: where today's code goes
 
 | Today | After 0.5.0 |
 |---|---|
-| `project.ts`: walk, git, ignores, packages | Stays (the reader). Ignore matching compiled once (R6) |
-| `project.ts`: `collectImports()`, `isClient()`, `isWebApp`, `isSpa`, `stack()` | The model (graph, where code runs, flags) |
-| `project.ts`: `find()`, `findCode()`, `codeOf()` | Text fallback for files that fail to parse; secrets keep `find()` on raw text |
+| `project.ts`: walk, git, ignores, packages | Stays (the reader). Ignore matching compiled once, and a total-bytes cap (R6) |
+| `project.ts`: `collectImports()`, `isClient()`, `isWebApp`, `isSpa`, `stack()` | Answered by the model (graph, where code runs, flags); the `ProjectContext` methods stay (library API) |
+| `project.ts`: `find()`, `findCode()`, `codeOf()` | Stay (library API); also the text fallback for files that fail to parse; secrets keep `find()` on raw text |
 | `comments.ts` | Replaced by parser comment ranges; kept only if Ruby, PHP or Go still need it |
 | `routes.ts` | Adapters and middleware in the model; deleted after costs and access |
 | `access.ts` | Adapters (`next-server-actions`, `express-style`, `trpc`, Python); deleted after access |
