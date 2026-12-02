@@ -13,7 +13,9 @@ Contents
 6. [Migration plan](#6-migration-plan)
 7. [Parser requirements (input for R1)](#7-parser-requirements-input-for-r1)
 8. [Risks](#8-risks)
-9. [Decisions and open questions](#9-decisions-and-open-questions)
+9. [Decisions](#9-decisions)
+
+What comes after 0.5.0 (milestones M1 to M8) is in [roadmap.md](roadmap.md).
 10. [Appendix: where today's code goes](#appendix-where-todays-code-goes)
 
 ## 1. Summary
