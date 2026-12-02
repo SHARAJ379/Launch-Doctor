@@ -56,6 +56,7 @@ src/
   demo.ts         the sample project used by --demo
 test/             node:test tests; projects are built in temp folders
 docs/             architecture.md: how a scan works today, and the design for 0.5.0
+                  roadmap.md: the milestones after 0.5.0, the rules they follow, and what is not planned
 action.yml        the GitHub Action (builds from source, then runs the CLI with --pr-comment)
 ```
 
