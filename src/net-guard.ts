@@ -11,11 +11,17 @@ import { lookup as dnsLookup } from 'node:dns/promises';
  * Alternate spellings of an IPv4 address (2130706433, 0x7f000001, 0177.0.0.1, 127.1) need no extra handling here:
  * the URL parser turns them all into "127.0.0.1" before this code sees the host.
  *
- * Known gap (see SECURITY.md): fetch resolves the name again when it connects, so a DNS server that answers with a
- * public address to the check and a private one to the connection (DNS rebinding) can get past it.
+ * The check returns the addresses it approved, and the live scan connects only to those (see pinned-http.ts), so a
+ * DNS server that answers with a public address to the check and a private one to the connection (DNS rebinding)
+ * gets nowhere: the name is never resolved a second time.
  */
 
-export type Lookup = (host: string) => Promise<{ address: string; family: number }[]>;
+export interface ResolvedAddress {
+  address: string;
+  family: number;
+}
+
+export type Lookup = (host: string) => Promise<ResolvedAddress[]>;
 
 export const defaultLookup: Lookup = (host) => dnsLookup(host, { all: true, verbatim: true });
 
@@ -110,8 +116,10 @@ function isLocalName(host: string): boolean {
 }
 
 export type HostCheck =
-  | { kind: 'public' }
-  | { kind: 'private'; reason: string }
+  /** `addresses` are the ones that were checked: a request must connect to one of them and nothing else. */
+  | { kind: 'public'; addresses: ResolvedAddress[] }
+  /** `addresses` is missing for names that always mean this computer (localhost), which are not looked up. */
+  | { kind: 'private'; reason: string; addresses?: ResolvedAddress[] }
   /** The name doesn't resolve, so no request can reach it. */
   | { kind: 'unresolved'; reason: string };
 
@@ -120,9 +128,14 @@ export async function checkHost(url: URL, lookup: Lookup = defaultLookup): Promi
   const host = url.hostname;
   if (isLocalName(host)) return { kind: 'private', reason: `${host} is this computer` };
   const literal = isPublicAddress(host);
-  if (literal === false) return { kind: 'private', reason: `${host} is a private or local network address` };
-  if (literal === true) return { kind: 'public' };
-  let addresses: { address: string }[];
+  if (literal !== null) {
+    const bare = host.replace(/^\[|\]$/g, '');
+    const addresses = [{ address: bare, family: bare.includes(':') ? 6 : 4 }];
+    return literal
+      ? { kind: 'public', addresses }
+      : { kind: 'private', reason: `${host} is a private or local network address`, addresses };
+  }
+  let addresses: ResolvedAddress[];
   try {
     addresses = await lookup(host);
   } catch {
@@ -131,6 +144,6 @@ export async function checkHost(url: URL, lookup: Lookup = defaultLookup): Promi
   if (!addresses.length) return { kind: 'unresolved', reason: `${host} could not be resolved` };
   const bad = addresses.find((a) => isPublicAddress(a.address) !== true);
   return bad
-    ? { kind: 'private', reason: `${host} resolves to ${bad.address}, a private or local network address` }
-    : { kind: 'public' };
+    ? { kind: 'private', reason: `${host} resolves to ${bad.address}, a private or local network address`, addresses }
+    : { kind: 'public', addresses };
 }
