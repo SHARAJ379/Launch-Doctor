@@ -295,7 +295,7 @@ const PROBES: Probe[] = [
     path: '/.git/config',
     id: 'live-exposed-git',
     what: 'your git settings (.git/config)',
-    valid: (b) => /^\s*\[core\]/m.test(b),
+    valid: (b) => /^[ \t]*\[core\]/m.test(b),
   },
   {
     path: '/.git/HEAD',

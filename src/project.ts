@@ -202,7 +202,9 @@ export function packageNameOf(spec: string): string | null {
   return s || null;
 }
 
-const IMPORT_RE = /(?:\bfrom\s*|\bimport\s*\(\s*|\brequire\s*\(\s*|^\s*import\s+)["']([^"'\n]+)["']/gm;
+// "^[ \t]*import", not "^\s*import": with the m flag, \s* ran across every following newline from each line start,
+// so a file of blank lines took quadratic time (100 KB of newlines hung the scan).
+const IMPORT_RE = /(?:\bfrom\s*|\bimport\s*\(\s*|\brequire\s*\(\s*|^[ \t]*import\s+)["']([^"'\n]+)["']/gm;
 const PY_IMPORT_RE = /^[ \t]*(?:from|import)[ \t]+([A-Za-z_][\w.]*)/gm;
 
 /** Python package/module names mapped to the npm names the checks look for. */

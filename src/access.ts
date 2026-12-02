@@ -158,8 +158,10 @@ function unitFrom(
   };
 }
 
-const EXPORTED_ASYNC_FN = /export\s+(?:default\s+)?async\s+function\s*(\w*)\s*(?:<[^>()]*>)?\s*\(/g;
-const EXPORTED_ASYNC_ARROW = /export\s+const\s+(\w+)\s*(?::[^=;]+)?=\s*async\s*(?:function\s*\w*\s*)?\(/g;
+// "function(?:\s+(\w+))?\s*(?:<...>\s*)?\(" rather than "function\s*(\w*)\s*(?:<...>)?\s*\(": with an empty name, the
+// two \s* could share a long run of spaces in every possible way (quadratic).
+const EXPORTED_ASYNC_FN = /export\s+(?:default\s+)?async\s+function(?:\s+(\w+))?\s*(?:<[^>()]*>\s*)?\(/g;
+const EXPORTED_ASYNC_ARROW = /export\s+const\s+(\w+)\s*(?::[^=;]+)?=\s*async\s*(?:function(?:\s+\w+)?\s*)?\(/g;
 const INLINE_ACTION = /(?:async\s+function\s+(\w+)\s*\(|(?:const|let)\s+(\w+)\s*=\s*async\s*\()/g;
 
 function serverActions(ctx: ProjectContext, file: SourceFile, code: string): Unit[] {
@@ -256,7 +258,7 @@ function expressRoutes(ctx: ProjectContext, file: SourceFile, code: string): Uni
     const call = code.slice(open, close + 1);
     // The handler is the last function in the call; everything between the path and it is middleware.
     const fnStarts = [
-      ...call.matchAll(/(?:async\s*)?(?:function\s*\w*\s*)?\(\s*(?:req|request|c|ctx)\b[^)]*\)\s*(?:=>|\{)/g),
+      ...call.matchAll(/(?:async\s*)?(?:function(?:\s+\w+)?\s*)?\(\s*(?:req|request|c|ctx)\b[^)]*\)\s*(?:=>|\{)/g),
     ];
     const last = fnStarts.at(-1);
     if (!last) continue;
@@ -282,7 +284,8 @@ function expressRoutes(ctx: ProjectContext, file: SourceFile, code: string): Uni
   return out;
 }
 
-const TRPC_FILE = /@trpc\/server|createTRPCRouter|\bt\.router\s*\(|\bProcedure\b|\w+Procedure\s*[.=]/;
+// "\b\w+Procedure": without the \b, a long run of letters was tried from every position (quadratic).
+const TRPC_FILE = /@trpc\/server|createTRPCRouter|\bt\.router\s*\(|\bProcedure\b|\b\w+Procedure\s*[.=]/;
 const TRPC_CALL = /\.(query|mutation)\s*\(/g;
 
 function trpcProcedures(ctx: ProjectContext, file: SourceFile, code: string): Unit[] {
@@ -295,7 +298,7 @@ function trpcProcedures(ctx: ProjectContext, file: SourceFile, code: string): Un
     if (m.index < insideUntil) continue;
     const back = code.slice(Math.max(0, m.index - 800), m.index);
     // "name: protectedProcedure.input(...)" with no statement break before ".query(" / ".mutation(".
-    const procs = [...back.matchAll(/(?:(\w+)\s*[:=]\s*)?\b(\w*[pP]rocedure)\b/g)];
+    const procs = [...back.matchAll(/(?:\b(\w+)\s*[:=]\s*)?\b(\w*[pP]rocedure)\b/g)];
     const proc = procs.at(-1);
     if (!proc || /;/.test(back.slice(proc.index))) continue;
     const open = m.index + m[0].length - 1;

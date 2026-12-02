@@ -98,12 +98,15 @@ interface ImportRef {
 
 function importsOf(code: string): ImportRef[] {
   const out: ImportRef[] = [];
+  // Each clause starts and ends with a non-space character and is at most 2,000 characters long. Otherwise the
+  // spaces around it could be split between \s+, the clause and \s* in every possible way (quadratic: a long run
+  // of spaces after "import" hung the scan). Real import clauses are far shorter.
   const re =
-    /import\s+(?!type\b)([^'"]*?)\s*from\s*["']([^"']+)["']|(?:const|let|var)\s+([\w${},\s:]+?)\s*=\s*require\(\s*["']([^"']+)["']\s*\)/g;
+    /\bimport\s+(?!type\b)([^'"\s](?:[^'"]{0,2000}?[^'"\s])?)\s*from\s*["']([^"']+)["']|\b(?:const|let|var)\s+([\w${},:](?:[\w${},\s:]{0,2000}?[\w${},:])?)\s*=\s*require\(\s*["']([^"']+)["']\s*\)/g;
   for (let m = re.exec(code); m; m = re.exec(code)) {
     const clause = m[1] ?? m[3] ?? '';
     const spec = m[2] ?? m[4] ?? '';
-    const names = [...clause.matchAll(/(?:\bas\s+)?([A-Za-z_$][\w$]*)/g)]
+    const names = [...clause.matchAll(/(?:\bas\s+)?(?<![\w$])([A-Za-z_$][\w$]*)/g)]
       .map((x) => x[1]!)
       .filter((n) => n !== 'as' && n !== 'type');
     out.push({ spec, names });
