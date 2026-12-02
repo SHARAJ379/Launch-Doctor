@@ -68,7 +68,7 @@ export const hostileFs = [
     async run() {
       if (win) {
         return skipped(
-          'Windows has no FIFOs or /dev files. The regression tests for these cases run on the Linux and macOS CI legs.',
+          'Windows has no FIFOs or /dev files. Run this scenario on Linux or macOS (for example in a node container).',
         );
       }
       const cases = [
@@ -253,6 +253,8 @@ export const hostileFs = [
         writeFileSync(
           p,
           `#!/bin/sh\necho "$0 $*" >> ${sq(join(canaryDir, `RAN-${name}`))}\ncat >/dev/null 2>&1\nexit 0\n`,
+          // Executable, or git on Linux and macOS can't run it and the control step proves nothing.
+          { mode: 0o755 },
         );
         return sq(p);
       };
@@ -297,7 +299,9 @@ export const hostileFs = [
       for (const [k, v] of cfg) git(dir, 'config', '--local', k, v);
       mkdirSync(join(canaryDir, 'hooks'));
       for (const h of ['pre-commit', 'post-checkout', 'post-merge', 'reference-transaction', 'fsmonitor-watchman']) {
-        writeFileSync(join(canaryDir, 'hooks', h), `#!/bin/sh\necho ran >> ${sq(join(canaryDir, `RAN-hook-${h}`))}\n`);
+        writeFileSync(join(canaryDir, 'hooks', h), `#!/bin/sh\necho ran >> ${sq(join(canaryDir, `RAN-hook-${h}`))}\n`, {
+          mode: 0o755,
+        });
       }
       writeFileSync(join(canaryDir, 'attrs'), '*.ts diff=evil\n');
       writeFileSync(join(canaryDir, 'included'), `[core]\n\tfsmonitor = ${script('included-fsmonitor')}\n`);
