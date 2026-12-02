@@ -1,7 +1,7 @@
 import { bodyAfterParams, findUnits, type Unit } from '../access.js';
 import { AUTH_CHECK_RE, detectAuth } from '../detect.js';
 import type { ProjectContext, SourceFile } from '../project.js';
-import { matchBracket, matcherCovers, matcherToRegExp } from '../routes.js';
+import { matchBracket, matcherCovers, matcherToRegExp, withoutImports } from '../routes.js';
 import type { Check, CheckOutput, Location } from '../types.js';
 import { lineTextAt } from '../util.js';
 import { appCode, clientCode, emptyOutput, isRouteLike, notApplicable, serverCode, where } from './common.js';
@@ -68,7 +68,11 @@ function signsInCaller(u: Unit): boolean {
   if (u.authOutside) return true;
   if (u.kind === 'python') return PY_AUTH.test(u.text) || callsAuthHelper(u);
   return (
-    AUTH_CHECK_RE.test(u.text) || AUTH_EXTRA.test(u.text) || AUTH_CHECK_RE.test(u.reachedCode) || callsAuthHelper(u)
+    AUTH_CHECK_RE.test(u.text) ||
+    AUTH_EXTRA.test(u.text) ||
+    // The modules it reaches, without their import lines: a helper that is only imported checks nothing.
+    AUTH_CHECK_RE.test(withoutImports(u.reachedCode)) ||
+    callsAuthHelper(u)
   );
 }
 

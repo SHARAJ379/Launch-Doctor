@@ -928,3 +928,24 @@ test('Expo, React Native and the newer providers are named in the stack', async 
     assert.ok(report.stack.includes(label), `${label} missing from ${report.stack.join(', ')}`);
   }
 });
+
+// ---- 0.4.0: a sign-in helper that is only imported does not protect an AI route ----
+
+test('an AI route that imports getServerSession but never calls it is reported', async () => {
+  const route = (check: string) =>
+    "import OpenAI from 'openai';\nimport { getServerSession } from 'next-auth';\nconst openai = new OpenAI();\n" +
+    `export async function POST(req: Request) {\n${check}  let body;\n  try { body = await req.json(); } catch { throw new Error('bad json'); }\n` +
+    "  return Response.json(await openai.chat.completions.create({ model: 'gpt-5', messages: body.messages }));\n}\n";
+  const imported = await runDoctor(makeProject({ 'package.json': nextAi, 'app/api/chat/route.ts': route('') }), opts);
+  assert.ok(ids(imported).includes('ai-endpoint-no-auth'), ids(imported).join(', '));
+  const called = await runDoctor(
+    makeProject({
+      'package.json': nextAi,
+      'app/api/chat/route.ts': route(
+        "  const session = await getServerSession();\n  if (!session) return new Response('Sign in', { status: 401 });\n",
+      ),
+    }),
+    opts,
+  );
+  assert.ok(!ids(called).includes('ai-endpoint-no-auth'), ids(called).join(', '));
+});

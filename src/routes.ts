@@ -230,7 +230,22 @@ export function evidenceOf(ctx: ProjectContext, h: RouteHandler): HandlerEvidenc
 
 export function authIsUsed(authRe: RegExp, ev: HandlerEvidence): boolean {
   if (ev.wrapped) return true;
-  return authRe.test(ev.scope) && REJECTS.test(ev.scope);
+  // An imported sign-in helper that is never called checks nothing, so import lines don't count.
+  const scope = withoutImports(ev.scope);
+  return authRe.test(scope) && REJECTS.test(scope);
+}
+
+/**
+ * `code` without its import and require statements (JavaScript and Python). A sign-in helper that is only imported
+ * checks nothing, so a sign-in pattern must not count the import line. Every bound is fixed, so this stays linear.
+ */
+export function withoutImports(code: string): string {
+  return code
+    .replace(/^[ \t]*import\b[^;'"]{0,2000}?\bfrom\s*["'][^"'\n]*["'];?/gm, '')
+    .replace(/^[ \t]*import\s*["'][^"'\n]*["'];?/gm, '')
+    .replace(/^[ \t]*export\s*(?:\*(?:\s+as\s+\w+)?|\{[^}]{0,2000}\})\s*from\s*["'][^"'\n]*["'];?/gm, '')
+    .replace(/^[ \t]*(?:const|let|var)\s+[\w${},\s:]{1,500}?=\s*require\(\s*["'][^"'\n]*["']\s*\)[\w.]*;?/gm, '')
+    .replace(/^[ \t]*(?:from[ \t]+[\w.]+[ \t]+)?import[ \t]+[^\n'"]*$/gm, '');
 }
 
 // ---------- middleware matcher against a concrete URL path ----------

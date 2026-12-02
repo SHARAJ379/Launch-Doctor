@@ -1,6 +1,6 @@
 import { AUTH_CHECK_RE } from '../detect.js';
 import type { ProjectContext, SourceFile } from '../project.js';
-import { authIsUsed, evidenceOf, handlersOf, matcherCovers, type RouteHandler } from '../routes.js';
+import { authIsUsed, evidenceOf, handlersOf, matcherCovers, type RouteHandler, withoutImports } from '../routes.js';
 import type { Check } from '../types.js';
 import { lineTextAt, uniqueBy } from '../util.js';
 import { appCode, at, clientCode, emptyOutput, isRouteLike, notApplicable, serverCode, where } from './common.js';
@@ -192,7 +192,9 @@ export const costsCheck: Check = {
       ctx.find(AI_CALL, (f) => server(f) && isRouteLike(f) && !analysed.has(f.path)),
       (m) => m.file.path,
     );
-    const unprotected = middlewareProtects ? [] : aiRoutes.filter((m) => !AUTH_CHECK_RE.test(ctx.codeOf(m.file)));
+    const unprotected = middlewareProtects
+      ? []
+      : aiRoutes.filter((m) => !AUTH_CHECK_RE.test(withoutImports(ctx.codeOf(m.file))));
     for (const m of unprotected.slice(0, 3)) {
       out.findings.push({
         id: 'ai-endpoint-no-auth',

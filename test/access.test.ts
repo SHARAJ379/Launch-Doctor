@@ -1093,3 +1093,31 @@ app.post('/api/todos', async (req, res) => {
   );
   assert.ok(!titles.some((t) => t.includes('/api/todos')), `the route after it is protected: ${titles.join(' | ')}`);
 });
+
+test('a sign-in helper that is only imported does not count as a sign-in check', async () => {
+  const route = (body: string) => `import { getServerSession } from 'next-auth';
+import { prisma } from '@/lib/prisma';
+export async function POST(req: Request) {
+${body}  const { text } = await req.json();
+  await prisma.note.create({ data: { text: String(text) } });
+  return Response.json({ ok: true });
+}
+`;
+  // The database module the route reaches also imports the helper and never calls it: that must not count either.
+  const db =
+    "import { getServerSession } from 'next-auth';\nimport { PrismaClient } from '@prisma/client';\nexport const prisma = new PrismaClient();\n";
+  const imported = await access({
+    'package.json': nextPkg(),
+    'lib/prisma.ts': db,
+    'app/api/notes/route.ts': route(''),
+  });
+  assert.ok(findingIds(imported).includes('api-write-no-auth'), findingIds(imported).join(', '));
+  const called = await access({
+    'package.json': nextPkg(),
+    'lib/prisma.ts': db,
+    'app/api/notes/route.ts': route(
+      "  const session = await getServerSession();\n  if (!session) return new Response('Sign in', { status: 401 });\n",
+    ),
+  });
+  assert.ok(!findingIds(called).includes('api-write-no-auth'), findingIds(called).join(', '));
+});
