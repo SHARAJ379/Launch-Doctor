@@ -22,6 +22,7 @@
     "format": "biome format --write .",
     "format:check": "biome format .",
     "test": "npm run build && node --test \"dist/test/**/*.test.js\"",
+    "stress": "npm run build && node scripts/stress/run.mjs",
     "start": "node dist/src/cli.js",
     "doctor": "npm run build && node dist/src/cli.js",
     "prepublishOnly": "npm test"
