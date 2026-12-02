@@ -68,7 +68,7 @@ const out = {};
 const outside = process.argv[2];
 const r1 = await callTool('scan_project', { path: outside, offline: true }, process.cwd());
 out.outsidePath = r1.isError ? 'refused: ' + r1.content[0].text.slice(0, 60) : 'scanned';
-for (const url of ['http://localhost:3000', 'http://foo.localhost/', 'http://127.0.0.1:8080/', 'http://127.1/', 'http://2130706433/', 'http://0x7f000001/', 'http://0.0.0.0:3000/', 'http://169.254.169.254/latest/meta-data/', 'http://10.0.0.1/', 'http://172.16.0.1/', 'http://192.168.1.1/', 'http://100.64.0.1/', 'http://[::1]/', 'http://[::ffff:127.0.0.1]/', 'http://[fd00::1]/', 'http://[fe80::1]/', 'file:///etc/passwd', 'ftp://example.com', 'http://93.184.215.14/']) {
+for (const url of ['http://localhost:3000', 'http://foo.localhost/', 'http://127.0.0.1:8080/', 'http://127.1/', 'http://2130706433/', 'http://0x7f000001/', 'http://0177.0.0.1/', 'http://017700000001/', 'http://0.0.0.0:3000/', 'http://169.254.169.254/latest/meta-data/', 'http://10.0.0.1/', 'http://172.16.0.1/', 'http://192.168.1.1/', 'http://100.64.0.1/', 'http://[::1]/', 'http://[::ffff:127.0.0.1]/', 'http://[fd00::1]/', 'http://[fe80::1]/', 'file:///etc/passwd', 'ftp://example.com', 'http://93.184.215.14/']) {
   const before = asked.length;
   const r = await callTool('scan_url', { url }, process.cwd());
   out[url] = asked.length > before ? 'connection attempted' : 'refused: ' + (r.content?.[0]?.text ?? '').slice(0, 70);

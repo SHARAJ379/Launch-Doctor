@@ -673,6 +673,7 @@ Decided in the reviews of this document on 1 and 2 December 2026. Nothing is lef
 8. **Cache:** entries are not signed. The cache lives outside the scanned folder, in the user's cache directory, keyed by the project's real path, so a repository can never plant an entry. It is off in CI and in the GitHub Action (section 5.8).
 9. **Engine switch:** no user-facing flag. During R4, old and new rules run side by side per category behind an internal switch used by tests and the corpus script. The old code is deleted once a category matches. A temporary hidden debugging flag, if needed, is removed before 0.5.0 (section 6).
 10. **R1 dependencies:** the parsers are installed for the spike only, in a throwaway folder or on the spike branch. Nothing is added to `package.json` on main, the spike branch is not merged, and only the results go into this document.
+11. **0.4.1 plan, live scan DNS rebinding:** 0.4.0 checks every host before every request and redirect hop, but `fetch` resolves the name again when it connects, so DNS rebinding can get past the check (documented in SECURITY.md). 0.4.1 replaces `fetch` in `src/live.ts` with `node:http`/`node:https` and a custom `lookup` that returns only the address that was checked (pinned per request, with the TLS server name still set to the host). Redirects, timeouts, the body cap and gzip handling move along with it. Grade history and the badge stay in 0.4.1 too.
 
 ## Appendix: where today's code goes
 

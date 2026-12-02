@@ -313,7 +313,10 @@ async function scanUrl(args: Record<string, unknown>): Promise<ToolResult> {
   if (typeof args.url !== 'string' || !args.url.trim())
     return toolError('"url" is required, for example https://myapp.com.');
   try {
-    return reportResult(await runLiveScan(args.url, { skipDatabase: args.skipDatabase === true }), false);
+    // An AI tool decides what to scan here, and a prompt injection could aim it at your network, so only public
+    // sites are allowed. The CLI (where you type the address yourself) also accepts your own dev server.
+    const report = await runLiveScan(args.url, { skipDatabase: args.skipDatabase === true, allowPrivateTarget: false });
+    return reportResult(report, false);
   } catch (err) {
     return toolError((err as Error).message);
   }
