@@ -36,6 +36,8 @@ src/
   project.ts      reads the project: files, dependencies, imports, git status, .launchdoctorignore
   comments.ts     comment-free view of a file (for "is X present?" checks)
   detect.ts       shared "does this app use X?" helpers
+  routes.ts       route handlers, local imports they reach, and middleware matchers (used by costs and access)
+  access.ts       request entry points for the access check: Server Actions, routes, Express, tRPC, Python views
   checks/         one file per category, plus common.ts helpers
   grade.ts        category scores, weights and letter grades
   baseline.ts     .launchdoctor-baseline.json fingerprints
@@ -53,6 +55,7 @@ src/
   changed.ts      `--changed` / `--staged`: which files git says changed
   demo.ts         the sample project used by --demo
 test/             node:test tests; projects are built in temp folders
+docs/             architecture.md: how a scan works today, and the design for 0.5.0
 action.yml        the GitHub Action (builds from source, then runs the CLI with --pr-comment)
 ```
 
