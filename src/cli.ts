@@ -7,6 +7,16 @@ import { createDemoProject, removeOnSignal } from './demo.js';
 import { renderFixes } from './fixes.js';
 import { explainGitHubError, postPrFeedback, prContextFromEnv } from './github.js';
 import { failingFindings } from './grade.js';
+import {
+  BADGE_FILE,
+  describeEntry,
+  entryFor,
+  GRADES_FILE,
+  headCommit,
+  loadGrades,
+  recordGrade,
+  renderGradeTable,
+} from './grades.js';
 import { DEFAULT_HISTORY_DEPTH } from './history.js';
 import { type HookKind, runHook } from './hook.js';
 import { setupHooks } from './hooks-setup.js';
@@ -29,6 +39,8 @@ const HELP = `
     npx launch-doctor [folder] [options]
     npx launch-doctor init [folder]     Create .launchdoctorignore and a GitHub Actions workflow
     npx launch-doctor init --hooks      Set up hooks that check every AI edit and every commit
+    npx launch-doctor init --monitor    Add a GitHub Actions workflow that re-checks the project every week
+    npx launch-doctor grades [folder]   Show the grades saved with --record
     npx launch-doctor scan <url>        Check your deployed site (exposed files, source maps, open Supabase tables, headers)
     npx launch-doctor mcp               Start an MCP server so Claude Code, Cursor and other AI tools can run checks
 
@@ -48,6 +60,7 @@ const HELP = `
     --history-depth <n>   How many commits --history reads (default 500)
     --update-baseline     Save today's findings to .launchdoctor-baseline.json as accepted
     --no-baseline         Ignore .launchdoctor-baseline.json and show every finding
+    --record              Save the grade to .launchdoctor/grades.json and redraw .launchdoctor/badge.svg
     --config-from <ref>   Read .launchdoctorignore and the baseline from this git ref (a branch,
                           tag or commit) instead of the folder, and ignore inline ignore comments on
                           lines changed since then. The GitHub Action uses it so a pull request
@@ -98,6 +111,7 @@ interface Args {
   configFrom?: string;
   history: boolean;
   historyDepth: number;
+  record: boolean;
   demo: boolean;
   help: boolean;
   version: boolean;
@@ -120,6 +134,7 @@ function parseArgs(argv: string[]): Args {
     baseline: true,
     history: false,
     historyDepth: DEFAULT_HISTORY_DEPTH,
+    record: false,
     demo: false,
     help: false,
     version: false,
@@ -141,6 +156,7 @@ function parseArgs(argv: string[]): Args {
     else if (a === '--no-file') args.writeFile = false;
     else if (a === '--update-baseline') args.updateBaseline = true;
     else if (a === '--no-baseline') args.baseline = false;
+    else if (a === '--record') args.record = true;
     else if (a === '--changed') args.changeMode = setChangeMode(args.changeMode, 'changed');
     else if (a === '--staged') args.changeMode = setChangeMode(args.changeMode, 'staged');
     else if (a === '--config-from') args.configFrom = value();
@@ -212,9 +228,11 @@ function fail(message: string): never {
 
 function init(argv: string[]): void {
   const hooks = argv.includes('--hooks');
-  const rest = argv.filter((a) => a !== '--hooks');
+  const monitor = argv.includes('--monitor');
+  const rest = argv.filter((a) => a !== '--hooks' && a !== '--monitor');
   const extra = rest.filter((a) => a.startsWith('-'));
-  if (extra.length) fail(`init only takes --hooks (got ${extra.join(' ')})`);
+  if (extra.length) fail(`init only takes --hooks or --monitor (got ${extra.join(' ')})`);
+  if (hooks && monitor) fail('Run "init --hooks" and "init --monitor" one at a time');
   if (rest.length > 1) fail('init takes at most one folder');
   const root = resolve(rest[0] ?? '.');
   if (!existsSync(root) || !statSync(root).isDirectory()) fail(`Folder not found: ${root}`);
@@ -231,9 +249,30 @@ function init(argv: string[]): void {
 `);
     return;
   }
-  const { created, skipped } = runInit(root);
+  const { created, skipped } = runInit(root, { monitor });
   for (const f of created) process.stdout.write(`  created  ${f}\n`);
   for (const f of skipped) process.stdout.write(`  skipped  ${f} ${dim('(already exists)')}\n`);
+  if (monitor && created.length) {
+    process.stdout.write(
+      `\n  It runs every Monday and commits .launchdoctor/grades.json and .launchdoctor/badge.svg.\n` +
+        `  Show the grade in your README:  ![Launch Doctor grade](.launchdoctor/badge.svg)\n` +
+        `  ${dim('To check your deployed site too, add a repository variable named LAUNCH_DOCTOR_URL.')}\n`,
+    );
+  }
+}
+
+/** `launch-doctor grades [folder] [--json]`: the grades saved with --record, newest first. */
+function grades(argv: string[]): void {
+  const json = argv.includes('--json');
+  const rest = argv.filter((a) => a !== '--json');
+  const extra = rest.filter((a) => a.startsWith('-'));
+  if (extra.length) fail(`grades only takes --json (got ${extra.join(' ')})`);
+  if (rest.length > 1) fail('grades takes at most one folder');
+  const root = resolve(rest[0] ?? '.');
+  if (!existsSync(root) || !statSync(root).isDirectory()) fail(`Folder not found: ${root}`);
+  const entries = loadGrades(root);
+  if (json) process.stdout.write(`${JSON.stringify(entries, null, 2)}\n`);
+  else process.stdout.write(renderGradeTable(entries));
 }
 
 /** The JSON an AI tool sends to a hook on stdin. A terminal has nothing to send. */
@@ -419,6 +458,7 @@ async function main(): Promise<void> {
   if (process.argv[2] === 'scan') return scan(process.argv.slice(3));
   if (process.argv[2] === 'mcp') return mcp(process.argv.slice(3));
   if (process.argv[2] === 'hook') return hook(process.argv.slice(3));
+  if (process.argv[2] === 'grades') return grades(process.argv.slice(3));
   const args = parseArgs(process.argv.slice(2));
   if (args.help) {
     process.stdout.write(HELP);
@@ -446,6 +486,12 @@ async function main(): Promise<void> {
   const root = resolve(args.path ?? '.');
   if (!existsSync(root) || !statSync(root).isDirectory()) fail(`Folder not found: ${root}`);
 
+  if (args.record) {
+    // A recorded grade is compared with the next one, so it has to be for the whole project.
+    if (args.demo) fail('--record needs a real project folder, not --demo');
+    if (args.only || args.skip) fail('--record saves the grade for the whole project, so leave out --only and --skip');
+  }
+
   if (args.configFrom) {
     if (args.updateBaseline)
       fail('--config-from reads the baseline from git, so it cannot be used with --update-baseline');
@@ -464,6 +510,7 @@ async function main(): Promise<void> {
       [args.updateBaseline, '--update-baseline'],
       [args.prComment, '--pr-comment'],
       [args.history, '--history'],
+      [args.record, '--record'],
     ] as const) {
       if (on) fail(`${flag} reports on some files only, so it can't be used with ${name}`);
     }
@@ -555,8 +602,22 @@ async function main(): Promise<void> {
 
   if (args.prComment) await commentOnPr(report, root);
 
+  // The last recorded grade, read before this run adds one. Not for a partial report or the demo.
+  const last = args.demo || onlyFiles || args.only || args.skip ? undefined : loadGrades(root).at(-1);
+  let recorded: string | undefined;
+  if (args.record) {
+    try {
+      recordGrade(root, entryFor(report, headCommit(root)));
+      recorded = `Recorded grade ${report.grade} in ${GRADES_FILE} and ${BADGE_FILE}.`;
+    } catch (err) {
+      process.stderr.write(`\n  ${dim(`Couldn't record the grade: ${(err as Error).message}`)}\n`);
+      process.exitCode = 2;
+    }
+  }
+
   if (args.json) process.stdout.write(`${JSON.stringify(report, null, 2)}\n`);
-  else process.stdout.write(renderReport(report, { fixFile }));
+  else process.stdout.write(renderReport(report, { fixFile, lastRecorded: last && describeEntry(last) }));
+  if (recorded) (args.json ? process.stderr : process.stdout).write(`  ${dim(recorded)}\n\n`);
 
   if (args.ci && failingFindings(report, args.failOn).length > 0) process.exitCode = 1;
 }

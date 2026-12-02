@@ -38,8 +38,9 @@ test('every flag is in the README CLI reference table', () => {
 });
 
 test('--help and the README do not mention flags that do not exist', () => {
-  // `init` has its own flag, which the main argument parser never sees.
-  const known = new Set([...parsedFlags, ...(cliSource.includes("argv.includes('--hooks')") ? ['--hooks'] : [])]);
+  // `init` has its own flags, which the main argument parser never sees.
+  const initFlags = ['--hooks', '--monitor'].filter((f) => cliSource.includes(`argv.includes('${f}')`));
+  const known = new Set([...parsedFlags, ...initFlags]);
   const helpFlags = [...help.matchAll(/(?:^|\s)(--[a-z][a-z-]+)/gm)].map((m) => m[1]!);
   const table = readme.slice(readme.indexOf('## CLI reference'), readme.indexOf('**Exit codes**'));
   const readmeFlags = [...table.matchAll(/`(--[a-z][a-z-]+)/g)].map((m) => m[1]!);

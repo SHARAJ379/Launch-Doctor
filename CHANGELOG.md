@@ -7,12 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Grade history:** `--record` saves the grade of a full scan to `.launchdoctor/grades.json` (date, grade, score, counts, Launch Doctor version and the commit scanned; no finding text, file names or keys; the newest 200 entries). Every full scan then shows the last recorded grade under the overall grade, and `launch-doctor grades [folder]` lists the history (`--json` for the raw list). `--record` is refused with `--changed`, `--staged`, `--only`, `--skip` and `--demo`, whose grades aren't comparable. The file is read like the baseline (a regular file only) and every entry is checked before use.
+- **README badge:** `--record` also draws `.launchdoctor/badge.svg` locally (no badge service), with the grade in a color that keeps 4.5:1 contrast with its white text. Add it to a README with `![Launch Doctor grade](.launchdoctor/badge.svg)`.
+- **Scheduled monitoring:** `launch-doctor init --monitor` adds `.github/workflows/launch-doctor-monitor.yml`. Every Monday (or when started by hand) it runs `--record --ci`, so a new critical problem fails the run and GitHub emails you; checks the deployed site too when the repository variable `LAUNCH_DOCTOR_URL` is set (passed through an environment variable, never pasted into the script); and commits the updated grade history and badge, also after a failed check. It runs Launch Doctor pinned to the version that created it.
+
 ### Security
 
 - `scan <url>` is no longer open to DNS rebinding. Requests are made with `node:http` and `node:https` instead of `fetch`, and each one connects only to the addresses that were checked for it, so DNS can't hand the connection a private address after the check said public. The host name is still used for the `Host` header and for HTTPS (the server name and the certificate check). Redirects (one hop at a time, at most 5), the per-request timeout, the 3 MB body cap (now counted after decompression) and gzip, deflate and Brotli bodies work as before.
 
 ### Changed
 
+- Releases are published to npm with trusted publishing: the Release workflow proves who it is to npm with a short-lived GitHub token, so no npm token is stored anywhere, and every version gets a provenance statement linking it to its tag and workflow run. A version that is already on npm is skipped, so a re-run is safe. CONTRIBUTING.md has the one-time npm setup.
 - `docs/roadmap.md` lists the milestones planned after the 0.5.0 engine rewrite, the rules every milestone follows (local-first, opt-in network access, no secrets in output, approval for new dependencies), and what is deliberately not planned, with the reasons. CONTRIBUTING.md, the README and `docs/architecture.md` link to it.
 
 ## [0.4.0] - 2026-12-02

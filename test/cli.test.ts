@@ -263,3 +263,41 @@ test('the init workflow matches the README CI example', async () => {
   const readme = readFileSync(new URL('../../README.md', import.meta.url), 'utf8');
   assert.ok(readme.includes(WORKFLOW_TEMPLATE.trimEnd()), 'README CI example and init template drifted apart');
 });
+
+test('init --monitor adds only the weekly workflow, once', async () => {
+  const { MONITOR_WORKFLOW, monitorTemplate } = await import('../src/init.js');
+  const dir = makeProject({ 'package.json': '{}' });
+  const first = run(['init', '--monitor', dir]);
+  assert.equal(first.status, 0, first.stderr);
+  assert.match(first.stdout, /created\s+\.github\/workflows\/launch-doctor-monitor\.yml/);
+  assert.match(first.stdout, /!\[Launch Doctor grade\]\(\.launchdoctor\/badge\.svg\)/);
+  assert.ok(!existsSync(join(dir, '.launchdoctorignore')), 'only the monitor workflow is created');
+  assert.equal(readFileSync(join(dir, MONITOR_WORKFLOW), 'utf8'), monitorTemplate());
+
+  const second = run(['init', dir, '--monitor']);
+  assert.equal(second.status, 0);
+  assert.match(second.stdout, /skipped\s+\.github\/workflows\/launch-doctor-monitor\.yml/);
+  assert.equal(run(['init', '--monitor', '--hooks', dir]).status, 2);
+});
+
+test('the monitor workflow is pinned, scheduled, and never pastes the site address into the script', async () => {
+  const { monitorTemplate } = await import('../src/init.js');
+  const { version } = await import('../src/version.js');
+  const yml = monitorTemplate();
+  assert.match(yml, /schedule:\n\s+- cron: '17 6 \* \* 1'/);
+  assert.match(yml, /workflow_dispatch:/);
+  assert.match(yml, /permissions:\n\s+contents: write/);
+  // Pinned to at least this version, which knows --record.
+  const pins = [...yml.matchAll(/npx --yes "(launch-doctor@[^"]+)"/g)].map((m) => m[1]);
+  assert.deepEqual(pins, [`launch-doctor@^${version()}`, `launch-doctor@^${version()}`]);
+  assert.match(yml, /--record --ci/);
+  // A ${{ }} expression inside `run:` would be pasted into the shell script before it runs.
+  for (const block of yml.split(/\n\s+- name: /)) {
+    const runPart = block.slice(block.indexOf('run:'));
+    if (block.includes('run:')) assert.doesNotMatch(runPart, /\$\{\{/, block);
+  }
+  assert.match(yml, /LAUNCH_DOCTOR_URL: \$\{\{ vars\.LAUNCH_DOCTOR_URL \}\}/);
+  assert.match(yml, /scan "\$LAUNCH_DOCTOR_URL"/);
+  // Only the two files --record writes are committed.
+  assert.match(yml, /git add -- \.launchdoctor\/grades\.json \.launchdoctor\/badge\.svg/);
+});
