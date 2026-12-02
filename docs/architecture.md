@@ -219,7 +219,7 @@ The stress test also found problems outside the engine: escape sequences from fi
 | Caps and grouping | They change finding counts, and so grades. For example: at most 10 hard-coded key findings and 5 public-variable findings; 3 per Supabase policy kind; 5 per access id; `ai-endpoint-no-auth` at most 3 whole-file plus 3 per-handler findings; Server Actions grouped per file; one ownership finding per handler. | Each rule declares its cap and grouping. |
 | Order of findings within a category | The terminal, `LAUNCH_FIXES.md`, `--json` and some tests show them in that order. | Rules run in today's order. |
 | Exit codes, flags, hook protocol, MCP tools | 0/1/2; every flag; Claude exit 2 and Cursor's `followup_message`; tool names and argument schemas | Unchanged. New subcommands and tools only. |
-| Library API | What `src/index.ts` exports: `runDoctor()`, `ProjectContext` and its public methods, `renderReport()`, `renderFixes()`, `renderPrComment()`, `postPrFeedback()`, `prContextFromEnv()`, `CHECKS`, `CATEGORY_IDS()`, `isInlineIgnored()` and the types | Names, signatures and return types stay. `CHECKS` stays a `Check[]`, now derived from the registry. `ProjectContext` keeps every public method (`find()`, `findCode()`, `codeOf()`, `isClient()`, `uses()`...) even once no rule uses them. Answers may get more accurate (for example `isClient()`); each such change is listed in the changelog. |
+| Library API | What `src/index.ts` exports: `runDoctor()`, `ProjectContext` and its public methods, `renderReport()`, `renderFixes()`, `renderPrComment()`, `postPrFeedback()`, `prContextFromEnv()`, `CHECKS`, `CATEGORY_IDS()`, `isInlineIgnored()` and the types | Names, signatures and return types stay through 0.5.0. The README documents this API as **experimental**, which means it can change after 0.5.0 with notice in the changelog. `CHECKS` stays a `Check[]`, now derived from the registry. `ProjectContext` keeps every public method (`find()`, `findCode()`, `codeOf()`, `isClient()`, `uses()`...) even once no rule uses them. Answers may get more accurate (for example `isClient()`); each such change is listed in the changelog. |
 | `--json` | Report field names, types and meaning | New fields only (`schemaVersion` in R7, later a finding `ref`). |
 | Grading | The formula, weights and categories | Unchanged. Per-rule severity overrides (R7) are the user's own config. |
 | Network and determinism | Folder scans make only the email DNS lookups. No telemetry. Same input, same output. | No model, no new requests. |
@@ -253,7 +253,7 @@ Fixes that belong here come in later phases, each in its own commit:
 
 - compile `.launchdoctorignore` once instead of once per path (R6);
 - a stat cache for `--staged` (R6);
-- a cap on total bytes read (approved; planned with the other reader limits in R6). It changes which files are read in very large projects, so the report says when it was hit, as it does today for the 20,000-file limit.
+- a cap on total bytes read. It is **not** an R6 item: it ships in 0.4.0 on the current engine (section 9), and R6 only keeps it. It changes which files are read in very large projects, so the report says when it was hit, as it does today for the 20,000-file limit.
 
 ### 5.3 Parse layer (`src/parse/`)
 
@@ -488,7 +488,7 @@ The output is a list of flows, each with its source, sink and path. Expression-l
 ### 5.8 Cache (R6)
 
 - **What.** File facts, keyed by `sha256(content)` plus the tool version, the facts schema version and the parser version. The model itself is rebuilt from cached facts on every run, which is cheap.
-- **Where (decided in the review).** Outside the scanned folder, in the user's cache directory, with one folder per project named after a hash of the project's absolute path:
+- **Where (decided in the review).** Outside the scanned folder, in the user's cache directory, with one folder per project named after a hash of the project's real path (symlinks resolved, so a link can't make two names share or hijack a folder):
   - Windows: `%LOCALAPPDATA%\launch-doctor\cache\`;
   - macOS: `~/Library/Caches/launch-doctor/`;
   - Linux: `$XDG_CACHE_HOME/launch-doctor/`, by default `~/.cache/launch-doctor/`.
@@ -588,7 +588,7 @@ Old code is deleted as soon as nothing uses it:
 
 For each category, in one pull request:
 
-1. The new rules go in behind an internal switch (`Options.engine`), not a CLI flag.
+1. The new rules go in behind an internal switch (`Options.engine`), not a CLI flag or an environment variable. Only tests and the corpus script use it. Once a category matches, its old code is deleted. If a temporary hidden flag is needed for debugging, it is removed before 0.5.0.
 2. `node scripts/corpus.mjs compare <category>` (new) runs both engines on the 50 apps in one process. It prints every difference in findings, passed lines, checklist items, notes, and the text of each title, why and fix. The unit tests run on both engines.
 3. Each difference is classified (6.4).
 4. The switch flips, the snapshot is updated with `--update`, and the old code is deleted.
@@ -655,30 +655,30 @@ Points known before measuring:
 | The exported library API (`runDoctor`, `ProjectContext`, renderers, types) | It isn't documented for users, but anyone can import it | On the compatibility list (section 4): `ProjectContext` keeps every public method through the migration, and a test pins the exported names |
 | Scope creep | 0.5.0 never ships | New frameworks and rules are out of scope; every phase stops for review |
 
-## 9. Decisions and open questions
+## 9. Decisions
 
-Decided in the review of this document on 1 December 2026:
+Decided in the reviews of this document on 1 and 2 December 2026. Nothing is left open.
 
-1. **PR #12** (the hook version pin, and public forms exempt only by their whole name) is merged before R1.
-2. **0.4.0 ships before R1.** It doesn't wait for Phase 3: grade history and the badge become 0.4.1. Before the release:
-   - the stress test resumes for security scenarios only (malicious git configs, symlinks and special files, regex backtracking, hostile servers for `scan <url>`, MCP `scan_url` to localhost and private addresses), and every security problem it finds is fixed with a regression test;
-   - two of the holes in section 3 are fixed on the current engine if each is small: Express routes registered before `app.use(requireAuth)`, and a sign-in helper that is only imported counting as a sign-in check. If either turns out bigger, it goes into the README as a known issue and waits for R4.
-3. **The stress-test harness** is committed with the security scenarios. Its speed budgets wait for R6.
+1. **PR #12** (the hook version pin, and public forms exempt only by their whole name) is merged.
+2. **0.4.0 ships before R1.** R1 starts only after 0.4.0 is published. Grade history and the badge become 0.4.1. Before the release, in this order:
+   1. the stress harness is committed as its own small pull request (it creates symlinks in a temporary folder outside the repository, and `.stress` is in Biome's ignore list);
+   2. the security scenarios run (malicious git configs with a canary, symlinks and special files, regex backtracking, hostile servers for `scan <url>`, MCP `scan_url` to localhost and private addresses), the report is reviewed, and each security problem is fixed with a regression test, one commit each;
+   3. two weak points from section 3 are fixed on the current engine if each takes under about a day: Express routes registered before `app.use(requireAuth)` counted as protected, and a sign-in helper that is only imported counting as a sign-in check. If either is bigger, it is listed as a known issue in the README and left for R4;
+   4. the release is prepared (version, changelog, tag), and the hooks are tested live with `npm link`. The maintainer publishes to npm.
+3. **The stress harness** is committed as in 2.1. Its speed budgets are used by R6.
 4. **R2's first adapters** include Server Actions, tRPC, FastAPI, Django and Convex (section 5.5).
 5. **Verify refs** use the `<id>:<hash12>` form (section 5.10).
-6. **The library API** (`runDoctor()`, `ProjectContext`, the renderers and the types) is on the compatibility list (section 4).
-7. **A cap on total bytes read** is approved for a later phase (R6, section 5.2).
-8. **Cache:** entries are not signed. The cache lives outside the scanned folder, in the user's cache directory, keyed by project path, and is off in CI (section 5.8).
-
-Still open:
-
-- **The engine switch** for side-by-side runs: an internal option only (recommended), or also an environment variable for local comparisons on real projects? This can wait until the first R4 pull request.
+6. **The library API** (`runDoctor()`, `ProjectContext`, the renderers and the types) is on the compatibility list (section 4). The README documents it as experimental, and its signatures keep working through 0.5.0.
+7. **A cap on total bytes read** ships in 0.4.0, with a number based on the stress results, and the report mentions it when it is hit, like the file limit (section 5.2).
+8. **Cache:** entries are not signed. The cache lives outside the scanned folder, in the user's cache directory, keyed by the project's real path, so a repository can never plant an entry. It is off in CI and in the GitHub Action (section 5.8).
+9. **Engine switch:** no user-facing flag. During R4, old and new rules run side by side per category behind an internal switch used by tests and the corpus script. The old code is deleted once a category matches. A temporary hidden debugging flag, if needed, is removed before 0.5.0 (section 6).
+10. **R1 dependencies:** the parsers are installed for the spike only, in a throwaway folder or on the spike branch. Nothing is added to `package.json` on main, the spike branch is not merged, and only the results go into this document.
 
 ## Appendix: where today's code goes
 
 | Today | After 0.5.0 |
 |---|---|
-| `project.ts`: walk, git, ignores, packages | Stays (the reader). Ignore matching compiled once, and a total-bytes cap (R6) |
+| `project.ts`: walk, git, ignores, packages | Stays (the reader). Ignore matching compiled once (R6), and a total-bytes cap (0.4.0) |
 | `project.ts`: `collectImports()`, `isClient()`, `isWebApp`, `isSpa`, `stack()` | Answered by the model (graph, where code runs, flags); the `ProjectContext` methods stay (library API) |
 | `project.ts`: `find()`, `findCode()`, `codeOf()` | Stay (library API); also the text fallback for files that fail to parse; secrets keep `find()` on raw text |
 | `comments.ts` | Replaced by parser comment ranges; kept only if Ruby, PHP or Go still need it |
