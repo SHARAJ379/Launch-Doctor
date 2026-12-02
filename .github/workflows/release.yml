@@ -4,7 +4,9 @@ name: Release
 # 1. tests, and a check that the tag matches package.json,
 # 2. a GitHub release with that version's CHANGELOG.md section as the notes,
 # 3. moves the major tag (v0) to this release, so `uses: SHARAJ379/Launch-Doctor@v0` gets it,
-# 4. publishes to npm, but only when an NPM_TOKEN repository secret is set.
+# 4. publishes to npm from this workflow with npm trusted publishing (OIDC): no npm token is stored
+#    anywhere, and the package gets a provenance statement linking it to this tag and run. npm must
+#    list this repository and "release.yml" as the package's trusted publisher (see CONTRIBUTING.md).
 
 on:
   push:
@@ -12,7 +14,7 @@ on:
 
 permissions:
   contents: write # create the GitHub release and move the major tag
-  id-token: write # for npm provenance
+  id-token: write # npm trusted publishing and provenance
 
 jobs:
   release:
@@ -24,7 +26,7 @@ jobs:
         with:
           node-version: 22
           cache: npm
-          registry-url: https://registry.npmjs.org
+          # No registry-url: it writes an .npmrc that expects a token, and trusted publishing needs none.
       - run: npm ci
       - run: npm test
       - name: Check the tag matches package.json
@@ -61,12 +63,13 @@ jobs:
           MAJOR="${GITHUB_REF_NAME%%.*}"
           git tag -f "$MAJOR" "$GITHUB_SHA"
           git push -f origin "refs/tags/$MAJOR"
-      - name: Publish to npm
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+      - name: Publish to npm (trusted publishing)
         run: |
-          if [ -z "$NODE_AUTH_TOKEN" ]; then
-            echo "::notice::No NPM_TOKEN secret, so this release was not published to npm."
+          VERSION="${GITHUB_REF_NAME#v}"
+          if npm view "launch-doctor@$VERSION" version > /dev/null 2>&1; then
+            echo "launch-doctor@$VERSION is already on npm."
             exit 0
           fi
+          # Trusted publishing needs npm 11.5.1 or later; Node 22 comes with npm 10.
+          npm install --global npm@11.6.2
           npm publish --provenance --access public
