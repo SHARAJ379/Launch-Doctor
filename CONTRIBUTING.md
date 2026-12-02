@@ -99,6 +99,20 @@ node scripts/corpus.mjs list           # the apps, their licenses and commits
 
 `scripts/corpus-snapshot.json` holds the findings Launch Doctor reports on each app. After a rule change, `diff` shows exactly which findings it added or removed, so you can judge each one. Commit the updated snapshot together with the rule change. Pass app names to scan only some (`node scripts/corpus.mjs diff taxonomy juice-shop`), or `--check` to exit with code 1 when anything changed. To add an app, add it to `corpus.json` with the commit you want to pin, its license and a `kind`, then run `fetch` and `snapshot`.
 
+## Stress tests
+
+`scripts/stress/` runs Launch Doctor against hostile and very large inputs: huge projects, files shaped to make a regular expression backtrack, symlink loops, FIFOs, unreadable files, malicious git configs, strange file names, terminal escape sequences, hostile servers for `scan <url>`, and MCP requests to private addresses.
+
+```bash
+npm run build
+node scripts/stress/run.mjs --list        # every scenario, and which are security scenarios
+node scripts/stress/run.mjs --security    # the security scenarios only
+node scripts/stress/run.mjs --smoke       # a quick subset; exits with code 1 if one fails
+node scripts/stress/run.mjs --only X14,L15
+```
+
+The projects it generates go to `<system temp folder>/launch-doctor-stress` (or `STRESS_WORK`), outside the repository, because some contain symlink loops and a link to the root of the file system. Results go to `.stress/results.md` and `.stress/results.json`, which git ignores. Hostile servers listen on 127.0.0.1 only, and the scenarios that need other hosts replace `fetch` and DNS, so nothing leaves your machine. The git config scenario writes canary scripts and first checks that plain git commands run them, so "nothing ran" means something. Scenarios that need FIFOs or `/dev/zero` say "NOT TESTED on this host" on Windows. A full run takes about half an hour.
+
 ## Rules for test data
 
 Never commit a string that looks like a real secret, even a fake one. GitHub push protection will block it, and it trains people to ignore warnings. Build keys at runtime instead: `fakeKey('sk_' + 'live_', 28)`.
