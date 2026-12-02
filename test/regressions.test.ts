@@ -551,14 +551,11 @@ test('--json and --ci imply --no-file, but --out still writes', async () => {
 
 // ---- Item 15: git can't be made to run a program from the scanned folder ----
 
+// (test/git-safety.test.ts covers every other setting that can run a program, in every mode.)
 test('every git command disables core.fsmonitor', async () => {
-  const { gitArgs } = await import('../src/project.js');
-  assert.deepEqual(gitArgs(['ls-files', '-z']).slice(0, 2), ['-c', 'core.fsmonitor=false']);
-  const { readFileSync } = await import('node:fs');
-  const src = readFileSync(new URL('../../src/project.ts', import.meta.url), 'utf8');
-  const calls = src.match(/execFileSync\('git',\s*[^)]*/g) ?? [];
-  assert.ok(calls.length >= 2);
-  for (const c of calls) assert.match(c, /gitArgs\(/, `git call without gitArgs: ${c}`);
+  const { gitArgs } = await import('../src/git.js');
+  const args = gitArgs(process.cwd(), ['ls-files', '-z']) ?? [];
+  assert.ok(args.join(' ').includes('-c core.fsmonitor=false'));
 });
 
 test('a malicious core.fsmonitor in the scanned repo is not run', { skip: !hasGit() }, async () => {

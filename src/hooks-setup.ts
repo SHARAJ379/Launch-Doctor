@@ -1,6 +1,7 @@
 import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
-import { findGitRoot, git } from './project.js';
+import { gitHooksDir } from './git.js';
+import { findGitRoot } from './project.js';
 import { version } from './version.js';
 
 export interface HookSetupResult {
@@ -124,7 +125,7 @@ const SHELL_SHEBANG = /^#!\s*(?:\/usr\/bin\/env\s+(?:-S\s+)?)?(?:\S*\/)?(?:sh|ba
 function setupPreCommit(root: string, result: HookSetupResult): void {
   const gitRoot = findGitRoot(root);
   if (!gitRoot) return void result.skipped.push(['pre-commit hook', "this folder isn't in a git repository"]);
-  const hooksPath = git(root, ['rev-parse', '--git-path', 'hooks'])?.trim();
+  const hooksPath = gitHooksDir(root);
   if (!hooksPath) return void result.skipped.push(['pre-commit hook', "couldn't find the git hooks folder"]);
   const file = resolve(root, hooksPath, 'pre-commit');
   const shown = relative(root, file).replace(/\\/g, '/');

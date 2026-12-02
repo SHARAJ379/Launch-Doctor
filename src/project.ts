@@ -1,8 +1,8 @@
-import { execFileSync } from 'node:child_process';
 import { type Dirent, existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, extname, join, resolve } from 'node:path';
 import { stripComments } from './comments.js';
+import { git, gitStatus, SAFE_DIFF } from './git.js';
 import type { Options } from './types.js';
 
 export interface SourceFile {
@@ -751,25 +751,8 @@ function looksLikeServerCode(content: string): boolean {
 
 // ---------- git helpers ----------
 
-/**
- * Every git call goes through here. core.fsmonitor=false stops a scanned folder's .git/config
- * from making git run a command of its choosing (fsmonitor can be set to any program).
- */
-export function gitArgs(args: string[]): string[] {
-  return ['-c', 'core.fsmonitor=false', ...args];
-}
-
-export function git(cwd: string, args: string[]): string | null {
-  try {
-    return execFileSync('git', gitArgs(args), {
-      cwd,
-      stdio: ['ignore', 'pipe', 'ignore'],
-      maxBuffer: 64 * 1024 * 1024,
-    }).toString();
-  } catch {
-    return null;
-  }
-}
+// Every git call goes through src/git.ts, which stops the scanned repository's config from running programs.
+export { git, gitArgs } from './git.js';
 
 /** A ref is a branch, tag or commit name. A leading "-" would be read by git as an option. */
 const SAFE_REF = /^[\w][\w./@^~-]*$/;
@@ -794,7 +777,7 @@ export function addedLinesSince(root: string, ref: string, file: string): Set<nu
   const cwd = resolve(root);
   // A file that isn't at the ref is new: every line is added.
   if (git(cwd, ['cat-file', '-e', `${ref}:./${file}`]) === null) return 'all';
-  const diff = git(cwd, ['diff', '--no-ext-diff', '--no-color', '--unified=0', '--no-renames', ref, '--', file]);
+  const diff = git(cwd, ['diff', ...SAFE_DIFF, '--no-color', '--unified=0', '--no-renames', ref, '--', file]);
   if (diff === null) return 'all';
   const out = new Set<number>();
   for (const m of diff.matchAll(/^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@/gm)) {
@@ -809,7 +792,8 @@ export function addedLinesSince(root: string, ref: string, file: string): Set<nu
 export function readAtRef(root: string, ref: string, file: string): string | null {
   // "<ref>:./<file>" is resolved against the folder git runs in, so a project in a subfolder
   // reads its own file, and short Windows paths (C:\Users\NAME~1) don't confuse it.
-  return git(resolve(root), ['show', `${ref}:./${file}`]);
+  // cat-file prints the stored bytes and, unlike git show, applies no filter or textconv.
+  return git(resolve(root), ['cat-file', 'blob', `${ref}:./${file}`]);
 }
 
 function samePath(a: string, b: string): boolean {
@@ -850,19 +834,11 @@ function gitLsFiles(root: string): Set<string> | null {
 }
 
 function gitCheckIgnore(root: string, paths: string[]): Set<string> | null {
-  try {
-    // -z keeps unusual file names (spaces, accents) unquoted in the output.
-    const out = execFileSync('git', gitArgs(['check-ignore', '-z', '--', ...paths]), {
-      cwd: root,
-      stdio: ['ignore', 'pipe', 'ignore'],
-    }).toString();
-    return new Set(out.split('\0').filter(Boolean));
-  } catch (err) {
-    const e = err as { status?: number };
-    // Exit code 1 means "none of these are ignored".
-    if (e.status === 1) return new Set();
-    return null;
-  }
+  // -z keeps unusual file names (spaces, accents) unquoted in the output.
+  const { stdout, status } = gitStatus(root, ['check-ignore', '-z', '--', ...paths]);
+  if (stdout !== null) return new Set(stdout.split('\0').filter(Boolean));
+  // Exit code 1 means "none of these are ignored".
+  return status === 1 ? new Set() : null;
 }
 
 function globToRegex(glob: string): RegExp {

@@ -1,4 +1,5 @@
-import { findGitRoot, git } from './project.js';
+import { git, SAFE_DIFF } from './git.js';
+import { findGitRoot } from './project.js';
 
 export type ChangeMode = 'changed' | 'staged';
 
@@ -17,7 +18,7 @@ const split = (out: string | null): string[] => (out ?? '').split('\0').filter(B
  */
 export function changedFiles(root: string, mode: ChangeMode): string[] | null {
   if (!findGitRoot(root)) return null;
-  const diff = ['diff', '-z', '--name-only', '--relative', '--diff-filter=ACMR', '--no-renames'];
+  const diff = ['diff', ...SAFE_DIFF, '-z', '--name-only', '--relative', '--diff-filter=ACMR', '--no-renames'];
   const out = new Set<string>();
   if (mode === 'staged') {
     for (const f of split(git(root, [...diff, '--cached']))) out.add(f);
