@@ -3,7 +3,11 @@ import { homedir } from 'node:os';
 import { basename, dirname, extname, join, resolve } from 'node:path';
 import { stripComments } from './comments.js';
 import { git, gitStatus, SAFE_DIFF } from './git.js';
+import { entryKind, readRegularFile } from './safe-fs.js';
 import type { Options } from './types.js';
+
+/** Largest .launchdoctorignore or baseline file read; anything bigger is treated as missing. */
+export const CONFIG_FILE_MAX_BYTES = 16 * 1024 * 1024;
 
 export interface SourceFile {
   /** Path relative to the project root, always with forward slashes. */
@@ -365,11 +369,10 @@ export class ProjectContext {
       if (atRef === null) return;
       text = atRef;
     } else {
-      try {
-        text = readFileSync(join(this.root, '.launchdoctorignore'), 'utf8');
-      } catch {
-        return;
-      }
+      // Only a regular file in the project: a symlink (to a file outside it, or /dev/zero) or a FIFO is skipped.
+      const read = readRegularFile(join(this.root, '.launchdoctorignore'), CONFIG_FILE_MAX_BYTES);
+      if (read === null) return;
+      text = read;
     }
     const pathRules: string[] = [];
     for (const raw of text.split(/\r?\n/)) {
@@ -808,14 +811,14 @@ function samePath(a: string, b: string): boolean {
  */
 function isSeparateRepo(dir: string): boolean {
   const dotGit = join(dir, '.git');
-  try {
-    const stat = statSync(dotGit, { throwIfNoEntry: false });
-    if (!stat) return false;
-    if (stat.isDirectory()) return true;
-    return /[\\/]worktrees[\\/]/.test(readFileSync(dotGit, 'utf8'));
-  } catch {
-    return false;
-  }
+  const kind = entryKind(dotGit);
+  if (kind === 'missing') return false;
+  if (kind === 'dir') return true;
+  // Anything but a regular file (a FIFO, a device, a symlink) is never opened: the folder is skipped as if it
+  // were another repository. A real .git file is one short line ("gitdir: ...").
+  if (kind === 'other') return true;
+  const text = readRegularFile(dotGit, 64 * 1024);
+  return text === null || /[\\/]worktrees[\\/]/.test(text);
 }
 
 export function findGitRoot(root: string): string | null {

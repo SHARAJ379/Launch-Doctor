@@ -1,7 +1,8 @@
 import { createHash } from 'node:crypto';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { type ProjectContext, readAtRef } from './project.js';
+import { CONFIG_FILE_MAX_BYTES, type ProjectContext, readAtRef } from './project.js';
+import { readRegularFile } from './safe-fs.js';
 import type { Finding, Report } from './types.js';
 
 export const BASELINE_FILE = '.launchdoctor-baseline.json';
@@ -44,11 +45,8 @@ export function loadBaseline(root: string, configFrom?: string): Set<string> | n
   if (configFrom) {
     raw = readAtRef(root, configFrom, BASELINE_FILE);
   } else {
-    try {
-      raw = readFileSync(join(root, BASELINE_FILE), 'utf8');
-    } catch {
-      return null;
-    }
+    // Only a regular file in the project: a symlink or a FIFO counts as no baseline.
+    raw = readRegularFile(join(root, BASELINE_FILE), CONFIG_FILE_MAX_BYTES);
   }
   if (raw === null) return null;
   try {
