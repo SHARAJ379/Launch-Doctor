@@ -2,6 +2,7 @@ import { emptyOutput, notApplicable } from './checks/common.js';
 import { matchKeys } from './checks/secrets.js';
 import { overall, scoreCategory, toGrade } from './grade.js';
 import { checkHost, defaultLookup, type Lookup } from './net-guard.js';
+import { sanitizeReport } from './sanitize.js';
 import type { CategoryResult, CheckOutput, Finding, Report } from './types.js';
 import { decodeJwtPayload, mask, plural } from './util.js';
 import { version } from './version.js';
@@ -630,7 +631,8 @@ export async function runLiveScan(input: string, options: LiveOptions = {}): Pro
     );
   }
 
-  return {
+  // Text from the site (table names, paths) can hold terminal escape sequences; none reach any output.
+  return sanitizeReport({
     tool: 'launch-doctor',
     version: version(),
     mode: 'live',
@@ -644,5 +646,5 @@ export async function runLiveScan(input: string, options: LiveOptions = {}): Pro
     ...overall(categories),
     categories,
     generatedAt: new Date().toISOString(),
-  };
+  });
 }

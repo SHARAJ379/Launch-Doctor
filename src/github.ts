@@ -1,11 +1,20 @@
 import { readFileSync } from 'node:fs';
 import { isAbsolute, relative } from 'node:path';
+import { htmlCommentSafe, md, mdCode } from './sanitize.js';
 import { categoryTable, escapeCell } from './summary.js';
 import type { Finding, Report } from './types.js';
 
 /** Marks our one summary comment on a pull request, so later runs edit it instead of adding another. */
 export const SUMMARY_MARKER = '<!-- launch-doctor:summary -->';
 const FINDING_MARKER = /<!-- launch-doctor:finding (\S+) -->/;
+
+/**
+ * A finding's key as written into its inline comment's hidden marker: a file path in it can't end the HTML comment
+ * ("-->"), and it has no spaces, so FINDING_MARKER reads it back whole (keys with spaces were reposted every run).
+ */
+function markerKey(key: string): string {
+  return htmlCommentSafe(key).replace(/\s/g, '_');
+}
 
 /** At most this many inline comments per run, so a big pull request isn't buried. */
 export const MAX_INLINE = 20;
@@ -151,10 +160,10 @@ const label = (f: Finding) => (f.severity === 'critical' ? '[CRITICAL]' : '[WARN
 export function renderInlineComment(item: InlineFinding): string {
   const f = item.finding;
   return [
-    `<!-- launch-doctor:finding ${item.key} -->`,
-    `**${label(f)} ${f.title}**`,
+    `<!-- launch-doctor:finding ${markerKey(item.key)} -->`,
+    `**${label(f)} ${md(f.title)}**`,
     '',
-    f.why,
+    md(f.why, { oneLine: false }),
     '',
     '<details><summary>Fix prompt (paste into Claude Code, Cursor, Lovable or Bolt)</summary>',
     '',
@@ -192,7 +201,7 @@ function countText(findings: Finding[]): string {
 export function renderPrComment(report: Report, placement: Placement, ctx: PrContext): string {
   const link = (path: string, line?: number) =>
     `${ctx.serverUrl}/${ctx.repo}/blob/${ctx.headSha}/${path.split('/').map(encodeURIComponent).join('/')}${line ? `#L${line}` : ''}`;
-  const where = (path: string, line?: number) => `[\`${line ? `${path}:${line}` : path}\`](${link(path, line)})`;
+  const where = (path: string, line?: number) => `[${mdCode(line ? `${path}:${line}` : path)}](${link(path, line)})`;
 
   const out = [
     SUMMARY_MARKER,
@@ -334,7 +343,7 @@ export async function postPrFeedback(
   // Inline comments: skip findings we already commented on in an earlier run.
   const reviewComments = await gh.list<{ body?: string }>(`${base}/pulls/${ctx.number}/comments`);
   const seen = new Set(reviewComments.map((c) => FINDING_MARKER.exec(c.body ?? '')?.[1]).filter(Boolean));
-  const fresh = placement.inPr.filter((i) => !seen.has(i.key));
+  const fresh = placement.inPr.filter((i) => !seen.has(markerKey(i.key)));
   const toPost = fresh.slice(0, MAX_INLINE);
   let inlineError: string | undefined;
   if (toPost.length) {

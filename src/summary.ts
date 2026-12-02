@@ -1,13 +1,18 @@
 import { shortWhere } from './checks/common.js';
+import { md, mdCode } from './sanitize.js';
 import type { Finding, Report } from './types.js';
 
+/**
+ * Text for one line of Markdown (a list item or a table cell): text from scanned files can't add links, HTML or
+ * @mentions, and "|" and line breaks can't break a table. See src/sanitize.ts.
+ */
 export function escapeCell(text: string): string {
-  return text.replace(/\|/g, '\\|').replace(/\r?\n/g, ' ');
+  return md(text);
 }
 
 function findingLine(f: Finding): string {
-  const where = f.location ? ` (\`${shortWhere(f.location)}\`)` : '';
-  return `- ${escapeCell(f.title)}${where}`;
+  const where = f.location ? ` (${mdCode(shortWhere(f.location))})` : '';
+  return `- ${md(f.title)}${where}`;
 }
 
 /** The per-category Markdown table shared by the job summary and the pull request comment. */
@@ -37,7 +42,7 @@ export function renderStepSummary(report: Report): string {
   const out: string[] = [
     `## Launch Doctor: grade ${report.grade}`,
     '',
-    `**${escapeCell(report.verdict)}** · ${report.projectName} · ${report.filesScanned} ${report.mode === 'live' ? 'requests' : 'files'} checked`,
+    `**${escapeCell(report.verdict)}** · ${md(report.projectName)} · ${report.filesScanned} ${report.mode === 'live' ? 'requests' : 'files'} checked`,
     '',
     ...categoryTable(report),
     '',

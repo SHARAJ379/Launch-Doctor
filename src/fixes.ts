@@ -1,4 +1,5 @@
 import { shortWhere } from './checks/common.js';
+import { md, mdCode } from './sanitize.js';
 import type { Finding, Report } from './types.js';
 import { ISSUES_URL, plural } from './util.js';
 
@@ -9,11 +10,20 @@ function fence(text: string): string {
   return `${ticks}text\n${text}\n${ticks}`;
 }
 
+// Titles, explanations and paths can hold text from scanned files, so they go through md() / mdCode() (no links,
+// HTML or @mentions); the prompts are in code fences, where nothing renders.
 function section(f: Finding, n: number): string {
-  const parts = [`### ${n}. ${f.title}`, ''];
-  if (f.location) parts.push(`**Where:** \`${shortWhere(f.location)}\``, '');
+  const parts = [`### ${n}. ${md(f.title)}`, ''];
+  if (f.location) parts.push(`**Where:** ${mdCode(shortWhere(f.location))}`, '');
   if (f.baseline) parts.push('_Existing issue, recorded in .launchdoctor-baseline.json._', '');
-  parts.push(`**Why it matters:** ${f.why}`, '', '**Prompt to paste:**', '', fence(f.fixPrompt), '');
+  parts.push(
+    `**Why it matters:** ${md(f.why, { oneLine: false })}`,
+    '',
+    '**Prompt to paste:**',
+    '',
+    fence(f.fixPrompt),
+    '',
+  );
   parts.push(`<sub>Not relevant to your app? Add \`${f.id}\` to a \`.launchdoctorignore\` file.</sub>`, '');
   return parts.join('\n');
 }
@@ -28,7 +38,7 @@ export function renderFixes(report: Report): string {
   const date = report.generatedAt.slice(0, 10);
 
   const out: string[] = [
-    `# Launch Doctor fixes for ${report.projectName}`,
+    `# Launch Doctor fixes for ${md(report.projectName)}`,
     '',
     `**Grade: ${report.grade}** · ${report.verdict} · ${plural(critical.length, 'critical issue')} · ${plural(warnings.length, 'warning')} · checked ${date}`,
     '',
@@ -69,7 +79,7 @@ export function renderFixes(report: Report): string {
   if (manual.length) {
     out.push('## Check yourself', '');
     out.push("Things Launch Doctor can't see from your code:", '');
-    for (const m of manual) out.push(`- [ ] **${m.title}** - ${m.how}`);
+    for (const m of manual) out.push(`- [ ] **${md(m.title)}** - ${md(m.how)}`);
     out.push('');
   }
 
