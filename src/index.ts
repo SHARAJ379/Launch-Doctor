@@ -151,6 +151,7 @@ export async function runDoctor(root: string, options: Options = {}): Promise<Re
     stack: ctx.stack(),
     filesScanned: ctx.files.length,
     truncated: ctx.truncated,
+    ...(ctx.byteLimitReached ? { byteLimitReached: true as const } : {}),
     ignored,
     unknownIgnoreIds,
     ...(ctx.ignoreLinesSkipped ? { ignoreLinesSkipped: ctx.ignoreLinesSkipped } : {}),

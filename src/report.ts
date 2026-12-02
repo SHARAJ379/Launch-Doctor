@@ -13,6 +13,10 @@ const green = paint('32');
 const yellow = paint('33');
 const cyan = paint('36');
 
+/** Shown when the scan hit MAX_TOTAL_BYTES (terminal report and MCP). */
+export const BYTE_LIMIT_NOTE =
+  'Very large project: only the first 128 MB of source files were read, so some files were not checked.';
+
 /** "Left out Twin/: a separate git repository inside this folder. Scan it on its own." */
 export function nestedReposNote(repos: string[]): string {
   const names = repos.slice(0, 3).map((p) => `${p}/`);
@@ -88,6 +92,7 @@ export function renderReport(report: Report, opts: { fixFile?: string } = {}): s
     );
   }
   if (report.truncated) lines.push(`  ${yellow('Very large project: only the first 20,000 files were checked.')}`);
+  if (report.byteLimitReached) lines.push(`  ${yellow(BYTE_LIMIT_NOTE)}`);
   if (report.ignoreLinesSkipped) {
     lines.push(
       `  ${yellow(`.launchdoctorignore is very long: only its first 1,000 lines were used (${plural(report.ignoreLinesSkipped, 'line')} skipped).`)}`,

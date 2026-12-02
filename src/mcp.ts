@@ -6,7 +6,7 @@ import { shortWhere } from './checks/common.js';
 import { DEFAULT_HISTORY_DEPTH } from './history.js';
 import { CHECKS, runDoctor } from './index.js';
 import { runLiveScan } from './live.js';
-import { nestedReposNote } from './report.js';
+import { BYTE_LIMIT_NOTE, nestedReposNote } from './report.js';
 import type { Finding, ManualCheck, Report } from './types.js';
 import { plural } from './util.js';
 import { version } from './version.js';
@@ -166,6 +166,7 @@ export function reportText(report: Report, includeBaseline = false): string {
   ];
   if (report.nestedRepos?.length) lines.push(nestedReposNote(report.nestedRepos));
   if (report.truncated) lines.push('Very large project: only the first 20,000 files were checked.');
+  if (report.byteLimitReached) lines.push(BYTE_LIMIT_NOTE);
 
   lines.push(
     ...listSection(

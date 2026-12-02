@@ -100,6 +100,8 @@ const SKIP_FILES = new Set([
 
 const MAX_FILES = 20_000;
 const MAX_FILE_SIZE = 1_000_000;
+/** Total size of the text files read in one scan (128 MB). Past it, the rest are skipped and the report says so. */
+export const MAX_TOTAL_BYTES = 128 * 1024 * 1024;
 
 export function isCodeFile(file: SourceFile | string): boolean {
   const p = typeof file === 'string' ? file : file.path;
@@ -270,6 +272,9 @@ export class ProjectContext {
   /** Text files we read. */
   readonly files: SourceFile[] = [];
   truncated = false;
+  /** Did the scan stop reading files because MAX_TOTAL_BYTES were read? */
+  byteLimitReached = false;
+  private bytesRead = 0;
   /** Folders left out because they are separate git repositories (they have their own .git folder). */
   readonly nestedRepos: string[] = [];
   readonly deps = new Set<string>();
@@ -301,11 +306,13 @@ export class ProjectContext {
   private readonly addedCache = new Map<string, Set<number> | 'all'>();
 
   private readonly maxFiles: number;
+  private readonly maxBytes: number;
 
   constructor(root: string, options: Options = {}) {
     this.root = resolve(root);
     this.options = options;
     this.maxFiles = options.maxFiles ?? MAX_FILES;
+    this.maxBytes = options.maxBytes ?? MAX_TOTAL_BYTES;
     // Known before the walk, so folders that are separate git repositories can be left out.
     this.gitRoot = options.useGit === false ? null : findGitRoot(this.root);
     this.readIgnoreFile();
@@ -438,7 +445,15 @@ export class ProjectContext {
         if (!shouldRead(entry.name)) continue;
         try {
           const full = join(abs, entry.name);
-          if (statSync(full).size > MAX_FILE_SIZE) continue;
+          const size = statSync(full).size;
+          if (size > MAX_FILE_SIZE) continue;
+          // A cap on the total read keeps memory bounded (1 GB of source used about 2 GB). The largest of the 50
+          // corpus apps reads 12.7 MB, so real projects are far below it.
+          if (this.bytesRead + size > this.maxBytes) {
+            this.byteLimitReached = true;
+            continue;
+          }
+          this.bytesRead += size;
           // Strip the byte-order mark some Windows editors add, or JSON.parse fails.
           const file = { path: relPath, content: readFileSync(full, 'utf8').replace(/^﻿/, '') };
           this.files.push(file);
