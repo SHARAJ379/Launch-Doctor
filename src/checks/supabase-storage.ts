@@ -190,10 +190,11 @@ function analyzeSql(file: SourceFile, buckets: PublicBucket[], policies: OpenSto
 
 /** [storage.buckets.avatars] ... public = true in supabase/config.toml */
 function analyzeConfig(file: SourceFile, buckets: PublicBucket[]): void {
-  const re = /^\s*\[storage\.buckets\.([\w-]+)\]\s*$([\s\S]*?)(?=^\s*\[|(?![\s\S]))/gm;
+  // [ \t]* rather than \s*: with the m flag, \s* runs across every following newline from each line start.
+  const re = /^[ \t]*\[storage\.buckets\.([\w-]+)\][ \t]*$([\s\S]*?)(?=^[ \t]*\[|(?![\s\S]))/gm;
   let m: RegExpExecArray | null;
   while ((m = re.exec(file.content))) {
-    const pub = /^\s*public\s*=\s*true\b/m.exec(m[2]!);
+    const pub = /^[ \t]*public[ \t]*=[ \t]*true\b/m.exec(m[2]!);
     if (!pub) continue;
     buckets.push({ name: m[1]!, loc: { file: file.path, line: lineAt(file.content, m.index + m[0].indexOf('[')) } });
   }

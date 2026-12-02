@@ -158,8 +158,10 @@ function unitFrom(
   };
 }
 
-const EXPORTED_ASYNC_FN = /export\s+(?:default\s+)?async\s+function\s*(\w*)\s*(?:<[^>()]*>)?\s*\(/g;
-const EXPORTED_ASYNC_ARROW = /export\s+const\s+(\w+)\s*(?::[^=;]+)?=\s*async\s*(?:function\s*\w*\s*)?\(/g;
+// "function(?:\s+(\w+))?\s*(?:<...>\s*)?\(" rather than "function\s*(\w*)\s*(?:<...>)?\s*\(": with an empty name, the
+// two \s* could share a long run of spaces in every possible way (quadratic).
+const EXPORTED_ASYNC_FN = /export\s+(?:default\s+)?async\s+function(?:\s+(\w+))?\s*(?:<[^>()]*>\s*)?\(/g;
+const EXPORTED_ASYNC_ARROW = /export\s+const\s+(\w+)\s*(?::[^=;]+)?=\s*async\s*(?:function(?:\s+\w+)?\s*)?\(/g;
 const INLINE_ACTION = /(?:async\s+function\s+(\w+)\s*\(|(?:const|let)\s+(\w+)\s*=\s*async\s*\()/g;
 
 function serverActions(ctx: ProjectContext, file: SourceFile, code: string): Unit[] {
@@ -234,12 +236,12 @@ const AUTH_MIDDLEWARE_NAME =
 /** A router mounted with app.use("/api/auth", authRoutes) serves the sign-in pages; it doesn't guard other routes. */
 const ROUTER_NAME = /(?:Routes?|Router|routes?|router|Controller|controller)$/;
 
-/** Mount paths of app.use(...) sign-in middleware in this file ("" = every route). */
-function authMounts(code: string): string[] {
-  const out: string[] = [];
+/** app.use(...) sign-in middleware in this file: its mount path ("" = every route) and where it is registered. */
+function authMounts(code: string): { path: string; at: number }[] {
+  const out: { path: string; at: number }[] = [];
   for (const m of code.matchAll(EXPRESS_USE)) {
     const fn = m[3]!.split('.').pop()!;
-    if (AUTH_MIDDLEWARE_NAME.test(fn) && !ROUTER_NAME.test(fn)) out.push(m[2] ?? '');
+    if (AUTH_MIDDLEWARE_NAME.test(fn) && !ROUTER_NAME.test(fn)) out.push({ path: m[2] ?? '', at: m.index });
   }
   return out;
 }
@@ -247,7 +249,10 @@ function authMounts(code: string): string[] {
 function expressRoutes(ctx: ProjectContext, file: SourceFile, code: string): Unit[] {
   const out: Unit[] = [];
   const mounts = authMounts(code);
-  const mountedAuth = (path: string) => mounts.some((p) => p === '' || p === '/' || path.startsWith(p));
+  // Express runs middleware in the order it is registered: app.use(requireAuth) only guards the routes added
+  // after it. A route registered earlier in the file is not protected by it.
+  const mountedAuth = (path: string, routeAt: number) =>
+    mounts.some((p) => p.at < routeAt && (p.path === '' || p.path === '/' || path.startsWith(p.path)));
   EXPRESS_ROUTE.lastIndex = 0;
   for (let m = EXPRESS_ROUTE.exec(code); m; m = EXPRESS_ROUTE.exec(code)) {
     const open = code.indexOf('(', m.index);
@@ -256,7 +261,7 @@ function expressRoutes(ctx: ProjectContext, file: SourceFile, code: string): Uni
     const call = code.slice(open, close + 1);
     // The handler is the last function in the call; everything between the path and it is middleware.
     const fnStarts = [
-      ...call.matchAll(/(?:async\s*)?(?:function\s*\w*\s*)?\(\s*(?:req|request|c|ctx)\b[^)]*\)\s*(?:=>|\{)/g),
+      ...call.matchAll(/(?:async\s*)?(?:function(?:\s+\w+)?\s*)?\(\s*(?:req|request|c|ctx)\b[^)]*\)\s*(?:=>|\{)/g),
     ];
     const last = fnStarts.at(-1);
     if (!last) continue;
@@ -273,7 +278,7 @@ function expressRoutes(ctx: ProjectContext, file: SourceFile, code: string): Uni
       start: open,
       line: ctx.lineOf(file, m.index),
       paramsFromCaller: false,
-      authOutside: mountedAuth(m[3]!) || EXPRESS_AUTH_MW.test(middleware),
+      authOutside: mountedAuth(m[3]!, m.index) || EXPRESS_AUTH_MW.test(middleware),
       adminOnly: /\b\w*[aA]dmin\w*\b/.test(middleware),
       reachedCode: reached.files.map((f) => ctx.codeOf(f)).join('\n'),
       shared: '',
@@ -282,7 +287,8 @@ function expressRoutes(ctx: ProjectContext, file: SourceFile, code: string): Uni
   return out;
 }
 
-const TRPC_FILE = /@trpc\/server|createTRPCRouter|\bt\.router\s*\(|\bProcedure\b|\w+Procedure\s*[.=]/;
+// "\b\w+Procedure": without the \b, a long run of letters was tried from every position (quadratic).
+const TRPC_FILE = /@trpc\/server|createTRPCRouter|\bt\.router\s*\(|\bProcedure\b|\b\w+Procedure\s*[.=]/;
 const TRPC_CALL = /\.(query|mutation)\s*\(/g;
 
 function trpcProcedures(ctx: ProjectContext, file: SourceFile, code: string): Unit[] {
@@ -295,7 +301,7 @@ function trpcProcedures(ctx: ProjectContext, file: SourceFile, code: string): Un
     if (m.index < insideUntil) continue;
     const back = code.slice(Math.max(0, m.index - 800), m.index);
     // "name: protectedProcedure.input(...)" with no statement break before ".query(" / ".mutation(".
-    const procs = [...back.matchAll(/(?:(\w+)\s*[:=]\s*)?\b(\w*[pP]rocedure)\b/g)];
+    const procs = [...back.matchAll(/(?:\b(\w+)\s*[:=]\s*)?\b(\w*[pP]rocedure)\b/g)];
     const proc = procs.at(-1);
     if (!proc || /;/.test(back.slice(proc.index))) continue;
     const open = m.index + m[0].length - 1;

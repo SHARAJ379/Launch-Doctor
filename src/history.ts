@@ -1,13 +1,16 @@
 import { spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
 import { type KeyPattern, matchKeys } from './checks/secrets.js';
-import { gitArgs, isRealEnvPath, type ProjectContext } from './project.js';
+import { gitArgs, SAFE_DIFF } from './git.js';
+import { isRealEnvPath, type ProjectContext } from './project.js';
 import type { Finding } from './types.js';
 import { mask } from './util.js';
 
 export const DEFAULT_HISTORY_DEPTH = 500;
 /** Stop reading git output after this many bytes, so huge repos don't take forever. */
 export const HISTORY_BYTE_CAP = 64 * 1024 * 1024;
+/** And after this long, whatever has been read by then. */
+const HISTORY_TIMEOUT_MS = 120_000;
 
 interface HistoryHit {
   pattern: KeyPattern;
@@ -30,7 +33,7 @@ export interface HistoryResult {
 export async function scanHistory(ctx: ProjectContext, depth = DEFAULT_HISTORY_DEPTH): Promise<HistoryResult> {
   if (!ctx.gitRoot) return { findings: [], commitsScanned: 0, truncated: false };
 
-  const args = gitArgs([
+  const args = gitArgs(ctx.root, [
     'log',
     '-p',
     '--all',
@@ -38,10 +41,17 @@ export async function scanHistory(ctx: ProjectContext, depth = DEFAULT_HISTORY_D
     '-U0',
     `--max-count=${depth}`,
     '--pretty=format:commit %H',
-    '--no-ext-diff',
+    ...SAFE_DIFF,
   ]);
+  // null: this repository's config can't be made safe to run git in (see src/git.ts).
+  if (!args) return { findings: [], commitsScanned: 0, truncated: false };
   const child = spawn('git', args, { cwd: ctx.root, stdio: ['ignore', 'pipe', 'ignore'] });
   const lines = createInterface({ input: child.stdout, crlfDelay: Infinity });
+  let timedOut = false;
+  const timer = setTimeout(() => {
+    timedOut = true;
+    child.kill();
+  }, HISTORY_TIMEOUT_MS);
 
   const hits = new Map<string, HistoryHit>();
   let commit = '';
@@ -73,6 +83,8 @@ export async function scanHistory(ctx: ProjectContext, depth = DEFAULT_HISTORY_D
     }
   }
   await new Promise((resolve) => (child.exitCode !== null ? resolve(null) : child.once('close', resolve)));
+  clearTimeout(timer);
+  if (timedOut) truncated = true;
 
   // What's in the code today is reported by the normal scan (real .env files are meant to hold keys).
   const current = ctx.files

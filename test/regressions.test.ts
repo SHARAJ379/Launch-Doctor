@@ -551,14 +551,11 @@ test('--json and --ci imply --no-file, but --out still writes', async () => {
 
 // ---- Item 15: git can't be made to run a program from the scanned folder ----
 
+// (test/git-safety.test.ts covers every other setting that can run a program, in every mode.)
 test('every git command disables core.fsmonitor', async () => {
-  const { gitArgs } = await import('../src/project.js');
-  assert.deepEqual(gitArgs(['ls-files', '-z']).slice(0, 2), ['-c', 'core.fsmonitor=false']);
-  const { readFileSync } = await import('node:fs');
-  const src = readFileSync(new URL('../../src/project.ts', import.meta.url), 'utf8');
-  const calls = src.match(/execFileSync\('git',\s*[^)]*/g) ?? [];
-  assert.ok(calls.length >= 2);
-  for (const c of calls) assert.match(c, /gitArgs\(/, `git call without gitArgs: ${c}`);
+  const { gitArgs } = await import('../src/git.js');
+  const args = gitArgs(makeProject({ 'a.txt': 'x' }), ['ls-files', '-z']) ?? [];
+  assert.ok(args.join(' ').includes('-c core.fsmonitor=false'));
 });
 
 test('a malicious core.fsmonitor in the scanned repo is not run', { skip: !hasGit() }, async () => {
@@ -930,4 +927,25 @@ test('Expo, React Native and the newer providers are named in the stack', async 
   for (const label of ['Expo', 'React Native', 'Paddle', 'Appwrite']) {
     assert.ok(report.stack.includes(label), `${label} missing from ${report.stack.join(', ')}`);
   }
+});
+
+// ---- 0.4.0: a sign-in helper that is only imported does not protect an AI route ----
+
+test('an AI route that imports getServerSession but never calls it is reported', async () => {
+  const route = (check: string) =>
+    "import OpenAI from 'openai';\nimport { getServerSession } from 'next-auth';\nconst openai = new OpenAI();\n" +
+    `export async function POST(req: Request) {\n${check}  let body;\n  try { body = await req.json(); } catch { throw new Error('bad json'); }\n` +
+    "  return Response.json(await openai.chat.completions.create({ model: 'gpt-5', messages: body.messages }));\n}\n";
+  const imported = await runDoctor(makeProject({ 'package.json': nextAi, 'app/api/chat/route.ts': route('') }), opts);
+  assert.ok(ids(imported).includes('ai-endpoint-no-auth'), ids(imported).join(', '));
+  const called = await runDoctor(
+    makeProject({
+      'package.json': nextAi,
+      'app/api/chat/route.ts': route(
+        "  const session = await getServerSession();\n  if (!session) return new Response('Sign in', { status: 401 });\n",
+      ),
+    }),
+    opts,
+  );
+  assert.ok(!ids(called).includes('ai-endpoint-no-auth'), ids(called).join(', '));
 });

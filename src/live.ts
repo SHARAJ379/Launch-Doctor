@@ -1,6 +1,8 @@
 import { emptyOutput, notApplicable } from './checks/common.js';
 import { matchKeys } from './checks/secrets.js';
 import { overall, scoreCategory, toGrade } from './grade.js';
+import { checkHost, defaultLookup, type Lookup } from './net-guard.js';
+import { sanitizeReport } from './sanitize.js';
 import type { CategoryResult, CheckOutput, Finding, Report } from './types.js';
 import { decodeJwtPayload, mask, plural } from './util.js';
 import { version } from './version.js';
@@ -31,7 +33,18 @@ export interface LiveOptions {
   skipDatabase?: boolean;
   /** Replacement for fetch (used by tests to fake a Supabase project). */
   fetch?: typeof fetch;
+  /** Replacement for the DNS lookup used to check each host before a request (tests). */
+  lookup?: Lookup;
+  /**
+   * May the address you give be on a private or local network (your own dev server, for example)? Default true,
+   * as for the CLI. The MCP server sets it to false. Either way, a scan that starts on a public site never sends
+   * a request to a private address, through a script, a source map or a redirect.
+   */
+  allowPrivateTarget?: boolean;
 }
+
+/** Redirects followed for one request. */
+const MAX_REDIRECTS = 5;
 
 interface Reply {
   url: string;
@@ -67,27 +80,61 @@ function isLocal(url: URL): boolean {
 
 class Fetcher {
   requests = 0;
-  constructor(private opts: Required<Pick<LiveOptions, 'timeoutMs' | 'maxBytes'>> & { fetch: typeof fetch }) {}
+  /** Requests not sent because they would have reached a private or local address. */
+  blocked: string[] = [];
+  constructor(
+    private opts: Required<Pick<LiveOptions, 'timeoutMs' | 'maxBytes'>> & {
+      fetch: typeof fetch;
+      lookup: Lookup;
+      /** True only when the scan itself starts at a private address you chose. */
+      allowPrivate: boolean;
+    },
+  ) {}
 
-  /** One GET. Returns null when the site can't be reached. Never throws. */
+  /**
+   * One GET. Returns null when the site can't be reached. Never throws. Redirects are followed here, one hop at a
+   * time, so every address is checked before anything is sent to it.
+   */
   async get(url: string, init: { headers?: Record<string, string>; follow?: boolean } = {}): Promise<Reply | null> {
-    this.requests++;
-    try {
-      const res = await this.opts.fetch(url, {
-        method: 'GET',
-        redirect: init.follow === false ? 'manual' : 'follow',
-        signal: AbortSignal.timeout(this.opts.timeoutMs),
-        headers: { 'user-agent': USER_AGENT, accept: '*/*', ...init.headers },
-      });
-      return {
-        url: res.url || url,
-        status: res.status,
-        headers: res.headers,
-        body: await readCapped(res, this.opts.maxBytes),
-      };
-    } catch {
-      return null;
+    let current = url;
+    for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
+      let parsed: URL;
+      try {
+        parsed = new URL(current);
+      } catch {
+        return null;
+      }
+      if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return null;
+      if (!this.opts.allowPrivate) {
+        const host = await checkHost(parsed, this.opts.lookup);
+        if (host.kind === 'private') this.blocked.push(host.reason);
+        if (host.kind !== 'public') return null;
+      }
+      this.requests++;
+      try {
+        const res = await this.opts.fetch(current, {
+          method: 'GET',
+          redirect: 'manual',
+          signal: AbortSignal.timeout(this.opts.timeoutMs),
+          headers: { 'user-agent': USER_AGENT, accept: '*/*', ...init.headers },
+        });
+        const location = res.headers.get('location');
+        if (init.follow !== false && res.status >= 300 && res.status < 400 && location) {
+          await res.body?.cancel().catch(() => {});
+          current = new URL(location, current).href;
+          continue;
+        }
+        return {
+          url: current,
+          status: res.status,
+          headers: res.headers,
+          body: await readCapped(res, this.opts.maxBytes),
+        };
+      } catch {
+        return null;
+      }
     }
+    return null; // too many redirects
   }
 }
 
@@ -249,7 +296,7 @@ const PROBES: Probe[] = [
     path: '/.git/config',
     id: 'live-exposed-git',
     what: 'your git settings (.git/config)',
-    valid: (b) => /^\s*\[core\]/m.test(b),
+    valid: (b) => /^[ \t]*\[core\]/m.test(b),
   },
   {
     path: '/.git/HEAD',
@@ -527,14 +574,25 @@ function capitalize(s: string): string {
 
 export async function runLiveScan(input: string, options: LiveOptions = {}): Promise<Report> {
   const target = parseTarget(input);
+  const lookup = options.lookup ?? defaultLookup;
+  const targetHost = await checkHost(target, lookup);
+  if (targetHost.kind === 'private' && options.allowPrivateTarget === false) {
+    throw new Error(`Only public sites can be scanned here: ${targetHost.reason}.`);
+  }
   const fetcher = new Fetcher({
     timeoutMs: options.timeoutMs ?? 10_000,
     maxBytes: options.maxBytes ?? 3_000_000,
     fetch: options.fetch ?? fetch,
+    lookup,
+    // A scan you start at a private address (your own dev server) stays usable; one that starts on a public site
+    // never reaches a private address.
+    allowPrivate: targetHost.kind === 'private',
   });
 
   const home = await fetcher.get(target.href);
   if (!home) {
+    if (fetcher.blocked.length)
+      throw new Error(`${target.origin} redirected to ${fetcher.blocked[0]}, so it wasn't scanned.`);
     throw new Error(`Couldn't reach ${target.origin}. Check the address and that the site is online.`);
   }
   if (home.status >= 500) throw new Error(`${target.origin} answered with an error (${home.status}). Try again later.`);
@@ -566,7 +624,15 @@ export async function runLiveScan(input: string, options: LiveOptions = {}): Pro
     });
   }
 
-  return {
+  if (fetcher.blocked.length) {
+    const hosts = [...new Set(fetcher.blocked.map((b) => b.split(' ')[0]))].slice(0, 3).join(', ');
+    categories[0]!.passed.push(
+      `Skipped ${plural(fetcher.blocked.length, 'request')} to private or local network addresses (${hosts}) that this public site pointed to`,
+    );
+  }
+
+  // Text from the site (table names, paths) can hold terminal escape sequences; none reach any output.
+  return sanitizeReport({
     tool: 'launch-doctor',
     version: version(),
     mode: 'live',
@@ -580,5 +646,5 @@ export async function runLiveScan(input: string, options: LiveOptions = {}): Pro
     ...overall(categories),
     categories,
     generatedAt: new Date().toISOString(),
-  };
+  });
 }

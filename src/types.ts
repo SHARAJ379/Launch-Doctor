@@ -71,10 +71,14 @@ export interface Report {
   stack: string[];
   filesScanned: number;
   truncated: boolean;
+  /** Set when the scan stopped reading files after 128 MB of text (some files were not checked). */
+  byteLimitReached?: true;
   /** Findings and checklist items silenced by .launchdoctorignore or inline launch-doctor-ignore comments. */
   ignored: number;
   /** Ids in .launchdoctorignore that no check can produce (probably typos). */
   unknownIgnoreIds: string[];
+  /** Lines of .launchdoctorignore past the first 1,000, which were not used. Absent when there were none. */
+  ignoreLinesSkipped?: number;
   /** Folders left out because they are separate git repositories (they have their own .git folder). */
   nestedRepos?: string[];
   /**
@@ -100,6 +104,8 @@ export interface Options {
   useGit?: boolean;
   /** Stop reading after this many files (default 20,000). */
   maxFiles?: number;
+  /** Stop reading files after this many bytes of text in total (default 128 MB). */
+  maxBytes?: number;
   /** Run only these category ids. */
   only?: string[];
   /** Skip these category ids. */

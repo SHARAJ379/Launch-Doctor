@@ -98,12 +98,15 @@ interface ImportRef {
 
 function importsOf(code: string): ImportRef[] {
   const out: ImportRef[] = [];
+  // Each clause starts and ends with a non-space character and is at most 2,000 characters long. Otherwise the
+  // spaces around it could be split between \s+, the clause and \s* in every possible way (quadratic: a long run
+  // of spaces after "import" hung the scan). Real import clauses are far shorter.
   const re =
-    /import\s+(?!type\b)([^'"]*?)\s*from\s*["']([^"']+)["']|(?:const|let|var)\s+([\w${},\s:]+?)\s*=\s*require\(\s*["']([^"']+)["']\s*\)/g;
+    /\bimport\s+(?!type\b)([^'"\s](?:[^'"]{0,2000}?[^'"\s])?)\s*from\s*["']([^"']+)["']|\b(?:const|let|var)\s+([\w${},:](?:[\w${},\s:]{0,2000}?[\w${},:])?)\s*=\s*require\(\s*["']([^"']+)["']\s*\)/g;
   for (let m = re.exec(code); m; m = re.exec(code)) {
     const clause = m[1] ?? m[3] ?? '';
     const spec = m[2] ?? m[4] ?? '';
-    const names = [...clause.matchAll(/(?:\bas\s+)?([A-Za-z_$][\w$]*)/g)]
+    const names = [...clause.matchAll(/(?:\bas\s+)?(?<![\w$])([A-Za-z_$][\w$]*)/g)]
       .map((x) => x[1]!)
       .filter((n) => n !== 'as' && n !== 'type');
     out.push({ spec, names });
@@ -227,7 +230,22 @@ export function evidenceOf(ctx: ProjectContext, h: RouteHandler): HandlerEvidenc
 
 export function authIsUsed(authRe: RegExp, ev: HandlerEvidence): boolean {
   if (ev.wrapped) return true;
-  return authRe.test(ev.scope) && REJECTS.test(ev.scope);
+  // An imported sign-in helper that is never called checks nothing, so import lines don't count.
+  const scope = withoutImports(ev.scope);
+  return authRe.test(scope) && REJECTS.test(scope);
+}
+
+/**
+ * `code` without its import and require statements (JavaScript and Python). A sign-in helper that is only imported
+ * checks nothing, so a sign-in pattern must not count the import line. Every bound is fixed, so this stays linear.
+ */
+export function withoutImports(code: string): string {
+  return code
+    .replace(/^[ \t]*import\b[^;'"]{0,2000}?\bfrom\s*["'][^"'\n]*["'];?/gm, '')
+    .replace(/^[ \t]*import\s*["'][^"'\n]*["'];?/gm, '')
+    .replace(/^[ \t]*export\s*(?:\*(?:\s+as\s+\w+)?|\{[^}]{0,2000}\})\s*from\s*["'][^"'\n]*["'];?/gm, '')
+    .replace(/^[ \t]*(?:const|let|var)\s+[\w${},\s:]{1,500}?=\s*require\(\s*["'][^"'\n]*["']\s*\)[\w.]*;?/gm, '')
+    .replace(/^[ \t]*(?:from[ \t]+[\w.]+[ \t]+)?import[ \t]+[^\n'"]*$/gm, '');
 }
 
 // ---------- middleware matcher against a concrete URL path ----------

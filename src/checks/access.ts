@@ -1,7 +1,7 @@
 import { bodyAfterParams, findUnits, type Unit } from '../access.js';
 import { AUTH_CHECK_RE, detectAuth } from '../detect.js';
 import type { ProjectContext, SourceFile } from '../project.js';
-import { matchBracket, matcherCovers, matcherToRegExp } from '../routes.js';
+import { matchBracket, matcherCovers, matcherToRegExp, withoutImports } from '../routes.js';
 import type { Check, CheckOutput, Location } from '../types.js';
 import { lineTextAt } from '../util.js';
 import { appCode, clientCode, emptyOutput, isRouteLike, notApplicable, serverCode, where } from './common.js';
@@ -68,7 +68,11 @@ function signsInCaller(u: Unit): boolean {
   if (u.authOutside) return true;
   if (u.kind === 'python') return PY_AUTH.test(u.text) || callsAuthHelper(u);
   return (
-    AUTH_CHECK_RE.test(u.text) || AUTH_EXTRA.test(u.text) || AUTH_CHECK_RE.test(u.reachedCode) || callsAuthHelper(u)
+    AUTH_CHECK_RE.test(u.text) ||
+    AUTH_EXTRA.test(u.text) ||
+    // The modules it reaches, without their import lines: a helper that is only imported checks nothing.
+    AUTH_CHECK_RE.test(withoutImports(u.reachedCode)) ||
+    callsAuthHelper(u)
   );
 }
 
@@ -99,7 +103,7 @@ function paramNames(u: Unit): string[] {
       .filter((n) => n && !INJECTED_PARAM.test(n));
   }
   // Every identifier in a JS parameter list (destructured names included); type names never match a lookup value.
-  return [...u.params.matchAll(/([A-Za-z_$][\w$]*)\s*(?=[,:=})?]|$)/g)].map((m) => m[1]!);
+  return [...u.params.matchAll(/(?<![\w$])([A-Za-z_$][\w$]*)\s*(?=[,:=})?]|$)/g)].map((m) => m[1]!);
 }
 
 /** The right-hand side that defines `name` inside the function, or null. */
@@ -782,8 +786,10 @@ export const accessCheck: Check = {
       ].join('|');
       const sinks = [
         new RegExp(`\\bdata\\s*:\\s*(?:\\{\\s*\\.\\.\\.\\s*)?(?:${raw})\\s*(?=[,}\\n])`, 'g'),
+        // (?<![\w$]) starts the name only at the beginning of a word. Without it, a long run of letters made the
+        // regex try every position inside it, each one scanning to the end of the run (quadratic: minutes on 100 KB).
         new RegExp(
-          `([\\w$]+)\\s*\\.\\s*(?:create|insertMany|findByIdAndUpdate|findOneAndUpdate|updateOne|updateMany|update|upsert|bulkCreate)\\s*\\(\\s*(?:[^,()]+,\\s*)?(?:\\{\\s*\\.\\.\\.\\s*)?(?:${raw})\\s*[,)}]`,
+          `(?<![\\w$])([\\w$]+)\\s*\\.\\s*(?:create|insertMany|findByIdAndUpdate|findOneAndUpdate|updateOne|updateMany|update|upsert|bulkCreate)\\s*\\(\\s*(?:[^,()]+,\\s*)?(?:\\{\\s*\\.\\.\\.\\s*)?(?:${raw})\\s*[,)}]`,
           'g',
         ),
         new RegExp(`\\bnew\\s+([A-Z][\\w$]*)\\s*\\(\\s*(?:\\{\\s*\\.\\.\\.\\s*)?(?:${raw})\\s*[,)}]`, 'g'),
@@ -904,7 +910,7 @@ export const accessCheck: Check = {
       }
       let decode: RegExpExecArray | null = null;
       if (f.path.endsWith('.py')) {
-        if (/^\s*(?:import\s+jwt|from\s+jwt\s+import|from\s+jose\s+import)/m.test(code))
+        if (/^[ \t]*(?:import\s+jwt|from\s+jwt\s+import|from\s+jose\s+import)/m.test(code))
           decode = /["']verify_signature["']\s*:\s*False|\bget_unverified_claims\s*\(/.exec(code);
       } else {
         const jwtName =

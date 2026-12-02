@@ -6,7 +6,7 @@ import { shortWhere } from './checks/common.js';
 import { DEFAULT_HISTORY_DEPTH } from './history.js';
 import { CHECKS, runDoctor } from './index.js';
 import { runLiveScan } from './live.js';
-import { nestedReposNote } from './report.js';
+import { BYTE_LIMIT_NOTE, nestedReposNote } from './report.js';
 import type { Finding, ManualCheck, Report } from './types.js';
 import { plural } from './util.js';
 import { version } from './version.js';
@@ -166,6 +166,7 @@ export function reportText(report: Report, includeBaseline = false): string {
   ];
   if (report.nestedRepos?.length) lines.push(nestedReposNote(report.nestedRepos));
   if (report.truncated) lines.push('Very large project: only the first 20,000 files were checked.');
+  if (report.byteLimitReached) lines.push(BYTE_LIMIT_NOTE);
 
   lines.push(
     ...listSection(
@@ -313,7 +314,10 @@ async function scanUrl(args: Record<string, unknown>): Promise<ToolResult> {
   if (typeof args.url !== 'string' || !args.url.trim())
     return toolError('"url" is required, for example https://myapp.com.');
   try {
-    return reportResult(await runLiveScan(args.url, { skipDatabase: args.skipDatabase === true }), false);
+    // An AI tool decides what to scan here, and a prompt injection could aim it at your network, so only public
+    // sites are allowed. The CLI (where you type the address yourself) also accepts your own dev server.
+    const report = await runLiveScan(args.url, { skipDatabase: args.skipDatabase === true, allowPrivateTarget: false });
+    return reportResult(report, false);
   } catch (err) {
     return toolError((err as Error).message);
   }

@@ -11,6 +11,7 @@ import { secretsCheck } from './checks/secrets.js';
 import { overall, scoreCategory, toGrade } from './grade.js';
 import { scanHistory } from './history.js';
 import { ProjectContext } from './project.js';
+import { sanitizeReport } from './sanitize.js';
 import type { CategoryResult, Check, CheckOutput, Finding, Options, Report } from './types.js';
 import { plural } from './util.js';
 import { version } from './version.js';
@@ -150,8 +151,10 @@ export async function runDoctor(root: string, options: Options = {}): Promise<Re
     stack: ctx.stack(),
     filesScanned: ctx.files.length,
     truncated: ctx.truncated,
+    ...(ctx.byteLimitReached ? { byteLimitReached: true as const } : {}),
     ignored,
     unknownIgnoreIds,
+    ...(ctx.ignoreLinesSkipped ? { ignoreLinesSkipped: ctx.ignoreLinesSkipped } : {}),
     ...(ctx.nestedRepos.length ? { nestedRepos: ctx.nestedRepos } : {}),
     ...(options.onlyFiles ? { partial: { files: options.onlyFiles } } : {}),
     ...summary,
@@ -163,7 +166,8 @@ export async function runDoctor(root: string, options: Options = {}): Promise<Re
     const baseline = loadBaseline(ctx.root, options.configFrom);
     if (baseline) applyBaseline(report, baseline);
   }
-  return report;
+  // Text from the scanned files (names, paths) can hold terminal escape sequences; none reach any output.
+  return sanitizeReport(report);
 }
 
 export { renderFixes } from './fixes.js';

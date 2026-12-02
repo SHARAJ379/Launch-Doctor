@@ -1,9 +1,16 @@
-import { execFileSync } from 'node:child_process';
 import { type Dirent, existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, extname, join, resolve } from 'node:path';
 import { stripComments } from './comments.js';
+import { git, gitStatus, SAFE_DIFF } from './git.js';
+import { compileIgnore, type IgnoreRule, matchesGitignore, matchesIgnore } from './ignore.js';
+import { entryKind, readRegularFile } from './safe-fs.js';
 import type { Options } from './types.js';
+
+/** Largest .launchdoctorignore or baseline file read; anything bigger is treated as missing. */
+export const CONFIG_FILE_MAX_BYTES = 16 * 1024 * 1024;
+/** Lines of .launchdoctorignore used; the rest are skipped and the report says so. */
+export const MAX_IGNORE_LINES = 1000;
 
 export interface SourceFile {
   /** Path relative to the project root, always with forward slashes. */
@@ -93,6 +100,8 @@ const SKIP_FILES = new Set([
 
 const MAX_FILES = 20_000;
 const MAX_FILE_SIZE = 1_000_000;
+/** Total size of the text files read in one scan (128 MB). Past it, the rest are skipped and the report says so. */
+export const MAX_TOTAL_BYTES = 128 * 1024 * 1024;
 
 export function isCodeFile(file: SourceFile | string): boolean {
   const p = typeof file === 'string' ? file : file.path;
@@ -198,7 +207,9 @@ export function packageNameOf(spec: string): string | null {
   return s || null;
 }
 
-const IMPORT_RE = /(?:\bfrom\s*|\bimport\s*\(\s*|\brequire\s*\(\s*|^\s*import\s+)["']([^"'\n]+)["']/gm;
+// "^[ \t]*import", not "^\s*import": with the m flag, \s* ran across every following newline from each line start,
+// so a file of blank lines took quadratic time (100 KB of newlines hung the scan).
+const IMPORT_RE = /(?:\bfrom\s*|\bimport\s*\(\s*|\brequire\s*\(\s*|^[ \t]*import\s+)["']([^"'\n]+)["']/gm;
 const PY_IMPORT_RE = /^[ \t]*(?:from|import)[ \t]+([A-Za-z_][\w.]*)/gm;
 
 /** Python package/module names mapped to the npm names the checks look for. */
@@ -261,6 +272,9 @@ export class ProjectContext {
   /** Text files we read. */
   readonly files: SourceFile[] = [];
   truncated = false;
+  /** Did the scan stop reading files because MAX_TOTAL_BYTES were read? */
+  byteLimitReached = false;
+  private bytesRead = 0;
   /** Folders left out because they are separate git repositories (they have their own .git folder). */
   readonly nestedRepos: string[] = [];
   readonly deps = new Set<string>();
@@ -281,7 +295,9 @@ export class ProjectContext {
   private rootIsCli = false;
   /** Finding / checklist ids silenced in .launchdoctorignore. */
   readonly ignoredIds = new Set<string>();
-  private ignoredPathRules = '';
+  /** Lines of .launchdoctorignore past the first MAX_IGNORE_LINES, which were not used. */
+  ignoreLinesSkipped = 0;
+  private ignoredPathRules: IgnoreRule[] = [];
   private readonly tracked: Set<string> | null;
   private readonly byPath = new Map<string, SourceFile>();
   private readonly clientCache = new Map<string, boolean>();
@@ -290,11 +306,13 @@ export class ProjectContext {
   private readonly addedCache = new Map<string, Set<number> | 'all'>();
 
   private readonly maxFiles: number;
+  private readonly maxBytes: number;
 
   constructor(root: string, options: Options = {}) {
     this.root = resolve(root);
     this.options = options;
     this.maxFiles = options.maxFiles ?? MAX_FILES;
+    this.maxBytes = options.maxBytes ?? MAX_TOTAL_BYTES;
     // Known before the walk, so folders that are separate git repositories can be left out.
     this.gitRoot = options.useGit === false ? null : findGitRoot(this.root);
     this.readIgnoreFile();
@@ -365,25 +383,32 @@ export class ProjectContext {
       if (atRef === null) return;
       text = atRef;
     } else {
-      try {
-        text = readFileSync(join(this.root, '.launchdoctorignore'), 'utf8');
-      } catch {
-        return;
-      }
+      // Only a regular file in the project: a symlink (to a file outside it, or /dev/zero) or a FIFO is skipped.
+      const read = readRegularFile(join(this.root, '.launchdoctorignore'), CONFIG_FILE_MAX_BYTES);
+      if (read === null) return;
+      text = read;
     }
     const pathRules: string[] = [];
+    let used = 0;
     for (const raw of text.split(/\r?\n/)) {
       const line = raw.replace(/#.*$/, '').trim();
       if (!line) continue;
+      // Real ignore files are a few dozen lines. A huge one is cut off (and the report says so), so it can't
+      // slow every scan down.
+      if (used >= MAX_IGNORE_LINES) {
+        this.ignoreLinesSkipped++;
+        continue;
+      }
+      used++;
       // A bare word is a finding id, unless a file or folder with that name exists (then it's a path).
       if (/^[a-z0-9-]+$/.test(line) && !existsSync(join(this.root, line))) this.ignoredIds.add(line);
       else pathRules.push(line);
     }
-    this.ignoredPathRules = pathRules.join('\n');
+    this.ignoredPathRules = compileIgnore(pathRules.join('\n'));
   }
 
   private isIgnoredPath(relPath: string): boolean {
-    return this.ignoredPathRules !== '' && matchesGitignore(this.ignoredPathRules, relPath);
+    return this.ignoredPathRules.length > 0 && matchesIgnore(this.ignoredPathRules, relPath);
   }
 
   private walk(): void {
@@ -420,7 +445,15 @@ export class ProjectContext {
         if (!shouldRead(entry.name)) continue;
         try {
           const full = join(abs, entry.name);
-          if (statSync(full).size > MAX_FILE_SIZE) continue;
+          const size = statSync(full).size;
+          if (size > MAX_FILE_SIZE) continue;
+          // A cap on the total read keeps memory bounded (1 GB of source used about 2 GB). The largest of the 50
+          // corpus apps reads 12.7 MB, so real projects are far below it.
+          if (this.bytesRead + size > this.maxBytes) {
+            this.byteLimitReached = true;
+            continue;
+          }
+          this.bytesRead += size;
           // Strip the byte-order mark some Windows editors add, or JSON.parse fails.
           const file = { path: relPath, content: readFileSync(full, 'utf8').replace(/^﻿/, '') };
           this.files.push(file);
@@ -751,25 +784,8 @@ function looksLikeServerCode(content: string): boolean {
 
 // ---------- git helpers ----------
 
-/**
- * Every git call goes through here. core.fsmonitor=false stops a scanned folder's .git/config
- * from making git run a command of its choosing (fsmonitor can be set to any program).
- */
-export function gitArgs(args: string[]): string[] {
-  return ['-c', 'core.fsmonitor=false', ...args];
-}
-
-export function git(cwd: string, args: string[]): string | null {
-  try {
-    return execFileSync('git', gitArgs(args), {
-      cwd,
-      stdio: ['ignore', 'pipe', 'ignore'],
-      maxBuffer: 64 * 1024 * 1024,
-    }).toString();
-  } catch {
-    return null;
-  }
-}
+// Every git call goes through src/git.ts, which stops the scanned repository's config from running programs.
+export { git, gitArgs } from './git.js';
 
 /** A ref is a branch, tag or commit name. A leading "-" would be read by git as an option. */
 const SAFE_REF = /^[\w][\w./@^~-]*$/;
@@ -794,7 +810,7 @@ export function addedLinesSince(root: string, ref: string, file: string): Set<nu
   const cwd = resolve(root);
   // A file that isn't at the ref is new: every line is added.
   if (git(cwd, ['cat-file', '-e', `${ref}:./${file}`]) === null) return 'all';
-  const diff = git(cwd, ['diff', '--no-ext-diff', '--no-color', '--unified=0', '--no-renames', ref, '--', file]);
+  const diff = git(cwd, ['diff', ...SAFE_DIFF, '--no-color', '--unified=0', '--no-renames', ref, '--', file]);
   if (diff === null) return 'all';
   const out = new Set<number>();
   for (const m of diff.matchAll(/^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@/gm)) {
@@ -809,7 +825,8 @@ export function addedLinesSince(root: string, ref: string, file: string): Set<nu
 export function readAtRef(root: string, ref: string, file: string): string | null {
   // "<ref>:./<file>" is resolved against the folder git runs in, so a project in a subfolder
   // reads its own file, and short Windows paths (C:\Users\NAME~1) don't confuse it.
-  return git(resolve(root), ['show', `${ref}:./${file}`]);
+  // cat-file prints the stored bytes and, unlike git show, applies no filter or textconv.
+  return git(resolve(root), ['cat-file', 'blob', `${ref}:./${file}`]);
 }
 
 function samePath(a: string, b: string): boolean {
@@ -824,14 +841,14 @@ function samePath(a: string, b: string): boolean {
  */
 function isSeparateRepo(dir: string): boolean {
   const dotGit = join(dir, '.git');
-  try {
-    const stat = statSync(dotGit, { throwIfNoEntry: false });
-    if (!stat) return false;
-    if (stat.isDirectory()) return true;
-    return /[\\/]worktrees[\\/]/.test(readFileSync(dotGit, 'utf8'));
-  } catch {
-    return false;
-  }
+  const kind = entryKind(dotGit);
+  if (kind === 'missing') return false;
+  if (kind === 'dir') return true;
+  // Anything but a regular file (a FIFO, a device, a symlink) is never opened: the folder is skipped as if it
+  // were another repository. A real .git file is one short line ("gitdir: ...").
+  if (kind === 'other') return true;
+  const text = readRegularFile(dotGit, 64 * 1024);
+  return text === null || /[\\/]worktrees[\\/]/.test(text);
 }
 
 export function findGitRoot(root: string): string | null {
@@ -850,67 +867,12 @@ function gitLsFiles(root: string): Set<string> | null {
 }
 
 function gitCheckIgnore(root: string, paths: string[]): Set<string> | null {
-  try {
-    // -z keeps unusual file names (spaces, accents) unquoted in the output.
-    const out = execFileSync('git', gitArgs(['check-ignore', '-z', '--', ...paths]), {
-      cwd: root,
-      stdio: ['ignore', 'pipe', 'ignore'],
-    }).toString();
-    return new Set(out.split('\0').filter(Boolean));
-  } catch (err) {
-    const e = err as { status?: number };
-    // Exit code 1 means "none of these are ignored".
-    if (e.status === 1) return new Set();
-    return null;
-  }
+  // -z keeps unusual file names (spaces, accents) unquoted in the output.
+  const { stdout, status } = gitStatus(root, ['check-ignore', '-z', '--', ...paths]);
+  if (stdout !== null) return new Set(stdout.split('\0').filter(Boolean));
+  // Exit code 1 means "none of these are ignored".
+  return status === 1 ? new Set() : null;
 }
 
-function globToRegex(glob: string): RegExp {
-  let re = '';
-  for (let i = 0; i < glob.length; i++) {
-    const ch = glob[i]!;
-    if (ch === '*') {
-      if (glob[i + 1] === '*') {
-        re += '.*';
-        i++;
-      } else {
-        re += '[^/]*';
-      }
-    } else if (ch === '?') {
-      re += '[^/]';
-    } else {
-      re += ch.replace(/[.+^${}()|[\]\\]/g, '\\$&');
-    }
-  }
-  return new RegExp(`^${re}$`);
-}
-
-/** Minimal .gitignore matching, used when git isn't available. */
-export function matchesGitignore(gitignore: string, path: string): boolean {
-  let ignored = false;
-  const name = basename(path);
-  for (const raw of gitignore.split(/\r?\n/)) {
-    let line = raw.trim();
-    if (!line || line.startsWith('#')) continue;
-    const negate = line.startsWith('!');
-    if (negate) line = line.slice(1);
-    line = line.replace(/\/+$/, '');
-    // "**/x" means "x in any folder".
-    let anyDepth = false;
-    while (line.startsWith('**/')) {
-      line = line.slice(3);
-      anyDepth = true;
-    }
-    const anchored = line.startsWith('/') || line.includes('/');
-    line = line.replace(/^\//, '');
-    if (!line) continue;
-    const re = globToRegex(line);
-    const segments = path.split('/');
-    let hit: boolean;
-    if (!anchored) hit = re.test(name) || segments.some((seg) => re.test(seg));
-    else if (anyDepth) hit = segments.some((_, i) => re.test(segments.slice(i).join('/')));
-    else hit = re.test(path);
-    if (hit) ignored = !negate;
-  }
-  return ignored;
-}
+/** Minimal .gitignore matching, used when git isn't available (see src/ignore.ts). */
+export { matchesGitignore };

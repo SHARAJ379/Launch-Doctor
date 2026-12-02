@@ -88,7 +88,7 @@ export const scale = [
       const res = await cli([dir, ...SCAN], { timeoutMs: 180_000 });
       return {
         ...res,
-        notes: `~${Math.round((body.length * 1000) / 1e6)} MB of source on disk, all read into memory`,
+        notes: `~${Math.round((body.length * 1000) / 1e6)} MB of source on disk; report mentions the 128 MB read cap: ${/first 128 MB/.test(res.stdout)}`,
         pass: !res.timedOut,
       };
     },

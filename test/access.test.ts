@@ -1067,3 +1067,57 @@ export default router;
   assert.doesNotMatch(t, /\/api\/subscribe\b/);
   assert.doesNotMatch(t, /POST \/api\/contact\b(?!\/|_)/);
 });
+
+// ---------- weak points from the 0.5.0 architecture review (fixed in 0.4.0) ----------
+
+test('an Express route registered before app.use(requireAuth) is not protected by it', async () => {
+  const c = await access({
+    'package.json': JSON.stringify({
+      dependencies: { express: '^5.0.0', '@prisma/client': '^7.0.0', passport: '^0.7.0' },
+    }),
+    'server/index.ts': `app.post('/api/notes', async (req, res) => {
+  await prisma.note.create({ data: { text: String(req.body.text) } });
+  res.sendStatus(201);
+});
+app.use(requireAuth);
+app.post('/api/todos', async (req, res) => {
+  await prisma.todo.create({ data: { text: String(req.body.text) } });
+  res.sendStatus(201);
+});
+`,
+  });
+  const titles = c.findings.filter((x) => x.id === 'api-write-no-auth').map((x) => x.title);
+  assert.ok(
+    titles.some((t) => t.includes('/api/notes')),
+    `the route before app.use(requireAuth) should be reported: ${titles.join(' | ')}`,
+  );
+  assert.ok(!titles.some((t) => t.includes('/api/todos')), `the route after it is protected: ${titles.join(' | ')}`);
+});
+
+test('a sign-in helper that is only imported does not count as a sign-in check', async () => {
+  const route = (body: string) => `import { getServerSession } from 'next-auth';
+import { prisma } from '@/lib/prisma';
+export async function POST(req: Request) {
+${body}  const { text } = await req.json();
+  await prisma.note.create({ data: { text: String(text) } });
+  return Response.json({ ok: true });
+}
+`;
+  // The database module the route reaches also imports the helper and never calls it: that must not count either.
+  const db =
+    "import { getServerSession } from 'next-auth';\nimport { PrismaClient } from '@prisma/client';\nexport const prisma = new PrismaClient();\n";
+  const imported = await access({
+    'package.json': nextPkg(),
+    'lib/prisma.ts': db,
+    'app/api/notes/route.ts': route(''),
+  });
+  assert.ok(findingIds(imported).includes('api-write-no-auth'), findingIds(imported).join(', '));
+  const called = await access({
+    'package.json': nextPkg(),
+    'lib/prisma.ts': db,
+    'app/api/notes/route.ts': route(
+      "  const session = await getServerSession();\n  if (!session) return new Response('Sign in', { status: 401 });\n",
+    ),
+  });
+  assert.ok(!findingIds(called).includes('api-write-no-auth'), findingIds(called).join(', '));
+});
