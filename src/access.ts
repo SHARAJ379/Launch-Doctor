@@ -236,12 +236,12 @@ const AUTH_MIDDLEWARE_NAME =
 /** A router mounted with app.use("/api/auth", authRoutes) serves the sign-in pages; it doesn't guard other routes. */
 const ROUTER_NAME = /(?:Routes?|Router|routes?|router|Controller|controller)$/;
 
-/** Mount paths of app.use(...) sign-in middleware in this file ("" = every route). */
-function authMounts(code: string): string[] {
-  const out: string[] = [];
+/** app.use(...) sign-in middleware in this file: its mount path ("" = every route) and where it is registered. */
+function authMounts(code: string): { path: string; at: number }[] {
+  const out: { path: string; at: number }[] = [];
   for (const m of code.matchAll(EXPRESS_USE)) {
     const fn = m[3]!.split('.').pop()!;
-    if (AUTH_MIDDLEWARE_NAME.test(fn) && !ROUTER_NAME.test(fn)) out.push(m[2] ?? '');
+    if (AUTH_MIDDLEWARE_NAME.test(fn) && !ROUTER_NAME.test(fn)) out.push({ path: m[2] ?? '', at: m.index });
   }
   return out;
 }
@@ -249,7 +249,10 @@ function authMounts(code: string): string[] {
 function expressRoutes(ctx: ProjectContext, file: SourceFile, code: string): Unit[] {
   const out: Unit[] = [];
   const mounts = authMounts(code);
-  const mountedAuth = (path: string) => mounts.some((p) => p === '' || p === '/' || path.startsWith(p));
+  // Express runs middleware in the order it is registered: app.use(requireAuth) only guards the routes added
+  // after it. A route registered earlier in the file is not protected by it.
+  const mountedAuth = (path: string, routeAt: number) =>
+    mounts.some((p) => p.at < routeAt && (p.path === '' || p.path === '/' || path.startsWith(p.path)));
   EXPRESS_ROUTE.lastIndex = 0;
   for (let m = EXPRESS_ROUTE.exec(code); m; m = EXPRESS_ROUTE.exec(code)) {
     const open = code.indexOf('(', m.index);
@@ -275,7 +278,7 @@ function expressRoutes(ctx: ProjectContext, file: SourceFile, code: string): Uni
       start: open,
       line: ctx.lineOf(file, m.index),
       paramsFromCaller: false,
-      authOutside: mountedAuth(m[3]!) || EXPRESS_AUTH_MW.test(middleware),
+      authOutside: mountedAuth(m[3]!, m.index) || EXPRESS_AUTH_MW.test(middleware),
       adminOnly: /\b\w*[aA]dmin\w*\b/.test(middleware),
       reachedCode: reached.files.map((f) => ctx.codeOf(f)).join('\n'),
       shared: '',

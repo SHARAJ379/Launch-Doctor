@@ -1067,3 +1067,29 @@ export default router;
   assert.doesNotMatch(t, /\/api\/subscribe\b/);
   assert.doesNotMatch(t, /POST \/api\/contact\b(?!\/|_)/);
 });
+
+// ---------- weak points from the 0.5.0 architecture review (fixed in 0.4.0) ----------
+
+test('an Express route registered before app.use(requireAuth) is not protected by it', async () => {
+  const c = await access({
+    'package.json': JSON.stringify({
+      dependencies: { express: '^5.0.0', '@prisma/client': '^7.0.0', passport: '^0.7.0' },
+    }),
+    'server/index.ts': `app.post('/api/notes', async (req, res) => {
+  await prisma.note.create({ data: { text: String(req.body.text) } });
+  res.sendStatus(201);
+});
+app.use(requireAuth);
+app.post('/api/todos', async (req, res) => {
+  await prisma.todo.create({ data: { text: String(req.body.text) } });
+  res.sendStatus(201);
+});
+`,
+  });
+  const titles = c.findings.filter((x) => x.id === 'api-write-no-auth').map((x) => x.title);
+  assert.ok(
+    titles.some((t) => t.includes('/api/notes')),
+    `the route before app.use(requireAuth) should be reported: ${titles.join(' | ')}`,
+  );
+  assert.ok(!titles.some((t) => t.includes('/api/todos')), `the route after it is protected: ${titles.join(' | ')}`);
+});

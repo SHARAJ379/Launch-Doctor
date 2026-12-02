@@ -189,7 +189,7 @@ I reproduced every item below on `main` (`365fc3c`) with a throwaway project of 
 | `export { handler as GET, handler as POST }` (the NextAuth style). | It isn't seen as a handler. Costs falls back to its whole-file check, and access doesn't check the file at all. | Both |
 | `export const GET = handler;` | The handler body becomes the next function found anywhere below it in the file (`routes.ts:61`). That unrelated function's sign-in check counts for `GET`. | Miss |
 | An Express handler defined in another file and registered by name. | It isn't followed. This is a known miss, documented in the README (Juice Shop's basket IDOR). | Miss |
-| `app.post('/api/notes', ...)` registered before `app.use(requireAuth)`. | It counts as protected (`access.ts:238` ignores the order), but Express never runs that middleware for the route. The unprotected write is not reported. | Miss |
+| `app.post('/api/notes', ...)` registered before `app.use(requireAuth)`. | It counts as protected (`access.ts:238` ignores the order), but Express never runs that middleware for the route. The unprotected write is not reported. **Fixed in 0.4.0** for routes and `app.use` in the same file; across files it waits for R2. | Miss |
 | A Next.js matcher `'/api/admin/:path*'` and the route `/api/admin`. | It becomes `^/api/admin/.*$`, which doesn't match, while Next.js matches it (`:path*` means zero or more segments). Matcher objects (`{ source, has, missing }`) aren't read either. | False alarm |
 
 ### 3.5 SQL and security rules
