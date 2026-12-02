@@ -70,13 +70,15 @@ Builds on: the rule engine (R3), the migrated categories (R4), input tracking (R
 
 ## M3: Supply chain (opt-in, `--online`)
 
+- **Ecosystems covered:** npm, pnpm and yarn lockfiles (`package-lock.json`, `pnpm-lock.yaml`, `yarn.lock`), and Python's `requirements` files, `poetry.lock` and `uv.lock`.
 - **Known vulnerabilities from OSV.dev**, split into direct and transitive dependencies, with the fixed version and the files that import each direct dependency.
 - **Made-up package names:** packages that don't exist on npm or PyPI, or that are very new with very few downloads.
 - **Install scripts:** new or changed dependencies with `preinstall`, `install` or `postinstall` scripts.
 - **Lockfiles and version ranges:** the lockfile is missing or out of sync with `package.json`; version ranges like `*`, `latest` or a git URL.
-- **Without `--online`:** one line in the report says these checks were skipped, so coverage (M1) stays honest.
+- **Optional offline mode:** the vulnerability check can use a cached copy of the OSV data instead of the network. The cache is downloaded only by an explicit command, never during a scan, and the report shows how old the cached data is.
+- **Without `--online` or the offline cache:** one line in the report says these checks were skipped, so coverage (M1) stays honest.
 
-Network access: only with `--online`, only package names and versions are sent, and the exact requests are listed in SECURITY.md.
+Network access: only with `--online` or the explicit cache download, only package names and versions are sent during a scan, and the exact requests are listed in SECURITY.md.
 
 ## M4: A checklist you can complete
 
@@ -120,6 +122,7 @@ Builds on: `verify`, finding refs and snippets in fix prompts (R8).
 ## M7: Runtime security checks (a separate, optional package)
 
 - **A separate package** (for example `@launch-doctor/runtime`), with Playwright as its own dependency. The main package only detects that it is installed.
+- **The command:** `launch-doctor test <url>`.
 - **Where it runs:** only against a local or preview URL, with test accounts the user provides through environment variables. Never against production accounts, and it never clicks anything destructive (delete, pay, send).
 - **Checks:**
   - protected pages redirect or refuse when signed out;
