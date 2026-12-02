@@ -1,4 +1,4 @@
-import { closeSync, constants, fstatSync, lstatSync, openSync, readFileSync } from 'node:fs';
+import { closeSync, constants, fstatSync, lstatSync, openSync, readFileSync, writeFileSync } from 'node:fs';
 
 /**
  * Reading Launch Doctor's own files (.launchdoctorignore, the baseline, and the config file planned for R7) from a
@@ -30,6 +30,32 @@ export function readRegularFile(path: string, maxBytes: number): string | null {
     return readFileSync(fd, 'utf8');
   } catch {
     return null;
+  } finally {
+    closeSync(fd);
+  }
+}
+
+/**
+ * Write `content` to `path`, which must be a regular file or not exist yet. A symlink planted in a project (say,
+ * LAUNCH_FIXES.md pointing at ~/.bashrc) would otherwise make a scan overwrite a file outside it, so a link, FIFO,
+ * device or folder there is refused with an error instead. Where the OS supports it, the file is also opened
+ * without following links or blocking.
+ */
+export function writeRegularFile(path: string, content: string): void {
+  const kind = entryKind(path);
+  if (kind !== 'file' && kind !== 'missing') {
+    throw new Error('it is a link or a special file, not a regular file, so it was not overwritten');
+  }
+  const flags =
+    constants.O_WRONLY |
+    constants.O_CREAT |
+    constants.O_TRUNC |
+    (constants.O_NOFOLLOW ?? 0) |
+    (constants.O_NONBLOCK ?? 0);
+  const fd = openSync(path, flags, 0o666);
+  try {
+    if (!fstatSync(fd).isFile()) throw new Error('it is not a regular file, so it was not overwritten');
+    writeFileSync(fd, content);
   } finally {
     closeSync(fd);
   }

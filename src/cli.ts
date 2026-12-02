@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { appendFileSync, existsSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, rmSync, statSync } from 'node:fs';
 import { isAbsolute, join, relative, resolve } from 'node:path';
 import { applyBaseline, BASELINE_FILE, loadBaseline, writeBaseline } from './baseline.js';
 import { type ChangeMode, changedFiles } from './changed.js';
@@ -16,6 +16,7 @@ import { runLiveScan } from './live.js';
 import { runMcpServer } from './mcp.js';
 import { assertConfigRef } from './project.js';
 import { bold, dim, renderReport } from './report.js';
+import { writeRegularFile } from './safe-fs.js';
 import { renderSarif } from './sarif.js';
 import { renderStepSummary } from './summary.js';
 import type { Report, Severity } from './types.js';
@@ -347,7 +348,7 @@ async function scan(argv: string[]): Promise<void> {
   if (writeFile && hasSomething) {
     const target = out ? resolve(process.cwd(), out) : resolve(process.cwd(), 'LAUNCH_FIXES_LIVE.md');
     try {
-      writeFileSync(target, renderFixes(report));
+      writeRegularFile(target, renderFixes(report));
       const rel = relative(process.cwd(), target);
       fixFile = rel && !rel.startsWith('..') ? rel : target;
     } catch (err) {
@@ -500,7 +501,12 @@ async function main(): Promise<void> {
 
   if (args.updateBaseline) {
     if (args.demo) fail('--update-baseline needs a real project folder, not --demo');
-    const saved = writeBaseline(root, report);
+    let saved = 0;
+    try {
+      saved = writeBaseline(root, report);
+    } catch (err) {
+      fail(`Couldn't write ${BASELINE_FILE}: ${(err as Error).message}`);
+    }
     applyBaseline(report, loadBaseline(root) ?? new Set());
     const msg = `Saved ${saved} finding${saved === 1 ? '' : 's'} to ${BASELINE_FILE}. Future runs (and --ci) only report new problems.`;
     (args.json ? process.stderr : process.stdout).write(`\n  ${dim(msg)}\n`);
@@ -516,7 +522,7 @@ async function main(): Promise<void> {
   // Rewrite an existing file even when everything passes, so old problems don't linger in it.
   if (args.writeFile && (hasSomething || existsSync(target))) {
     try {
-      writeFileSync(target, renderFixes(report));
+      writeRegularFile(target, renderFixes(report));
       const rel = relative(process.cwd(), target);
       fixFile = rel && !rel.startsWith('..') ? rel : target;
     } catch (err) {
@@ -530,7 +536,7 @@ async function main(): Promise<void> {
       existsSync(join(root, f)),
     );
     try {
-      writeFileSync(sarifPath, renderSarif(report, { fallbackUri }));
+      writeRegularFile(sarifPath, renderSarif(report, { fallbackUri }));
     } catch (err) {
       fail(`Couldn't write ${sarifPath}: ${(err as Error).message}`);
     }

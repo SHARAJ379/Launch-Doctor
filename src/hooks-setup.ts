@@ -1,7 +1,8 @@
-import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, realpathSync } from 'node:fs';
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { gitHooksDir } from './git.js';
-import { findGitRoot } from './project.js';
+import { CONFIG_FILE_MAX_BYTES, findGitRoot } from './project.js';
+import { entryKind, readRegularFile, writeRegularFile } from './safe-fs.js';
 import { version } from './version.js';
 
 export interface HookSetupResult {
@@ -31,20 +32,28 @@ const cursorCommand = () => `npx --yes "${pinnedPackage()}" hook cursor`;
 type Json = Record<string, unknown>;
 const isObject = (v: unknown): v is Json => !!v && typeof v === 'object' && !Array.isArray(v);
 
-/** Read a JSON file. `null` = it doesn't exist, `'invalid'` = it isn't a JSON object. */
-function readJson(path: string): Json | null | 'invalid' {
-  if (!existsSync(path)) return null;
+/**
+ * Read a JSON file. `null` = it doesn't exist, `'invalid'` = it isn't a JSON object, `'special'` = it is a link,
+ * a FIFO or another special file (never opened or written through, see src/safe-fs.ts).
+ */
+function readJson(path: string): Json | null | 'invalid' | 'special' {
+  const kind = entryKind(path);
+  if (kind === 'missing') return null;
+  const text = kind === 'file' ? readRegularFile(path, CONFIG_FILE_MAX_BYTES) : null;
+  if (text === null) return 'special';
   try {
-    const v = JSON.parse(readFileSync(path, 'utf8'));
+    const v = JSON.parse(text);
     return isObject(v) ? v : 'invalid';
   } catch {
     return 'invalid';
   }
 }
 
+const SPECIAL = 'it is a link or a special file, not a regular file, so it was left alone';
+
 function writeJson(path: string, data: Json): void {
   mkdirSync(dirname(path), { recursive: true });
-  writeFileSync(path, `${JSON.stringify(data, null, 2)}\n`);
+  writeRegularFile(path, `${JSON.stringify(data, null, 2)}\n`);
 }
 
 /**
@@ -59,6 +68,7 @@ function setupClaude(root: string, result: HookSetupResult): void {
   const rel = '.claude/settings.json';
   const path = join(root, rel);
   const settings = readJson(path);
+  if (settings === 'special') return void result.skipped.push([rel, SPECIAL]);
   if (settings === 'invalid')
     return void result.skipped.push([rel, "it isn't a valid JSON object, so it was left alone"]);
   const data: Json = settings ?? {};
@@ -78,6 +88,7 @@ function setupCursor(root: string, result: HookSetupResult): void {
   const rel = '.cursor/hooks.json';
   const path = join(root, rel);
   const config = readJson(path);
+  if (config === 'special') return void result.skipped.push([rel, SPECIAL]);
   if (config === 'invalid')
     return void result.skipped.push([rel, "it isn't a valid JSON object, so it was left alone"]);
   const data: Json = config ?? {};
@@ -144,9 +155,10 @@ function setupPreCommit(root: string, result: HookSetupResult): void {
   const projectDir = relative(realpathSync.native(gitRoot), realpathSync.native(root)).replace(/\\/g, '/');
   const block = preCommitBlock(projectDir);
 
-  if (!existsSync(file)) {
+  const kind = entryKind(file);
+  if (kind === 'missing') {
     mkdirSync(dirname(file), { recursive: true });
-    writeFileSync(file, `#!/bin/sh\n${block}`);
+    writeRegularFile(file, `#!/bin/sh\n${block}`);
     try {
       chmodSync(file, 0o755);
     } catch {
@@ -154,7 +166,14 @@ function setupPreCommit(root: string, result: HookSetupResult): void {
     }
     return void result.created.push(label);
   }
-  const text = readFileSync(file, 'utf8');
+  // A hook that is a symlink (to a script kept in the repository, say) is left for you to edit.
+  const text = kind === 'file' ? readRegularFile(file, CONFIG_FILE_MAX_BYTES) : null;
+  if (text === null) {
+    return void result.skipped.push([
+      label,
+      `${SPECIAL}; add "npx launch-doctor --staged --ci --no-file" to the script it runs yourself`,
+    ]);
+  }
   if (text.includes(MARK_START)) return void result.skipped.push([label, 'already set up']);
   const lines = text.split('\n');
   const hasShebang = lines[0]!.startsWith('#!');
@@ -167,7 +186,7 @@ function setupPreCommit(root: string, result: HookSetupResult): void {
   // Right after the shebang, so a later "exit 0" in the existing hook can't skip it.
   const head = hasShebang ? [lines[0]!] : [];
   const rest = hasShebang ? lines.slice(1) : lines;
-  writeFileSync(file, [...head, block.trimEnd(), ...rest].join('\n'));
+  writeRegularFile(file, [...head, block.trimEnd(), ...rest].join('\n'));
   result.updated.push(label);
 }
 

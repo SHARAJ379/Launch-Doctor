@@ -1,13 +1,13 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { loadBaseline } from '../src/baseline.js';
 import { runDoctor } from '../src/index.js';
-import { readRegularFile } from '../src/safe-fs.js';
+import { readRegularFile, writeRegularFile } from '../src/safe-fs.js';
 import { makeProject } from './helpers.js';
 
 const cli = fileURLToPath(new URL('../src/cli.js', import.meta.url));
@@ -33,6 +33,56 @@ test('readRegularFile reads only a regular file within the size limit', () => {
   assert.equal(readRegularFile(join(dir, 'big.txt'), 50), null);
   assert.equal(readRegularFile(join(dir, 'folder'), 1000), null);
   assert.equal(readRegularFile(join(dir, 'missing.txt'), 1000), null);
+});
+
+test('writeRegularFile writes a regular file or a new one, and refuses anything else', () => {
+  const dir = makeProject({ 'a.txt': 'old' });
+  mkdirSync(join(dir, 'folder'));
+  writeRegularFile(join(dir, 'a.txt'), 'new');
+  writeRegularFile(join(dir, 'b.txt'), 'created');
+  assert.equal(readFileSync(join(dir, 'a.txt'), 'utf8'), 'new');
+  assert.equal(readFileSync(join(dir, 'b.txt'), 'utf8'), 'created');
+  assert.throws(() => writeRegularFile(join(dir, 'folder'), 'x'), /not a regular file/);
+});
+
+test('files a scan writes into the project are never written through a planted symlink', {
+  skip: !canSymlinkFiles(),
+}, () => {
+  const outside = makeProject({ 'victim.txt': 'precious\n' });
+  const victim = join(outside, 'victim.txt');
+  const key = ['sk', 'live', 'aB3dE5fG7hJ9kL1mN3pQ5rS7'].join('_');
+  const project = () => {
+    const dir = makeProject({ 'package.json': '{"name":"x"}', 'index.js': `const k = "${key}";\n` });
+    spawnSync('git', ['init', '-q'], { cwd: dir });
+    return dir;
+  };
+  const run = (args: string[]) => spawnSync(process.execPath, [cli, ...args], { encoding: 'utf8', timeout: 60_000 });
+
+  const a = project();
+  symlinkSync(victim, join(a, 'LAUNCH_FIXES.md'), 'file');
+  const fixes = run([a, '--offline']);
+  assert.match(fixes.stderr, /Couldn't write .*LAUNCH_FIXES\.md/);
+
+  const b = project();
+  symlinkSync(victim, join(b, '.launchdoctor-baseline.json'), 'file');
+  const baseline = run([b, '--offline', '--no-file', '--update-baseline']);
+  assert.equal(baseline.status, 2);
+  assert.match(baseline.stderr, /Couldn't write \.launchdoctor-baseline\.json/);
+
+  const c = project();
+  mkdirSync(join(c, '.claude'));
+  symlinkSync(victim, join(c, '.claude', 'settings.json'), 'file');
+  symlinkSync(victim, join(c, '.git', 'hooks', 'pre-commit'), 'file');
+  const hooks = run(['init', '--hooks', c]);
+  assert.equal(hooks.status, 0, hooks.stderr);
+  assert.match(hooks.stdout, /skipped\s+\.claude\/settings\.json.*link or a special file/);
+
+  const d = project();
+  symlinkSync(victim, join(d, 'out.sarif'), 'file');
+  const sarif = run([d, '--offline', '--no-file', '--sarif', join(d, 'out.sarif')]);
+  assert.equal(sarif.status, 2);
+
+  assert.equal(readFileSync(victim, 'utf8'), 'precious\n', 'the file outside the project must be untouched');
 });
 
 test('a .launchdoctorignore or baseline that links outside the project is not read', {

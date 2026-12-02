@@ -1,8 +1,7 @@
 import { createHash } from 'node:crypto';
-import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { CONFIG_FILE_MAX_BYTES, type ProjectContext, readAtRef } from './project.js';
-import { readRegularFile } from './safe-fs.js';
+import { readRegularFile, writeRegularFile } from './safe-fs.js';
 import type { Finding, Report } from './types.js';
 
 export const BASELINE_FILE = '.launchdoctor-baseline.json';
@@ -70,7 +69,7 @@ export function writeBaseline(root: string, report: Report): number {
       ...(f.location ? { file: f.location.file } : {}),
     })),
   };
-  writeFileSync(join(root, BASELINE_FILE), `${JSON.stringify(data, null, 2)}\n`);
+  writeRegularFile(join(root, BASELINE_FILE), `${JSON.stringify(data, null, 2)}\n`);
   return findings.length;
 }
 
