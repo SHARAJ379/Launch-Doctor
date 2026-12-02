@@ -68,17 +68,17 @@ Rules on the new engine, one commit per rule group, each with fixtures that must
 
 Builds on: the rule engine (R3), the migrated categories (R4), input tracking (R5).
 
-## M3: Supply chain (opt-in, `--online`)
+## M3: Supply chain (opt-in: `--online`, or an offline cache)
 
 - **Ecosystems covered:** npm, pnpm and yarn lockfiles (`package-lock.json`, `pnpm-lock.yaml`, `yarn.lock`), and Python's `requirements` files, `poetry.lock` and `uv.lock`.
 - **Known vulnerabilities from OSV.dev**, split into direct and transitive dependencies, with the fixed version and the files that import each direct dependency.
 - **Made-up package names:** packages that don't exist on npm or PyPI, or that are very new with very few downloads.
 - **Install scripts:** new or changed dependencies with `preinstall`, `install` or `postinstall` scripts.
 - **Lockfiles and version ranges:** the lockfile is missing or out of sync with `package.json`; version ranges like `*`, `latest` or a git URL.
-- **Optional offline mode:** the vulnerability check can use a cached copy of the OSV data instead of the network. The cache is downloaded only by an explicit command, never during a scan, and the report shows how old the cached data is.
+- **Optional offline mode:** the vulnerability check can use a cached copy of the OSV data instead of the network. The cache is downloaded only by an explicit command, `launch-doctor update-vulns`, never during a scan, and the report shows how old the cached data is.
 - **Without `--online` or the offline cache:** one line in the report says these checks were skipped, so coverage (M1) stays honest.
 
-Network access: only with `--online` or the explicit cache download, only package names and versions are sent during a scan, and the exact requests are listed in SECURITY.md.
+Network access: only with `--online` or `launch-doctor update-vulns`, and the exact requests are listed in SECURITY.md. `update-vulns` downloads OSV's full public vulnerability data for npm and PyPI and sends nothing about the project (no package names, versions or code). `--online` sends package names and versions during a scan.
 
 ## M4: A checklist you can complete
 
