@@ -88,6 +88,11 @@ export function renderReport(report: Report, opts: { fixFile?: string } = {}): s
     );
   }
   if (report.truncated) lines.push(`  ${yellow('Very large project: only the first 20,000 files were checked.')}`);
+  if (report.ignoreLinesSkipped) {
+    lines.push(
+      `  ${yellow(`.launchdoctorignore is very long: only its first 1,000 lines were used (${plural(report.ignoreLinesSkipped, 'line')} skipped).`)}`,
+    );
+  }
   if (report.nestedRepos?.length) lines.push(`  ${dim(nestedReposNote(report.nestedRepos))}`);
   lines.push('');
   lines.push(`  ${bold('Overall grade')}  ${badge(report.grade)}   ${report.verdict}`);

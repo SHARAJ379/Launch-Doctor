@@ -152,6 +152,7 @@ export async function runDoctor(root: string, options: Options = {}): Promise<Re
     truncated: ctx.truncated,
     ignored,
     unknownIgnoreIds,
+    ...(ctx.ignoreLinesSkipped ? { ignoreLinesSkipped: ctx.ignoreLinesSkipped } : {}),
     ...(ctx.nestedRepos.length ? { nestedRepos: ctx.nestedRepos } : {}),
     ...(options.onlyFiles ? { partial: { files: options.onlyFiles } } : {}),
     ...summary,

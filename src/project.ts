@@ -3,11 +3,14 @@ import { homedir } from 'node:os';
 import { basename, dirname, extname, join, resolve } from 'node:path';
 import { stripComments } from './comments.js';
 import { git, gitStatus, SAFE_DIFF } from './git.js';
+import { compileIgnore, type IgnoreRule, matchesGitignore, matchesIgnore } from './ignore.js';
 import { entryKind, readRegularFile } from './safe-fs.js';
 import type { Options } from './types.js';
 
 /** Largest .launchdoctorignore or baseline file read; anything bigger is treated as missing. */
 export const CONFIG_FILE_MAX_BYTES = 16 * 1024 * 1024;
+/** Lines of .launchdoctorignore used; the rest are skipped and the report says so. */
+export const MAX_IGNORE_LINES = 1000;
 
 export interface SourceFile {
   /** Path relative to the project root, always with forward slashes. */
@@ -287,7 +290,9 @@ export class ProjectContext {
   private rootIsCli = false;
   /** Finding / checklist ids silenced in .launchdoctorignore. */
   readonly ignoredIds = new Set<string>();
-  private ignoredPathRules = '';
+  /** Lines of .launchdoctorignore past the first MAX_IGNORE_LINES, which were not used. */
+  ignoreLinesSkipped = 0;
+  private ignoredPathRules: IgnoreRule[] = [];
   private readonly tracked: Set<string> | null;
   private readonly byPath = new Map<string, SourceFile>();
   private readonly clientCache = new Map<string, boolean>();
@@ -377,18 +382,26 @@ export class ProjectContext {
       text = read;
     }
     const pathRules: string[] = [];
+    let used = 0;
     for (const raw of text.split(/\r?\n/)) {
       const line = raw.replace(/#.*$/, '').trim();
       if (!line) continue;
+      // Real ignore files are a few dozen lines. A huge one is cut off (and the report says so), so it can't
+      // slow every scan down.
+      if (used >= MAX_IGNORE_LINES) {
+        this.ignoreLinesSkipped++;
+        continue;
+      }
+      used++;
       // A bare word is a finding id, unless a file or folder with that name exists (then it's a path).
       if (/^[a-z0-9-]+$/.test(line) && !existsSync(join(this.root, line))) this.ignoredIds.add(line);
       else pathRules.push(line);
     }
-    this.ignoredPathRules = pathRules.join('\n');
+    this.ignoredPathRules = compileIgnore(pathRules.join('\n'));
   }
 
   private isIgnoredPath(relPath: string): boolean {
-    return this.ignoredPathRules !== '' && matchesGitignore(this.ignoredPathRules, relPath);
+    return this.ignoredPathRules.length > 0 && matchesIgnore(this.ignoredPathRules, relPath);
   }
 
   private walk(): void {
@@ -846,52 +859,5 @@ function gitCheckIgnore(root: string, paths: string[]): Set<string> | null {
   return status === 1 ? new Set() : null;
 }
 
-function globToRegex(glob: string): RegExp {
-  let re = '';
-  for (let i = 0; i < glob.length; i++) {
-    const ch = glob[i]!;
-    if (ch === '*') {
-      if (glob[i + 1] === '*') {
-        re += '.*';
-        i++;
-      } else {
-        re += '[^/]*';
-      }
-    } else if (ch === '?') {
-      re += '[^/]';
-    } else {
-      re += ch.replace(/[.+^${}()|[\]\\]/g, '\\$&');
-    }
-  }
-  return new RegExp(`^${re}$`);
-}
-
-/** Minimal .gitignore matching, used when git isn't available. */
-export function matchesGitignore(gitignore: string, path: string): boolean {
-  let ignored = false;
-  const name = basename(path);
-  for (const raw of gitignore.split(/\r?\n/)) {
-    let line = raw.trim();
-    if (!line || line.startsWith('#')) continue;
-    const negate = line.startsWith('!');
-    if (negate) line = line.slice(1);
-    line = line.replace(/\/+$/, '');
-    // "**/x" means "x in any folder".
-    let anyDepth = false;
-    while (line.startsWith('**/')) {
-      line = line.slice(3);
-      anyDepth = true;
-    }
-    const anchored = line.startsWith('/') || line.includes('/');
-    line = line.replace(/^\//, '');
-    if (!line) continue;
-    const re = globToRegex(line);
-    const segments = path.split('/');
-    let hit: boolean;
-    if (!anchored) hit = re.test(name) || segments.some((seg) => re.test(seg));
-    else if (anyDepth) hit = segments.some((_, i) => re.test(segments.slice(i).join('/')));
-    else hit = re.test(path);
-    if (hit) ignored = !negate;
-  }
-  return ignored;
-}
+/** Minimal .gitignore matching, used when git isn't available (see src/ignore.ts). */
+export { matchesGitignore };

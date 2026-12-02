@@ -75,6 +75,8 @@ export interface Report {
   ignored: number;
   /** Ids in .launchdoctorignore that no check can produce (probably typos). */
   unknownIgnoreIds: string[];
+  /** Lines of .launchdoctorignore past the first 1,000, which were not used. Absent when there were none. */
+  ignoreLinesSkipped?: number;
   /** Folders left out because they are separate git repositories (they have their own .git folder). */
   nestedRepos?: string[];
   /**
