@@ -14,7 +14,7 @@ export interface HookSetupResult {
 }
 
 /**
- * The package spec every generated hook runs: the current minor range from package.json ("launch-doctor@^0.3.0"), so a
+ * The package spec every generated hook runs: the current minor range from package.json ("launch-doctor@^0.4.0"), so a
  * hook never silently picks up a newer minor version (or a new major one) just because it was published to npm.
  */
 export function pinnedPackage(): string {
