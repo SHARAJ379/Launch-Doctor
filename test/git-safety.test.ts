@@ -19,8 +19,15 @@ function hostileRepo(): { dir: string; canaries: string; fired: () => string[]; 
   const script = join(canaries, 'canary.cjs');
   writeFileSync(
     script,
-    // Record the run and exit at once: a process filter would otherwise wait for a handshake forever.
-    "require('fs').appendFileSync(require('path').join(__dirname, 'RAN-' + process.argv[2]), 'x');\nprocess.exit(0);\n",
+    [
+      "require('fs').appendFileSync(require('path').join(__dirname, 'RAN-' + process.argv[2]), 'x');",
+      // A process filter waits for a handshake that never comes, so it exits at once. Everything else reads its
+      // input first (git gives up on a filter that closes the pipe early), with a time limit.
+      "if (process.argv[2] === 'process') process.exit(0);",
+      'setTimeout(() => process.exit(0), 1500);',
+      "process.stdin.on('end', () => process.exit(0)).on('error', () => process.exit(0)).resume();",
+      '',
+    ].join('\n'),
   );
   const run = (name: string) => `"${slash(process.execPath)}" "${slash(script)}" ${name}`;
 
@@ -42,6 +49,9 @@ function hostileRepo(): { dir: string; canaries: string; fired: () => string[]; 
   gitOut(dir, 'commit', '-q', '-m', 'two');
   gitOut(dir, 'rm', '-q', 'src/old.ts');
   gitOut(dir, 'commit', '-q', '-m', 'three');
+  // A staged new file, added before the hostile settings exist (the canary filter gives git no output).
+  writeFileSync(join(dir, 'src/c.ts'), 'export const c = 1;\n');
+  gitOut(dir, 'add', 'src/c.ts');
 
   // Attributes from all three places git reads them, each selecting a hostile driver.
   writeFileSync(join(dir, '.gitattributes'), '*.ts filter=evil diff=evil\n');
@@ -69,12 +79,10 @@ function hostileRepo(): { dir: string; canaries: string; fired: () => string[]; 
   ];
   for (const [k, v] of config) gitOut(dir, 'config', k, v);
 
-  // The working copy: an unstaged change (so --changed makes git compare it) and a staged new file.
-  // package.json has no diff attribute, so git diff hands it to diff.external.
+  // Unstaged changes, so --changed makes git compare the working copy. package.json has no diff attribute, so
+  // git diff hands it to diff.external.
   writeFileSync(join(dir, 'src/a.ts'), 'export const a = 3;\n');
   writeFileSync(join(dir, 'package.json'), '{"name":"hostile","private":true}');
-  writeFileSync(join(dir, 'src/c.ts'), 'export const c = 1;\n');
-  gitOut(dir, 'add', 'src/c.ts');
 
   const fired = () => readdirSync(canaries).filter((f) => f.startsWith('RAN-'));
   const clear = () => {
@@ -88,10 +96,17 @@ test('no git setting in a scanned repository can run a program, in any mode', { 
   const repo = hostileRepo();
 
   // Control: ordinary git commands do run these settings here. Otherwise "nothing ran" below would prove nothing.
-  const plainGit = (...args: string[]) => spawnSync('git', args, { cwd: repo.dir, stdio: 'ignore', timeout: 30_000 });
-  plainGit('status');
+  // Output is captured, not sent to the null device: git can skip producing a diff nobody reads.
+  const plainGit = (...args: string[]) => spawnSync('git', args, { cwd: repo.dir, encoding: 'utf8', timeout: 30_000 });
+  // status and diff are kept away from src/b.js: on Linux, git gives up on the whole command when the process
+  // filter canary skips its handshake. The checkout below runs that filter on its own.
+  plainGit('status', '--', 'src/a.ts', 'package.json');
   plainGit('log', '-p', '-2');
-  plainGit('diff', 'HEAD');
+  plainGit('diff', 'HEAD', '--', 'src/a.ts', 'package.json');
+  // Writing the index runs the post-index-change hook; staging and unstaging package.json leaves things as they were.
+  // (Writing the index can re-read src/b.js, so the process filter is off for these two.)
+  plainGit('-c', 'filter.evilp.process=', 'add', 'package.json');
+  plainGit('-c', 'filter.evilp.process=', 'reset', '-q', 'package.json');
   rmSync(join(repo.dir, 'src/b.js'));
   plainGit('checkout', '--', 'src/b.js');
   const control = repo.fired();

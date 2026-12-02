@@ -554,7 +554,7 @@ test('--json and --ci imply --no-file, but --out still writes', async () => {
 // (test/git-safety.test.ts covers every other setting that can run a program, in every mode.)
 test('every git command disables core.fsmonitor', async () => {
   const { gitArgs } = await import('../src/git.js');
-  const args = gitArgs(process.cwd(), ['ls-files', '-z']) ?? [];
+  const args = gitArgs(makeProject({ 'a.txt': 'x' }), ['ls-files', '-z']) ?? [];
   assert.ok(args.join(' ').includes('-c core.fsmonitor=false'));
 });
 
