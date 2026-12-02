@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-02
+
 ### Added
 
 - New category: **Access control** (`access`, weight 3). It looks for the authorization mistakes that come up most in AI-built apps:
@@ -43,7 +45,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Text from scanned files (file names, table names, the package name) reached the terminal as it was, so a file could clear the screen, change the window title or hide text with escape sequences. Terminal control characters (and Unicode bidirectional controls) are now removed from every report, in every output. In pull request comments, the job summary and `LAUNCH_FIXES.md`, that text is also escaped: it can no longer @mention people, add links or images, or inject HTML, and file paths go in code spans a backtick in the name can't end. The hidden marker in inline comments no longer contains spaces, so a finding in a file whose path has a space is no longer posted again on every run.
 - There was no limit on the total size of the files a scan reads: 1,000 files of just under 1 MB used about 2 GB of memory. Reading now stops after 128 MB of text (ten times the largest of the 50 corpus apps, which reads 12.7 MB), and the report says so, like the 20,000-file limit (`byteLimitReached` in `--json`, a new field). The same project now peaks at about 380 MB.
 - The GitHub Action read `.launchdoctorignore` and `.launchdoctor-baseline.json` from the pull request itself, so a pull request could silence its own findings by adding lines to them. On pull requests it now fetches the base commit and reads both files from there. Inline `launch-doctor-ignore` comments the pull request adds or changes are ignored as well (with `--config-from`, comments on lines changed since the ref are not trusted); comments already on the base branch keep working.
-- The hooks `init --hooks` writes are now pinned to the current minor range (`npx --yes "launch-doctor@^0.3.0" hook claude`, the same for Cursor and the pre-commit hook), read from `package.json`. Before, they ran `npx --yes launch-doctor`, so every hook installed whatever version was newest on npm without asking. The package is in double quotes because `^` means something to `cmd.exe` and to zsh. Hooks written by earlier releases are recognized and left as they are (never duplicated); edit the version in them by hand to move to a newer release.
+- The hooks `init --hooks` writes are now pinned to the current minor range (`npx --yes "launch-doctor@^0.4.0" hook claude`, the same for Cursor and the pre-commit hook), read from `package.json`. Before, they ran `npx --yes launch-doctor`, so every hook installed whatever version was newest on npm without asking. The package is in double quotes because `^` means something to `cmd.exe` and to zsh. Hooks written by earlier releases are recognized and left as they are (never duplicated); edit the version in them by hand to move to a newer release.
 
 ### Fixed
 
@@ -168,7 +170,8 @@ First release.
 - `.launchdoctorignore` for silencing findings by id or skipping paths.
 - Support for JavaScript / TypeScript and Python projects.
 
-[Unreleased]: https://github.com/SHARAJ379/Launch-Doctor/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/SHARAJ379/Launch-Doctor/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/SHARAJ379/Launch-Doctor/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/SHARAJ379/Launch-Doctor/compare/v0.2.1...v0.3.0
 [0.2.1]: https://github.com/SHARAJ379/Launch-Doctor/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/SHARAJ379/Launch-Doctor/compare/v0.1.0...v0.2.0
