@@ -43,30 +43,48 @@ export function monitorPackage(): string {
   return `launch-doctor@^${major}.${minor}.${patch}`;
 }
 
+/** The branch the monitor keeps the grade history and the badge on. */
+export const GRADES_BRANCH = 'launch-doctor-grades';
+
+/** Where the README badge points: the badge file on the grades branch. */
+export function badgeUrl(repo = '<owner>/<repo>'): string {
+  return `https://raw.githubusercontent.com/${repo}/${GRADES_BRANCH}/badge.svg`;
+}
+
+/** "owner/repo" when `origin` is a GitHub repository, otherwise null. */
+export function githubRepo(remoteUrl: string | null): string | null {
+  const m = /github\.com[:/]([A-Za-z0-9-]+)\/([A-Za-z0-9._-]+?)(?:\.git)?\/?$/.exec(remoteUrl?.trim() ?? '');
+  return m ? `${m[1]}/${m[2]}` : null;
+}
+
 /**
  * `init --monitor`: re-check the project every week and keep the grade history and the badge up to date.
  *
+ * - The history is read from the launch-doctor-grades branch first, so --record adds to it.
  * - The project scan runs with --record and --ci, so a new critical problem fails the run and GitHub emails you.
  * - With the repository variable LAUNCH_DOCTOR_URL set, the deployed site is checked too (the URL is passed through
  *   an environment variable, never pasted into the script).
- * - The updated .launchdoctor/grades.json and badge.svg are committed back, even when a check failed, so the
- *   history shows the bad weeks as well. Pushes made with the workflow's token don't start other workflows.
+ * - grades.json and badge.svg are committed to the launch-doctor-grades branch (an orphan branch with only those two
+ *   files, created on the first run), even when a check failed, so the history shows the bad weeks as well. Nothing
+ *   is ever committed to the default branch, so this works with a protected main and adds no commits to it. Pushes
+ *   made with the workflow's token don't start other workflows.
  */
 export function monitorTemplate(): string {
   const pkg = monitorPackage();
   return `name: Launch Doctor monitor
 
-# Re-checks this project every Monday, saves the grade to .launchdoctor/grades.json, redraws the
-# README badge (.launchdoctor/badge.svg) and commits both. A critical problem fails the run, so
-# GitHub emails you. To also check your deployed site, add a repository variable named
-# LAUNCH_DOCTOR_URL (Settings > Secrets and variables > Actions > Variables).
+# Re-checks this project every Monday and keeps its grade history (grades.json) and README badge
+# (badge.svg) on the ${GRADES_BRANCH} branch, which holds only those two files. Nothing is
+# committed to your default branch. A critical problem fails the run, so GitHub emails you.
+# To also check your deployed site, add a repository variable named LAUNCH_DOCTOR_URL
+# (Settings > Secrets and variables > Actions > Variables).
 on:
   schedule:
     - cron: '17 6 * * 1'
   workflow_dispatch:
 
 permissions:
-  contents: write # commit the grade history and the badge
+  contents: write # push the grade history and the badge to the ${GRADES_BRANCH} branch
 
 concurrency:
   group: launch-doctor-monitor
@@ -75,11 +93,22 @@ concurrency:
 jobs:
   monitor:
     runs-on: ubuntu-latest
+    env:
+      GRADES_BRANCH: ${GRADES_BRANCH}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
         with:
           node-version: 22
+      - name: Load the grade history
+        run: |
+          if git ls-remote --exit-code --heads origin "$GRADES_BRANCH" > /dev/null; then
+            git fetch --quiet --depth=1 origin "refs/heads/$GRADES_BRANCH"
+            mkdir -p .launchdoctor
+            git show FETCH_HEAD:grades.json > .launchdoctor/grades.json || rm -f .launchdoctor/grades.json
+          else
+            echo "There is no $GRADES_BRANCH branch yet, so this run starts the history."
+          fi
       - name: Check the project
         run: npx --yes "${pkg}" --record --ci
       - name: Check the deployed site
@@ -87,18 +116,33 @@ jobs:
         env:
           LAUNCH_DOCTOR_URL: \${{ vars.LAUNCH_DOCTOR_URL }}
         run: npx --yes "${pkg}" scan "$LAUNCH_DOCTOR_URL" --ci --no-file
-      - name: Commit the grade history and the badge
+      - name: Save the grade history to its branch
         if: \${{ !cancelled() }}
         run: |
-          git add -- .launchdoctor/grades.json .launchdoctor/badge.svg || exit 0
-          if git diff --cached --quiet; then
+          if [ ! -f .launchdoctor/grades.json ] || [ ! -f .launchdoctor/badge.svg ]; then
+            echo "No grade was recorded, so there is nothing to save."
+            exit 0
+          fi
+          dir="$RUNNER_TEMP/launch-doctor-grades"
+          if git ls-remote --exit-code --heads origin "$GRADES_BRANCH" > /dev/null; then
+            git fetch --quiet --depth=1 origin "refs/heads/$GRADES_BRANCH"
+            git worktree add --quiet --detach "$dir" FETCH_HEAD
+          else
+            # A new branch with no history and no files from the default branch.
+            git worktree add --quiet --detach "$dir"
+            git -C "$dir" checkout --quiet --orphan "$GRADES_BRANCH"
+            git -C "$dir" rm -r --quiet --force --ignore-unmatch .
+          fi
+          cp .launchdoctor/grades.json .launchdoctor/badge.svg "$dir/"
+          git -C "$dir" add -- grades.json badge.svg
+          if git -C "$dir" diff --cached --quiet; then
             echo "The grade history is unchanged."
             exit 0
           fi
-          git -c user.name="github-actions[bot]" \\
+          git -C "$dir" -c user.name="github-actions[bot]" \\
             -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \\
-            commit -m "Launch Doctor: record this week's grade"
-          git push
+            commit --quiet -m "Launch Doctor: record this week's grade"
+          git -C "$dir" push --quiet origin "HEAD:refs/heads/$GRADES_BRANCH"
 `;
 }
 

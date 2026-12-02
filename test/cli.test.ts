@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { makeProject } from './helpers.js';
+import { hasGit, makeProject } from './helpers.js';
 
 const CLI = fileURLToPath(new URL('../src/cli.js', import.meta.url));
 
@@ -270,7 +270,12 @@ test('init --monitor adds only the weekly workflow, once', async () => {
   const first = run(['init', '--monitor', dir]);
   assert.equal(first.status, 0, first.stderr);
   assert.match(first.stdout, /created\s+\.github\/workflows\/launch-doctor-monitor\.yml/);
-  assert.match(first.stdout, /!\[Launch Doctor grade\]\(\.launchdoctor\/badge\.svg\)/);
+  // Not a git repository, so the badge address has placeholders for the repository.
+  assert.match(
+    first.stdout,
+    /!\[Launch Doctor grade\]\(https:\/\/raw\.githubusercontent\.com\/<owner>\/<repo>\/launch-doctor-grades\/badge\.svg\)/,
+  );
+  assert.match(first.stdout, /never on your default branch/);
   assert.ok(!existsSync(join(dir, '.launchdoctorignore')), 'only the monitor workflow is created');
   assert.equal(readFileSync(join(dir, MONITOR_WORKFLOW), 'utf8'), monitorTemplate());
 
@@ -298,6 +303,130 @@ test('the monitor workflow is pinned, scheduled, and never pastes the site addre
   }
   assert.match(yml, /LAUNCH_DOCTOR_URL: \$\{\{ vars\.LAUNCH_DOCTOR_URL \}\}/);
   assert.match(yml, /scan "\$LAUNCH_DOCTOR_URL"/);
-  // Only the two files --record writes are committed.
-  assert.match(yml, /git add -- \.launchdoctor\/grades\.json \.launchdoctor\/badge\.svg/);
+  // The only push goes to the grades branch, never to the branch that was checked out.
+  const pushes = [...yml.matchAll(/git[^\n]*\bpush\b[^\n]*/g)].map((m) => m[0]);
+  assert.deepEqual(pushes, ['git -C "$dir" push --quiet origin "HEAD:refs/heads/$GRADES_BRANCH"']);
+  assert.match(yml, /GRADES_BRANCH: launch-doctor-grades/);
+});
+
+test('the badge address is built from a GitHub remote', async () => {
+  const { badgeUrl, githubRepo } = await import('../src/init.js');
+  assert.equal(githubRepo('https://github.com/acme/shop.git'), 'acme/shop');
+  assert.equal(githubRepo('git@github.com:acme/my.app.git\n'), 'acme/my.app');
+  assert.equal(githubRepo('https://gitlab.com/acme/shop.git'), null);
+  assert.equal(githubRepo(null), null);
+  assert.equal(badgeUrl('acme/shop'), 'https://raw.githubusercontent.com/acme/shop/launch-doctor-grades/badge.svg');
+});
+
+/** Git Bash on Windows (not WSL's bash.exe), bash elsewhere. */
+function findBash(): string | null {
+  if (process.platform !== 'win32') return 'bash';
+  const candidates = [
+    join(process.env.ProgramFiles ?? 'C:\\Program Files', 'Git', 'bin', 'bash.exe'),
+    join(process.env['ProgramFiles(x86)'] ?? 'C:\\Program Files (x86)', 'Git', 'bin', 'bash.exe'),
+  ];
+  return candidates.find((p) => existsSync(p)) ?? null;
+}
+
+/** The shell script of the monitor step called `name` (its `run: |` block, unindented). */
+function stepScript(yml: string, name: string): string {
+  const lines = yml.split('\n');
+  const start = lines.findIndex((l) => l.trim() === `- name: ${name}`);
+  assert.ok(start >= 0, `no step called ${name}`);
+  const runAt = lines.findIndex((l, i) => i > start && l.trim() === 'run: |');
+  const body: string[] = [];
+  for (const line of lines.slice(runAt + 1)) {
+    if (line.trim() && !line.startsWith('          ')) break;
+    body.push(line.slice(10));
+  }
+  return body.join('\n');
+}
+
+const bash = findBash();
+
+test('the monitor keeps the history on an orphan branch and never commits to the default branch', {
+  skip: !bash || !hasGit() ? 'needs bash and git' : false,
+}, async () => {
+  const { monitorTemplate } = await import('../src/init.js');
+  const { execFileSync, spawnSync: spawn } = await import('node:child_process');
+  const { mkdtempSync, writeFileSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const yml = monitorTemplate();
+  const load = stepScript(yml, 'Load the grade history');
+  const save = stepScript(yml, 'Save the grade history to its branch');
+
+  const base = mkdtempSync(join(tmpdir(), 'ld-monitor-'));
+  const g = (cwd: string, ...args: string[]) =>
+    execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', ...args], {
+      cwd,
+      encoding: 'utf8',
+    }).trim();
+  const origin = join(base, 'origin.git');
+  g(base, 'init', '-q', '--bare', '-b', 'main', origin);
+  const work = join(base, 'work');
+  g(base, 'clone', '-q', origin, work);
+  g(work, 'checkout', '-q', '-b', 'main');
+  writeFileSync(join(work, 'app.ts'), 'export const a = 1;\n');
+  g(work, 'add', '.');
+  g(work, 'commit', '-q', '-m', 'app');
+  g(work, 'push', '-q', 'origin', 'main');
+  const mainBefore = g(origin, 'rev-parse', 'main');
+
+  const step = (script: string, runnerTemp: string) => {
+    const r = spawn(bash!, ['-e', '-c', script], {
+      cwd: work,
+      encoding: 'utf8',
+      env: {
+        ...process.env,
+        GRADES_BRANCH: 'launch-doctor-grades',
+        RUNNER_TEMP: runnerTemp,
+        GIT_AUTHOR_NAME: 't',
+        GIT_AUTHOR_EMAIL: 't@example.com',
+        GIT_COMMITTER_NAME: 't',
+        GIT_COMMITTER_EMAIL: 't@example.com',
+      },
+    });
+    assert.equal(r.status, 0, `${r.stdout}\n${r.stderr}`);
+    return r.stdout;
+  };
+  const record = (grade: string) => {
+    mkdirSync(join(work, '.launchdoctor'), { recursive: true });
+    const history = existsSync(join(work, '.launchdoctor', 'grades.json'))
+      ? JSON.parse(readFileSync(join(work, '.launchdoctor', 'grades.json'), 'utf8'))
+      : { entries: [] };
+    history.entries.push({ grade });
+    writeFileSync(join(work, '.launchdoctor', 'grades.json'), JSON.stringify(history));
+    writeFileSync(join(work, '.launchdoctor', 'badge.svg'), `<svg>${grade}</svg>`);
+  };
+
+  // First run: no branch yet, so it is created as an orphan with only the two files.
+  assert.match(step(load, join(base, 't1')), /starts the history/);
+  record('B');
+  step(save, join(base, 't1'));
+  const files = g(origin, 'ls-tree', '--name-only', 'launch-doctor-grades').split('\n');
+  assert.deepEqual(files.sort(), ['badge.svg', 'grades.json']);
+  assert.equal(g(origin, 'rev-list', '--count', 'launch-doctor-grades'), '1');
+  assert.equal(g(origin, 'rev-list', '--max-parents=0', 'launch-doctor-grades').split('\n').length, 1);
+  // No shared history with the default branch: merge-base finds nothing and exits with 1.
+  assert.equal(spawn('git', ['merge-base', 'main', 'launch-doctor-grades'], { cwd: origin }).status, 1);
+
+  // Next week, in a fresh checkout: the history is loaded, extended, and pushed on top.
+  rmSync(join(work, '.launchdoctor'), { recursive: true, force: true });
+  step(load, join(base, 't2'));
+  assert.deepEqual(JSON.parse(readFileSync(join(work, '.launchdoctor', 'grades.json'), 'utf8')).entries, [
+    { grade: 'B' },
+  ]);
+  record('A');
+  step(save, join(base, 't2'));
+  assert.equal(g(origin, 'rev-list', '--count', 'launch-doctor-grades'), '2');
+  assert.equal(g(origin, 'show', 'launch-doctor-grades:badge.svg'), '<svg>A</svg>');
+
+  // Nothing changed: no new commit. And the default branch was never touched.
+  step(save, join(base, 't3'));
+  assert.equal(g(origin, 'rev-list', '--count', 'launch-doctor-grades'), '2');
+  assert.equal(g(origin, 'rev-parse', 'main'), mainBefore);
+  assert.equal(
+    g(origin, 'for-each-ref', '--format=%(refname)').split('\n').sort().join(' '),
+    ['refs/heads/launch-doctor-grades', 'refs/heads/main'].join(' '),
+  );
 });

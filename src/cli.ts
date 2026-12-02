@@ -6,6 +6,7 @@ import { type ChangeMode, changedFiles } from './changed.js';
 import { createDemoProject, removeOnSignal } from './demo.js';
 import { renderFixes } from './fixes.js';
 import { explainGitHubError, postPrFeedback, prContextFromEnv } from './github.js';
+import { git } from './git.js';
 import { failingFindings } from './grade.js';
 import {
   BADGE_FILE,
@@ -21,7 +22,7 @@ import { DEFAULT_HISTORY_DEPTH } from './history.js';
 import { type HookKind, runHook } from './hook.js';
 import { setupHooks } from './hooks-setup.js';
 import { CATEGORY_IDS, runDoctor } from './index.js';
-import { runInit } from './init.js';
+import { badgeUrl, GRADES_BRANCH, githubRepo, runInit } from './init.js';
 import { runLiveScan } from './live.js';
 import { runMcpServer } from './mcp.js';
 import { assertConfigRef } from './project.js';
@@ -253,9 +254,11 @@ function init(argv: string[]): void {
   for (const f of created) process.stdout.write(`  created  ${f}\n`);
   for (const f of skipped) process.stdout.write(`  skipped  ${f} ${dim('(already exists)')}\n`);
   if (monitor && created.length) {
+    const repo = githubRepo(git(root, ['remote', 'get-url', 'origin'])) ?? undefined;
     process.stdout.write(
-      `\n  It runs every Monday and commits .launchdoctor/grades.json and .launchdoctor/badge.svg.\n` +
-        `  Show the grade in your README:  ![Launch Doctor grade](.launchdoctor/badge.svg)\n` +
+      `\n  It runs every Monday and keeps grades.json and badge.svg on the ${GRADES_BRANCH} branch\n` +
+        `  (never on your default branch). Show the grade in your README:\n` +
+        `    ![Launch Doctor grade](${badgeUrl(repo)})\n` +
         `  ${dim('To check your deployed site too, add a repository variable named LAUNCH_DOCTOR_URL.')}\n`,
     );
   }
