@@ -96,11 +96,20 @@ const MARK_START = '# >>> launch-doctor (added by "launch-doctor init --hooks") 
 const MARK_END = '# <<< launch-doctor <<<';
 
 /**
+ * A value in single quotes for a POSIX shell. Nothing inside single quotes is expanded, so a folder named
+ * `app$(curl ...)` stays a folder name; a single quote in the value is written as '\''.
+ */
+export function shellQuote(value: string): string {
+  return `'${value.replace(/'/g, `'\\''`)}'`;
+}
+
+/**
  * The block added to the pre-commit hook. Only exit code 1 (critical problems in the staged files)
  * stops the commit. If the tool itself fails (no network for npx, for example) the commit goes ahead.
  */
 export function preCommitBlock(projectDir: string): string {
-  const dir = projectDir ? ` "${projectDir}"` : '';
+  // "./" keeps a folder named like an option ("-x", "--ci") from being read as one.
+  const dir = projectDir ? ` ${shellQuote(projectDir.startsWith('-') ? `./${projectDir}` : projectDir)}` : '';
   return [
     MARK_START,
     '# Quiet when everything is fine: the report is only shown if something is wrong.',

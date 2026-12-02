@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { pinnedPackage, setupHooks } from '../src/hooks-setup.js';
+import { pinnedPackage, preCommitBlock, setupHooks } from '../src/hooks-setup.js';
 import { version } from '../src/version.js';
 import { gitOut, hasGit, makeProject, makeRepo } from './helpers.js';
 
@@ -159,8 +159,37 @@ test('outside git, the pre-commit hook is skipped and the others are still set u
 test('a project in a subfolder tells the pre-commit hook which folder to check', { skip }, () => {
   const dir = makeRepo({ 'app/package.json': '{"name":"app"}', 'README.md': 'x\n' });
   setupHooks(join(dir, 'app'));
-  assert.ok(read(dir, '.git/hooks/pre-commit').includes(`$(npx --yes "${PIN}" "app" --staged --ci --no-file 2>&1)`));
+  assert.ok(read(dir, '.git/hooks/pre-commit').includes(`$(npx --yes "${PIN}" 'app' --staged --ci --no-file 2>&1)`));
   assert.ok(existsSync(join(dir, 'app/.claude/settings.json')));
+});
+
+const hasSh = spawnSync('sh', ['-c', 'true']).status === 0;
+
+test('a folder name with shell syntax reaches the CLI as one plain argument', { skip: !hasSh }, () => {
+  const names = [
+    'app$(touch pwned1)',
+    'app`touch pwned2`',
+    'app"quoted"$(touch pwned3)',
+    "it's",
+    "a'$(touch pwned4)'b",
+    "a'\\''b",
+    '-rf',
+    '--ci',
+    'with space/and $HOME',
+  ];
+  for (const name of names) {
+    const dir = makeProject({});
+    // npx is replaced by a function that writes its arguments, one per line, so only the shell's handling of the
+    // generated line is tested and nothing is downloaded.
+    const script = `npx() { printf '%s\\n' "$@" > args.txt; }\n${preCommitBlock(name)}`;
+    const r = spawnSync('sh', ['-c', script], { cwd: dir, encoding: 'utf8' });
+    assert.equal(r.status, 0, `${name}: ${r.stderr}`);
+    const args = read(dir, 'args.txt').split('\n');
+    const expected = name.startsWith('-') ? `./${name}` : name;
+    assert.equal(args[2], expected, `${name} should reach the CLI unchanged`);
+    assert.deepEqual(args.slice(3, 6), ['--staged', '--ci', '--no-file']);
+    for (const n of [1, 2, 3, 4]) assert.ok(!existsSync(join(dir, `pwned${n}`)), `${name} ran a command`);
+  }
 });
 
 test('launch-doctor init --hooks prints what it did and leaves the usual init files alone', { skip }, () => {
