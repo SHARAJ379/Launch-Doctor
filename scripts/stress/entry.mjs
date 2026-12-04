@@ -56,13 +56,28 @@ export const entry = [
     security: true,
     budgetMs: 60_000,
     async run() {
-      // What does the server accept? fetch is stubbed and only literal addresses are used, so nothing leaves this
-      // machine (not even a DNS query). The last address is a public one: it must still be allowed.
+      // What does the server accept? The live scan's transport (node:http and node:https) and fetch are stubbed and
+      // only literal addresses are used, so nothing leaves this machine (not even a DNS query). The last address is
+      // a public one: it must still be allowed.
       const script = join(REPO, '.stress', 'm03-child.mjs');
       writeFileSync(
         script,
-        `const asked = [];
+        `import { EventEmitter } from 'node:events';
+import http from 'node:http';
+import https from 'node:https';
+import { syncBuiltinESMExports } from 'node:module';
+const asked = [];
 globalThis.fetch = async (url) => { asked.push(String(url)); throw new Error('stubbed'); };
+const stubRequest = (options) => {
+  asked.push(String(options?.host ?? options));
+  const req = new EventEmitter();
+  req.end = () => queueMicrotask(() => req.emit('error', new Error('stubbed')));
+  req.destroy = () => req;
+  return req;
+};
+http.request = stubRequest;
+https.request = stubRequest;
+syncBuiltinESMExports();
 const { callTool } = await import(${JSON.stringify(dist('mcp.js'))});
 const out = {};
 const outside = process.argv[2];

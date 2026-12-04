@@ -1,5 +1,6 @@
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
+import { version } from './version.js';
 
 /** The same workflow as the README's "CI integration" example. */
 export const WORKFLOW_TEMPLATE = `name: Launch Doctor
@@ -31,17 +32,136 @@ export const IGNORE_TEMPLATE = `# .launchdoctorignore: things Launch Doctor shou
 #   // launch-doctor-ignore stripe-test-key
 `;
 
+export const MONITOR_WORKFLOW = '.github/workflows/launch-doctor-monitor.yml';
+
+/**
+ * The package spec the monitor runs: at least this version (it needs --record), and no newer major (or, before
+ * 1.0, minor) version unless you change it, like the hooks.
+ */
+export function monitorPackage(): string {
+  const [major, minor, patch] = version().split(/[.-]/);
+  return `launch-doctor@^${major}.${minor}.${patch}`;
+}
+
+/** The branch the monitor keeps the grade history and the badge on. */
+export const GRADES_BRANCH = 'launch-doctor-grades';
+
+/** Where the README badge points: the badge file on the grades branch. */
+export function badgeUrl(repo = '<owner>/<repo>'): string {
+  return `https://raw.githubusercontent.com/${repo}/${GRADES_BRANCH}/badge.svg`;
+}
+
+/** "owner/repo" when `origin` is a GitHub repository, otherwise null. */
+export function githubRepo(remoteUrl: string | null): string | null {
+  const m = /github\.com[:/]([A-Za-z0-9-]+)\/([A-Za-z0-9._-]+?)(?:\.git)?\/?$/.exec(remoteUrl?.trim() ?? '');
+  return m ? `${m[1]}/${m[2]}` : null;
+}
+
+/**
+ * `init --monitor`: re-check the project every week and keep the grade history and the badge up to date.
+ *
+ * - The history is read from the launch-doctor-grades branch first, so --record adds to it.
+ * - The project scan runs with --record and --ci, so a new critical problem fails the run and GitHub emails you.
+ * - With the repository variable LAUNCH_DOCTOR_URL set, the deployed site is checked too (the URL is passed through
+ *   an environment variable, never pasted into the script).
+ * - grades.json and badge.svg are committed to the launch-doctor-grades branch (an orphan branch with only those two
+ *   files, created on the first run), even when a check failed, so the history shows the bad weeks as well. Nothing
+ *   is ever committed to the default branch, so this works with a protected main and adds no commits to it. Pushes
+ *   made with the workflow's token don't start other workflows.
+ */
+export function monitorTemplate(): string {
+  const pkg = monitorPackage();
+  return `name: Launch Doctor monitor
+
+# Re-checks this project every Monday and keeps its grade history (grades.json) and README badge
+# (badge.svg) on the ${GRADES_BRANCH} branch, which holds only those two files. Nothing is
+# committed to your default branch. A critical problem fails the run, so GitHub emails you.
+# To also check your deployed site, add a repository variable named LAUNCH_DOCTOR_URL
+# (Settings > Secrets and variables > Actions > Variables).
+on:
+  schedule:
+    - cron: '17 6 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: write # push the grade history and the badge to the ${GRADES_BRANCH} branch
+
+concurrency:
+  group: launch-doctor-monitor
+  cancel-in-progress: false
+
+jobs:
+  monitor:
+    runs-on: ubuntu-latest
+    env:
+      GRADES_BRANCH: ${GRADES_BRANCH}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - name: Load the grade history
+        run: |
+          if git ls-remote --exit-code --heads origin "$GRADES_BRANCH" > /dev/null; then
+            git fetch --quiet --depth=1 origin "refs/heads/$GRADES_BRANCH"
+            mkdir -p .launchdoctor
+            git show FETCH_HEAD:grades.json > .launchdoctor/grades.json || rm -f .launchdoctor/grades.json
+          else
+            echo "There is no $GRADES_BRANCH branch yet, so this run starts the history."
+          fi
+      - name: Check the project
+        run: npx --yes "${pkg}" --record --ci
+      - name: Check the deployed site
+        if: \${{ !cancelled() && vars.LAUNCH_DOCTOR_URL != '' }}
+        env:
+          LAUNCH_DOCTOR_URL: \${{ vars.LAUNCH_DOCTOR_URL }}
+        run: npx --yes "${pkg}" scan "$LAUNCH_DOCTOR_URL" --ci --no-file
+      - name: Save the grade history to its branch
+        if: \${{ !cancelled() }}
+        run: |
+          if [ ! -f .launchdoctor/grades.json ] || [ ! -f .launchdoctor/badge.svg ]; then
+            echo "No grade was recorded, so there is nothing to save."
+            exit 0
+          fi
+          dir="$RUNNER_TEMP/launch-doctor-grades"
+          if git ls-remote --exit-code --heads origin "$GRADES_BRANCH" > /dev/null; then
+            git fetch --quiet --depth=1 origin "refs/heads/$GRADES_BRANCH"
+            git worktree add --quiet --detach "$dir" FETCH_HEAD
+          else
+            # A new branch with no history and no files from the default branch.
+            git worktree add --quiet --detach "$dir"
+            git -C "$dir" checkout --quiet --orphan "$GRADES_BRANCH"
+            git -C "$dir" rm -r --quiet --force --ignore-unmatch .
+          fi
+          cp .launchdoctor/grades.json .launchdoctor/badge.svg "$dir/"
+          git -C "$dir" add -- grades.json badge.svg
+          if git -C "$dir" diff --cached --quiet; then
+            echo "The grade history is unchanged."
+            exit 0
+          fi
+          git -C "$dir" -c user.name="github-actions[bot]" \\
+            -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \\
+            commit --quiet -m "Launch Doctor: record this week's grade"
+          git -C "$dir" push --quiet origin "HEAD:refs/heads/$GRADES_BRANCH"
+`;
+}
+
 export interface InitResult {
   created: string[];
   skipped: string[];
 }
 
-/** Create the starter files in `root`. Existing files are never overwritten. */
-export function runInit(root: string): InitResult {
-  const files: [string, string][] = [
-    ['.launchdoctorignore', IGNORE_TEMPLATE],
-    ['.github/workflows/launch-doctor.yml', WORKFLOW_TEMPLATE],
-  ];
+/**
+ * Create the starter files in `root`, or with `monitor` only the weekly monitoring workflow. Existing files are
+ * never overwritten.
+ */
+export function runInit(root: string, { monitor = false } = {}): InitResult {
+  const files: [string, string][] = monitor
+    ? [[MONITOR_WORKFLOW, monitorTemplate()]]
+    : [
+        ['.launchdoctorignore', IGNORE_TEMPLATE],
+        ['.github/workflows/launch-doctor.yml', WORKFLOW_TEMPLATE],
+      ];
   const result: InitResult = { created: [], skipped: [] };
   for (const [rel, content] of files) {
     const full = join(root, rel);

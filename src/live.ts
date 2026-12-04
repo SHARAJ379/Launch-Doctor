@@ -1,7 +1,8 @@
 import { emptyOutput, notApplicable } from './checks/common.js';
 import { matchKeys } from './checks/secrets.js';
 import { overall, scoreCategory, toGrade } from './grade.js';
-import { checkHost, defaultLookup, type Lookup } from './net-guard.js';
+import { checkHost, defaultLookup, type Lookup, type ResolvedAddress } from './net-guard.js';
+import { type PinnedRequest, pinnedGet, type RawReply } from './pinned-http.js';
 import { sanitizeReport } from './sanitize.js';
 import type { CategoryResult, CheckOutput, Finding, Report } from './types.js';
 import { decodeJwtPayload, mask, plural } from './util.js';
@@ -31,7 +32,10 @@ export interface LiveOptions {
   maxBytes?: number;
   /** Don't send the anonymous-key requests to Supabase (default false). */
   skipDatabase?: boolean;
-  /** Replacement for fetch (used by tests to fake a Supabase project). */
+  /**
+   * Tests only: send requests with this instead of the pinned node:http transport (to fake a Supabase project, for
+   * example). Every host is still checked first, but the connection is not pinned to the checked address.
+   */
   fetch?: typeof fetch;
   /** Replacement for the DNS lookup used to check each host before a request (tests). */
   lookup?: Lookup;
@@ -78,18 +82,64 @@ function isLocal(url: URL): boolean {
   return /^(localhost|127\.\d+\.\d+\.\d+|\[::1\]|0\.0\.0\.0)$/.test(url.hostname);
 }
 
+/** Sends one request (no redirects followed). The default is pinnedGet; tests can swap in fetch. */
+type Transport = (req: PinnedRequest) => Promise<RawReply>;
+
+function fetchTransport(f: typeof fetch): Transport {
+  return async (req) => {
+    const res = await f(req.url.href, {
+      method: 'GET',
+      redirect: 'manual',
+      signal: AbortSignal.timeout(req.timeoutMs),
+      headers: req.headers,
+    });
+    if (req.skipRedirectBody && res.status >= 300 && res.status < 400 && res.headers.get('location')) {
+      await res.body?.cancel().catch(() => {});
+      return { status: res.status, headers: res.headers, body: '' };
+    }
+    return { status: res.status, headers: res.headers, body: await readCapped(res, req.maxBytes) };
+  };
+}
+
 class Fetcher {
   requests = 0;
   /** Requests not sent because they would have reached a private or local address. */
   blocked: string[] = [];
+  private transport: Transport;
   constructor(
     private opts: Required<Pick<LiveOptions, 'timeoutMs' | 'maxBytes'>> & {
-      fetch: typeof fetch;
+      fetch?: typeof fetch;
       lookup: Lookup;
       /** True only when the scan itself starts at a private address you chose. */
       allowPrivate: boolean;
     },
-  ) {}
+  ) {
+    this.transport = opts.fetch ? fetchTransport(opts.fetch) : pinnedGet;
+  }
+
+  /**
+   * The addresses a request to `url` may connect to, or null when it must not be sent. Each hop is checked once and
+   * the connection is pinned to what was checked, so DNS can't hand the connection a different address.
+   */
+  private async addressesFor(url: URL): Promise<ResolvedAddress[] | null> {
+    const host = await checkHost(url, this.opts.lookup);
+    if (host.kind === 'unresolved') return null;
+    if (host.kind === 'private') {
+      if (!this.opts.allowPrivate) {
+        this.blocked.push(host.reason);
+        return null;
+      }
+      if (host.addresses) return host.addresses;
+      // localhost and friends: you chose to scan this computer, so ask DNS (or the hosts file) where it is.
+      try {
+        const local = await this.opts.lookup(url.hostname);
+        return local.length ? local : null;
+      } catch {
+        return null;
+      }
+    }
+    return host.addresses;
+  }
 
   /**
    * One GET. Returns null when the site can't be reached. Never throws. Redirects are followed here, one hop at a
@@ -105,31 +155,25 @@ class Fetcher {
         return null;
       }
       if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return null;
-      if (!this.opts.allowPrivate) {
-        const host = await checkHost(parsed, this.opts.lookup);
-        if (host.kind === 'private') this.blocked.push(host.reason);
-        if (host.kind !== 'public') return null;
-      }
+      const addresses = await this.addressesFor(parsed);
+      if (!addresses) return null;
       this.requests++;
       try {
-        const res = await this.opts.fetch(current, {
-          method: 'GET',
-          redirect: 'manual',
-          signal: AbortSignal.timeout(this.opts.timeoutMs),
+        const follow = init.follow !== false;
+        const res = await this.transport({
+          url: parsed,
+          addresses,
           headers: { 'user-agent': USER_AGENT, accept: '*/*', ...init.headers },
+          timeoutMs: this.opts.timeoutMs,
+          maxBytes: this.opts.maxBytes,
+          skipRedirectBody: follow,
         });
         const location = res.headers.get('location');
-        if (init.follow !== false && res.status >= 300 && res.status < 400 && location) {
-          await res.body?.cancel().catch(() => {});
+        if (follow && res.status >= 300 && res.status < 400 && location) {
           current = new URL(location, current).href;
           continue;
         }
-        return {
-          url: current,
-          status: res.status,
-          headers: res.headers,
-          body: await readCapped(res, this.opts.maxBytes),
-        };
+        return { url: current, status: res.status, headers: res.headers, body: res.body };
       } catch {
         return null;
       }
@@ -582,7 +626,7 @@ export async function runLiveScan(input: string, options: LiveOptions = {}): Pro
   const fetcher = new Fetcher({
     timeoutMs: options.timeoutMs ?? 10_000,
     maxBytes: options.maxBytes ?? 3_000_000,
-    fetch: options.fetch ?? fetch,
+    fetch: options.fetch,
     lookup,
     // A scan you start at a private address (your own dev server) stays usable; one that starts on a public site
     // never reaches a private address.

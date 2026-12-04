@@ -132,6 +132,8 @@ test('no git setting in a scanned repository can run a program, in any mode', { 
     ['--history', [repo.dir, '--offline', '--no-file', '--history']],
     ['--config-from', [repo.dir, '--offline', '--no-file', '--config-from', 'main']],
     ['init --hooks', ['init', '--hooks', repo.dir]],
+    // --record asks git for the commit it scanned.
+    ['--record', [repo.dir, '--offline', '--no-file', '--record']],
   ];
   for (const [label, args] of modes) {
     const r = spawnSync(process.execPath, [cli, ...args], { encoding: 'utf8', timeout: 60_000 });

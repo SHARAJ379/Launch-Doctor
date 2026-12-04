@@ -77,7 +77,14 @@ function findingBlock(f: Finding, width: number): string[] {
   return lines;
 }
 
-export function renderReport(report: Report, opts: { fixFile?: string } = {}): string {
+export function renderReport(
+  report: Report,
+  opts: {
+    fixFile?: string;
+    /** The last recorded grade ("B (82) on 30 Nov 2026"), shown under the overall grade. */
+    lastRecorded?: string;
+  } = {},
+): string {
   const width = Math.max(60, Math.min(100, process.stdout.columns || 80));
   const lines: string[] = [''];
 
@@ -101,6 +108,7 @@ export function renderReport(report: Report, opts: { fixFile?: string } = {}): s
   if (report.nestedRepos?.length) lines.push(`  ${dim(nestedReposNote(report.nestedRepos))}`);
   lines.push('');
   lines.push(`  ${bold('Overall grade')}  ${badge(report.grade)}   ${report.verdict}`);
+  if (opts.lastRecorded) lines.push(`  ${dim(`Last recorded grade: ${opts.lastRecorded}`)}`);
   lines.push('');
 
   const nameWidth = Math.max(...report.categories.map((c) => c.name.length)) + 2;

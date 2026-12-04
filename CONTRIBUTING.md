@@ -143,4 +143,6 @@ Never commit a string that looks like a real secret, even a fake one. GitHub pus
 
 1. Move the "Unreleased" notes in `CHANGELOG.md` under a new `## [x.y.z] - YYYY-MM-DD` heading, update the links at the bottom, and set the same version in `package.json` (`npm version x.y.z --no-git-tag-version`).
 2. Merge that to `main`, then tag the merge commit and push the tag: `git tag vx.y.z && git push origin vx.y.z`.
-3. The Release workflow tests the tag, creates the GitHub release from the CHANGELOG section, moves the `v0` tag so `uses: SHARAJ379/Launch-Doctor@v0` gets the new version, and publishes to npm when the `NPM_TOKEN` repository secret is set.
+3. The Release workflow tests the tag, creates the GitHub release from the CHANGELOG section, moves the `v0` tag so `uses: SHARAJ379/Launch-Doctor@v0` gets the new version, and publishes to npm with [trusted publishing](https://docs.npmjs.com/trusted-publishers): the workflow proves who it is to npm with a short-lived GitHub token, so no npm token is stored anywhere, and the package gets a provenance statement that links it to the tag and the run. A version that is already on npm is skipped, so a re-run is safe.
+
+One-time setup on npmjs.com (package settings, **Trusted publishing**): add a GitHub Actions publisher with the owner `SHARAJ379`, the repository `Launch-Doctor` and the workflow `release.yml`. Then set **Publishing access** to require two-factor authentication and disallow tokens, and delete the old `NPM_TOKEN` repository secret.

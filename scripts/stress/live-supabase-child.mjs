@@ -27,7 +27,10 @@ const fakeFetch = (input, init) => {
   return Promise.resolve(new Response('no', { status: 404 }));
 };
 
-const report = await runLiveScan(local.origin, { fetch: fakeFetch });
+// Every host is resolved and checked before a request. The made-up project name gets a made-up public address
+// instead of a DNS query, and fakeFetch sends its requests to the local server.
+const lookup = async () => [{ address: '93.184.215.14', family: 4 }];
+const report = await runLiveScan(local.origin, { fetch: fakeFetch, lookup });
 const open = report.categories.flatMap((c) => c.findings).filter((f) => f.id === 'live-supabase-open-table').length;
 console.log(
   `scan finished; open-table findings: ${open}; non-GET requests: ${requests.filter((r) => !r.startsWith('GET')).length}; total requests: ${requests.length}`,
