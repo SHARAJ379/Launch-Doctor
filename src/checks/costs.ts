@@ -166,6 +166,12 @@ export const costsCheck: Check = {
         id: 'ai-in-browser',
         severity: 'critical',
         title: `A paid ${/twilio/i.test(m.match[0]) ? 'SMS' : 'AI'} API is called straight from the browser`,
+        display: {
+          title: /twilio/i.test(m.match[0])
+            ? 'Anyone can send texts on your bill: an SMS API is called from the browser'
+            : 'Anyone can run up your AI bill: a paid AI API is called from the browser',
+          reason: 'the API key has to be in the browser too',
+        },
         why: 'For that to work, your secret API key has to be in the browser too, so anyone can copy it and run up your bill. Bots scan websites for exactly this.',
         location: at(m),
         fixPrompt:

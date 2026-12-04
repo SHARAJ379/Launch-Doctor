@@ -37,6 +37,10 @@ function unverifiedFinding(loc: Location): Finding {
     id: 'stripe-webhook-unverified',
     severity: 'critical',
     title: "Your Stripe webhook doesn't check that messages really come from Stripe",
+    display: {
+      title: "Anyone can fake a Stripe payment: your webhook doesn't check signatures",
+      reason: 'fake "payment succeeded" messages are accepted',
+    },
     why: 'Anyone can send a fake "payment succeeded" message to your webhook URL and get your product for free. Stripe signs every webhook; your code has to verify that signature.',
     location: loc,
     fixPrompt:
@@ -155,6 +159,10 @@ function checkWebhooks(ctx: ProjectContext, out: CheckOutput, server: FileFilter
     id: `${p.prefix}-webhook-unverified`,
     severity: 'critical',
     title: `Your ${p.name} webhook doesn't check that messages really come from ${p.name}`,
+    display: {
+      title: `Anyone can fake a ${p.name} payment: your webhook doesn't check signatures`,
+      reason: 'fake "payment succeeded" messages are accepted',
+    },
     why: `Anyone can send a fake "payment succeeded" message to your webhook URL and get your product for free. ${p.name} signs every webhook; your code has to check that signature.`,
     location: loc,
     fixPrompt: p.unverifiedFix(loc),
@@ -337,6 +345,10 @@ export const paymentsCheck: Check = {
           id: 'razorpay-unverified',
           severity: 'critical',
           title: "Razorpay payments aren't verified on your server",
+          display: {
+            title: "Anyone can fake a Razorpay payment: payments aren't verified on your server",
+            reason: "Razorpay's signature is never checked",
+          },
           why: "Without checking Razorpay's signature on your server, someone can fake a successful payment from their browser and get your product without paying.",
           location: m ? at(m) : undefined,
           fixPrompt:

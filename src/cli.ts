@@ -27,9 +27,11 @@ import { badgeUrl, GRADES_BRANCH, githubRepo, runInit } from './init.js';
 import { runLiveScan } from './live.js';
 import { runMcpServer } from './mcp.js';
 import { assertConfigRef } from './project.js';
+import { copyToClipboard, promptFor, unsupportedLanguage } from './prompt.js';
 import { bold, dim, renderReport } from './report.js';
 import { writeRegularFile } from './safe-fs.js';
 import { renderSarif } from './sarif.js';
+import { renderEmptyFolder, renderOtherLanguage, renderShortReport } from './short-report.js';
 import { renderStepSummary } from './summary.js';
 import type { Report, Severity } from './types.js';
 import { version } from './version.js';
@@ -43,6 +45,8 @@ const HELP = `
     npx launch-doctor init --hooks      Set up hooks that check every AI edit and every commit
     npx launch-doctor init --monitor    Add a GitHub Actions workflow that re-checks the project every week
     npx launch-doctor grades [folder]   Show the grades saved with --record
+    npx launch-doctor prompt <n> [folder] [--copy]
+                                        Print fix prompt n (the numbers in the report and LAUNCH_FIXES.md)
     npx launch-doctor scan <url>        Check your deployed site (exposed files, source maps, open Supabase tables, headers)
     npx launch-doctor mcp               Start an MCP server so Claude Code, Cursor and other AI tools can run checks
 
@@ -70,6 +74,8 @@ const HELP = `
     --changed             Only report on files changed since the last commit (fast, for hooks)
     --staged              Only report on files staged for the next commit (for a pre-commit hook)
     --demo                Scan a built-in sample app full of mistakes
+    --verbose             Show the full report: every category and every finding
+    --copy                With prompt <n>, copy the fix prompt to the clipboard
     --no-banner           Don't print the ASCII banner (it only shows in an interactive terminal)
     -h, --help            Show this help
     -v, --version         Show the version
@@ -117,6 +123,7 @@ interface Args {
   record: boolean;
   demo: boolean;
   banner: boolean;
+  verbose: boolean;
   help: boolean;
   version: boolean;
 }
@@ -141,6 +148,7 @@ function parseArgs(argv: string[]): Args {
     record: false,
     demo: false,
     banner: true,
+    verbose: false,
     help: false,
     version: false,
   };
@@ -158,6 +166,7 @@ function parseArgs(argv: string[]): Args {
     else if (a === '--ci') args.ci = true;
     else if (a === '--demo') args.demo = true;
     else if (a === '--no-banner') args.banner = false;
+    else if (a === '--verbose') args.verbose = true;
     else if (a === '--pr-comment') args.prComment = true;
     else if (a === '--no-file') args.writeFile = false;
     else if (a === '--update-baseline') args.updateBaseline = true;
@@ -472,12 +481,120 @@ async function commentOnPr(report: Report, root: string): Promise<void> {
   }
 }
 
+/** A path as it would be typed in a shell: quoted when it has spaces or other special characters. */
+function shellArg(s: string): string {
+  return /^[\w./:\\-]+$/.test(s) ? s : `"${s.replace(/"/g, '\\"')}"`;
+}
+
+/**
+ * "Checking Secrets & keys..." on one terminal line while a long scan runs. Nothing for the first second,
+ * so quick scans never show it, and the line is cleared before the report is printed.
+ */
+function progressLine(): { update: (step: string) => void; clear: () => void } {
+  const start = Date.now();
+  let shown = 0;
+  return {
+    update(step) {
+      if (Date.now() - start < 1000) return;
+      const text = `  Checking ${step}...`;
+      process.stdout.write(`\r${text.padEnd(shown)}`);
+      shown = text.length;
+    },
+    clear() {
+      if (shown) process.stdout.write(`\r${' '.repeat(shown)}\r`);
+      shown = 0;
+    },
+  };
+}
+
+const PROMPT_HELP = `
+  ${bold('launch-doctor prompt')} - print one fix prompt, or copy it to the clipboard
+
+  ${bold('Usage')}
+    npx launch-doctor prompt <n> [folder] [options]
+
+  The numbers are the ones in the report and in LAUNCH_FIXES.md: critical problems first, then the rest.
+
+  ${bold('Options')}
+    --copy                Copy the prompt to the clipboard (clip, pbcopy, wl-copy or xclip)
+    --demo                Use the built-in sample app
+    --offline             Skip network checks (email DNS)
+    --domain <domain>     Domain you send email from
+    -h, --help            Show this help
+`;
+
+/** `launch-doctor prompt <n> [folder] [--copy]`: print (or copy) one fix prompt. */
+async function prompt(argv: string[]): Promise<void> {
+  let n: number | undefined;
+  let folder: string | undefined;
+  let copy = false;
+  let demo = false;
+  let offline = false;
+  let domain: string | undefined;
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i]!;
+    if (a === '-h' || a === '--help') {
+      process.stdout.write(PROMPT_HELP);
+      return;
+    }
+    if (a === '--copy') copy = true;
+    else if (a === '--demo') demo = true;
+    else if (a === '--offline') offline = true;
+    else if (a === '--domain') {
+      const v = argv[++i];
+      if (!v || v.startsWith('--')) fail('--domain needs a value');
+      domain = cleanDomain(v!);
+    } else if (a.startsWith('--domain=')) domain = cleanDomain(a.slice(9));
+    else if (a.startsWith('-')) fail(`Unknown option ${a}. Run "launch-doctor prompt --help" to see the options.`);
+    else if (n === undefined) {
+      if (!/^\d+$/.test(a) || Number(a) < 1) fail(`prompt needs a prompt number (1 or more), not "${a}"`);
+      n = Number(a);
+    } else if (!folder) folder = a;
+    else fail(`Unexpected argument ${a}`);
+  }
+  if (n === undefined) fail('prompt needs a number, for example: npx launch-doctor prompt 1 --copy');
+  if (demo && folder) fail('--demo uses a built-in sample app, so leave out the folder');
+
+  let root = resolve(folder ?? '.');
+  if (demo) {
+    root = createDemoProject();
+    offline = true;
+  } else if (!existsSync(root) || !statSync(root).isDirectory()) fail(`Folder not found: ${root}`);
+  let report: Report;
+  try {
+    report = await runDoctor(root, { offline, domain });
+  } finally {
+    if (demo) rmSync(root, { recursive: true, force: true });
+  }
+  const total = report.counts.critical + report.counts.warning + report.counts.baseline;
+  const finding = promptFor(report, n!);
+  if (!finding) {
+    fail(
+      total
+        ? `There ${total === 1 ? 'is only 1 fix prompt' : `are only ${total} fix prompts`}, so there is no prompt ${n}.`
+        : 'There are no fix prompts: Launch Doctor found nothing to fix.',
+    );
+  }
+  const title = finding!.display?.title ?? finding!.title;
+  if (copy) {
+    if (copyToClipboard(finding!.fixPrompt)) {
+      process.stdout.write(`Copied fix prompt ${n}: ${title}\n`);
+      return;
+    }
+    process.stdout.write(
+      'No clipboard tool was found (clip, pbcopy, wl-copy or xclip), so here is the prompt to copy yourself.\n\n',
+    );
+  }
+  process.stdout.write(`Fix prompt ${n}: ${title}\n\n${finding!.fixPrompt}\n`);
+}
+
 async function main(): Promise<void> {
   if (process.argv[2] === 'init') return init(process.argv.slice(3));
   if (process.argv[2] === 'scan') return scan(process.argv.slice(3));
   if (process.argv[2] === 'mcp') return mcp(process.argv.slice(3));
   if (process.argv[2] === 'hook') return hook(process.argv.slice(3));
   if (process.argv[2] === 'grades') return grades(process.argv.slice(3));
+  if (process.argv[2] === 'prompt') return prompt(process.argv.slice(3));
   const args = parseArgs(process.argv.slice(2));
   if (args.help) {
     process.stdout.write(HELP);
@@ -540,10 +657,14 @@ async function main(): Promise<void> {
     if (!args.out) args.writeFile = false;
   }
 
+  // The short report is the default for a person at a terminal; CI, hooks and pull requests keep the full one.
+  const short = !args.verbose && !args.json && !args.ci && !args.changeMode && !args.prComment;
+  const progress = short && process.stdout.isTTY ? progressLine() : undefined;
+
   let report: Report;
   try {
     report = await runDoctor(root, {
-      onlyFiles,
+      onProgress: progress?.update,
       offline: args.offline,
       domain: args.domain,
       only: args.only,
@@ -552,8 +673,10 @@ async function main(): Promise<void> {
       baseline: args.baseline && !args.updateBaseline,
       configFrom: args.configFrom,
       history: args.history ? { depth: args.historyDepth } : undefined,
+      onlyFiles,
     });
   } finally {
+    progress?.clear();
     // The demo project lives in a temp folder; always clean it up, even if the scan throws.
     if (args.demo) {
       rmSync(root, { recursive: true, force: true });
@@ -562,7 +685,19 @@ async function main(): Promise<void> {
   }
 
   if (report.filesScanned === 0) {
-    fail(`No project files found in ${root}. Run this inside your app's folder.`);
+    if (!short) fail(`No project files found in ${root}. Run this inside your app's folder.`);
+    process.stdout.write(renderEmptyFolder(report, root));
+    process.exit(2);
+  }
+
+  // A project in a language the checks don't read gets an explanation instead of a meaningless grade.
+  const otherLanguage =
+    short && !args.updateBaseline && !args.record && !args.sarif && !args.out
+      ? unsupportedLanguage(root, report)
+      : null;
+  if (otherLanguage) {
+    process.stdout.write(renderOtherLanguage(report, otherLanguage));
+    return;
   }
 
   if (args.updateBaseline) {
@@ -642,8 +777,12 @@ async function main(): Promise<void> {
       columns: process.stdout.columns,
       env: process.env,
     });
+    const lastRecorded = last && describeEntry(last);
+    const target = args.demo ? ' --demo' : args.path ? ` ${shellArg(args.path)}` : '';
     process.stdout.write(
-      renderReport(report, { fixFile, lastRecorded: last && describeEntry(last), banner: showBanner }),
+      short
+        ? renderShortReport(report, { fixFile, lastRecorded, banner: showBanner, target, demo: args.demo })
+        : renderReport(report, { fixFile, lastRecorded, banner: showBanner }),
     );
   }
   if (recorded) (args.json ? process.stderr : process.stdout).write(`  ${dim(recorded)}\n\n`);

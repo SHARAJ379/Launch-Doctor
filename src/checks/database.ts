@@ -177,6 +177,13 @@ export const databaseCheck: Check = {
           id: 'supabase-rls-missing',
           severity: 'critical',
           title: `${plural(missing.length, 'Supabase table')} without Row Level Security: ${names.join(', ')}${more}`,
+          display: {
+            title:
+              missing.length === 1
+                ? `Anyone can read, change or delete every row in the ${names[0]} table`
+                : `Anyone can read, change or delete every row in ${missing.length} tables (${names.slice(0, 3).join(', ')}${missing.length > 3 ? ', ...' : ''})`,
+            reason: 'Row Level Security is off',
+          },
           why: 'Your Supabase public (anon) key is inside your website, which is normal. But without Row Level Security, anyone holding that key can read, change or delete every row in these tables.',
           location: missing[0]!.loc,
           fixPrompt:
@@ -193,6 +200,10 @@ export const databaseCheck: Check = {
           id: 'supabase-open-policy',
           severity: 'critical',
           title: `Supabase policy "${p.name}" lets anyone change the ${p.table} table`,
+          display: {
+            title: `Anyone can add, edit or delete rows in the ${p.table} table`,
+            reason: `policy "${p.name}" allows it with (true)`,
+          },
           why: 'This policy uses "true" as its rule, so anyone (even people who are not signed in) can add, edit or delete rows. That is as bad as having no Row Level Security at all.',
           location: p.loc,
           fixPrompt:
@@ -258,6 +269,10 @@ export const databaseCheck: Check = {
         out.findings.push({
           id: 'supabase-storage-open-write',
           severity: p.signedIn || p.insertOnly ? 'warning' : 'critical',
+          display: {
+            title: `${p.signedIn ? 'Any signed-in user' : 'Anyone'} can ${what} ${scope}`,
+            reason: p.insertOnly ? 'uploads need no sign-in' : `policy "${p.name}" doesn't check who owns a file`,
+          },
           title: `Supabase Storage policy "${p.name}" lets ${who.replace(/,$/, '')} ${what} ${scope}`,
           why: p.insertOnly
             ? 'Signed-out visitors can upload as many files as they like: your storage bill grows, and your bucket can be used to host spam or malware under your domain.'
@@ -316,6 +331,15 @@ export const databaseCheck: Check = {
           id: 'firebase-open-rules',
           severity: 'critical',
           title: testMode ? 'Firebase is still in "test mode"' : 'Firebase rules let anyone write to your database',
+          display: testMode
+            ? {
+                title: 'Anyone can read and change all your data: Firebase is in test mode',
+                reason: 'and the app stops working when the date runs out',
+              }
+            : {
+                title: 'Anyone can change or delete your data: Firebase rules allow it',
+                reason: 'writes need no sign-in',
+              },
           why: testMode
             ? 'Test-mode rules let anyone on the internet read and change all your data until the date runs out — then your app suddenly stops working for everyone.'
             : 'These rules allow anyone, even people who are not signed in, to change or delete your data.',
@@ -383,6 +407,12 @@ export const databaseCheck: Check = {
         out.findings.push({
           id: 'appwrite-open-permission',
           severity: createOnly ? 'warning' : 'critical',
+          display: {
+            title: createOnly
+              ? `Anyone can fill your Appwrite collection with junk: ${who} can create documents`
+              : `Anyone can ${action === 'write' ? 'change and delete' : action} your Appwrite data`,
+            reason: `permission is granted to "${m.match[2]}"`,
+          },
           title: createOnly
             ? `Appwrite lets ${who} create documents (${action} for ${m.match[2]})`
             : `Appwrite lets ${who} ${action === 'write' ? 'change and delete' : action} your data`,

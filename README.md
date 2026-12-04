@@ -46,7 +46,7 @@ Requires Node.js 22 or newer. That is the version range the automated tests cove
 
 ## Example output
 
-This is the `--demo` report, shortened. On a real project the last line tells you where `LAUNCH_FIXES.md` was saved (the demo doesn't write it). The banner at the top only appears in an interactive terminal; in a pipe, in CI or with `--no-banner` the report starts at the "Launch Doctor" line.
+This is the `--demo` report. It shows the verdict, a Security grade and a Launch readiness grade, the three things to fix first, and what to do next. `--verbose` prints the full report with every category and every finding (`--ci`, `--changed`, `--staged`, `--pr-comment` and `scan <url>` always print the full report). On a real project, the Next lines also point to `LAUNCH_FIXES.md`, which starts with one prompt for all the critical problems. The banner only appears in an interactive terminal; in a pipe, in CI or with `--no-banner` the report starts at the "Launch Doctor" line.
 
 ```
   ██╗      █████╗ ██╗   ██╗███╗   ██╗ ██████╗██╗  ██╗
@@ -62,35 +62,37 @@ This is the `--demo` report, shortened. On a real project the last line tells yo
   ██║  ██║██║   ██║██║        ██║   ██║   ██║██╔══██╗
   ██████╔╝╚██████╔╝╚██████╗   ██║   ╚██████╔╝██║  ██║
   ╚═════╝  ╚═════╝  ╚═════╝   ╚═╝    ╚═════╝ ╚═╝  ╚═╝
-  Launch Doctor v0.4.1
-  Checked my-weekend-saas · 13 files · Vite, React, Supabase, Stripe, OpenAI
+  Launch Doctor v0.4.1 · my-weekend-saas · 13 files · Vite, React, Supabase +2
 
-  Overall grade  F   Not ready to launch: fix 6 critical issues first
+  NOT READY TO LAUNCH: 6 critical problems
 
-  F  Secrets & keys       2 critical · 1 to fix · 1 to check
-  F  Database & backups   2 critical · 1 to check
-  B  Access control       1 to fix · 1 to check
-  F  Payments             1 critical · 2 to check
-  F  AI & API costs       1 critical · 1 to fix · 1 to check
-  B  Email delivery       1 to fix · 3 to check
-  C  Errors & monitoring  2 to fix · 2 to check
-  D  Legal & trust        5 to fix
-  D  First impressions    5 to fix · 3 to check
+  Security          F   6 critical · 3 warnings
+  Launch readiness  D   13 polish items
 
-  MUST FIX BEFORE LAUNCH (6)
+  FIX THESE FIRST
 
-  [CRITICAL] Stripe live secret key is written directly in your code
-      src/lib/stripe.ts:1
-      This file is sent to every visitor's browser, so anyone can copy the key
-      (sk_live_…exe9) and use your account.
+  1. Anyone can use your Stripe account: the live secret key is in your code
+     src/lib/stripe.ts:1  sent to every visitor's browser
+     Rotate the key first: https://dashboard.stripe.com/apikeys
 
-  [CRITICAL] Secret exposed through the public variable VITE_OPENAI_API_KEY
-      .env:3
-      Anything starting with VITE_ gets copied into your website's JavaScript,
-      so every visitor can read it. That prefix is only for values that are safe
-      to be public.
-  ...
+  2. Anyone can run up your OpenAI bill: the key is public in your website
+     .env:3  VITE_OPENAI_API_KEY is copied into your site's JavaScript
+     Rotate the key first: https://platform.openai.com/api-keys
+
+  3. Anyone can read, change or delete every row in the profiles table
+     supabase/migrations/20260101000000_init.sql:1  Row Level Security is off
+
+  Also: 3 more critical · 3 warnings · 13 polish items · 14 to check yourself
+
+  Next
+    npx launch-doctor prompt 1 --demo --copy   copy the fix prompt for 1
+    npx launch-doctor --demo --verbose         the full report
+    On your own project, every fix prompt is saved to LAUNCH_FIXES.md.
+
+  Wrong finding? https://github.com/SHARAJ379/Launch-Doctor/issues
 ```
+
+`npx launch-doctor prompt 1 --copy` puts fix prompt 1 on the clipboard and tells you which finding it is for. In an empty folder, or in a project in a language the checks don't read (Rust, Java, .NET and so on), Launch Doctor explains that instead of showing a grade.
 
 ## Project workflow
 
@@ -261,12 +263,15 @@ npx launch-doctor hook <claude|cursor>
 | `--changed` | off | Only report on files changed since the last commit (edited, staged or new). Fast, for hooks. See [Hooks and fast mode](#hooks-and-fast-mode) |
 | `--staged` | off | Only report on files staged for the next commit. For a pre-commit hook |
 | `--demo` | off | Scan a built-in sample app full of mistakes |
+| `--verbose` | off | Show the full report: every category and every finding (the default is a short summary with the three things to fix first) |
+| `--copy` | off | With `prompt <n>`, copy the fix prompt to the clipboard (with clip, pbcopy, wl-copy or xclip; without one, it prints the prompt and says so) |
 | `--no-banner` | off | Don't print the ASCII banner. It only shows on a full scan (a folder, `--demo` or `scan <url>`) in an interactive terminal at least 53 columns wide, and never with `--json`, `--ci`, `--sarif`, `--out`, `--changed`, `--staged` or `--pr-comment`, or when `CI` or `GITHUB_ACTIONS` is set |
 | `-h`, `--help` | | Show help |
 | `-v`, `--version` | | Show the version |
 | `init [folder]` | `.` | Create `.launchdoctorignore` and `.github/workflows/launch-doctor.yml` (never overwrites) |
 | `init --hooks` | `.` | Set up the Claude Code, Cursor and git pre-commit hooks (merges into existing files, never overwrites) |
 | `init --monitor` | `.` | Create `.github/workflows/launch-doctor-monitor.yml`, which re-checks the project every week (see [Scheduled monitoring](#scheduled-monitoring)). Never overwrites |
+| `prompt <n> [folder]` | `.` | Print fix prompt n: the numbers in the report and in `LAUNCH_FIXES.md`. Add `--copy` to put it on the clipboard, `--demo` for the sample app |
 | `grades [folder]` | `.` | Show the grades saved with `--record`, newest first (`--json` for the raw list) |
 | `hook <claude|cursor>` | | What the Claude Code and Cursor hooks run. Reads the tool's JSON from stdin; you don't run it yourself |
 | `scan <url>` | | Check your deployed site from the outside (see [Live site scan](#live-site-scan)) |

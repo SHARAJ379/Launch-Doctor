@@ -7,6 +7,7 @@ import { createDemoProject } from '../src/demo.js';
 import { renderFixes } from '../src/fixes.js';
 import { runDoctor } from '../src/index.js';
 import { renderReport } from '../src/report.js';
+import { renderShortReport } from '../src/short-report.js';
 
 const EMOJI = /\p{Extended_Pictographic}/u;
 
@@ -19,6 +20,7 @@ function assertNoEmoji(label: string, text: string) {
 test('the demo report has no emojis in terminal, LAUNCH_FIXES.md or JSON output', async () => {
   const report = await runDoctor(createDemoProject(), { offline: true, useGit: false });
   assertNoEmoji('terminal report', renderReport(report, { fixFile: 'LAUNCH_FIXES.md' }));
+  assertNoEmoji('short terminal report', renderShortReport(report, { fixFile: 'LAUNCH_FIXES.md', banner: true }));
   assertNoEmoji('LAUNCH_FIXES.md', renderFixes(report));
   assertNoEmoji('JSON report', JSON.stringify(report, null, 2));
 });
