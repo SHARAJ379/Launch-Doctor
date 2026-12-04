@@ -15,7 +15,7 @@ Contents
 8. [Risks](#8-risks)
 9. [Decisions](#9-decisions)
 
-What comes after 0.5.0 (milestones M1 to M8) is in [roadmap.md](roadmap.md).
+What comes after 0.5.0 (milestones M1 to M13) is in [roadmap.md](roadmap.md).
 10. [Appendix: where today's code goes](#appendix-where-todays-code-goes)
 
 ## 1. Summary
