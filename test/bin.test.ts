@@ -23,10 +23,7 @@ test('an old Node gets one clear message and exit code 1', () => {
     const res = runAs(old);
     assert.equal(res.status, 1, old);
     assert.equal(res.stdout, '');
-    assert.match(
-      res.stderr,
-      new RegExp(`needs Node\.js 22 or newer, but this is Node\.js ${old.replace(/\./g, '\.')}\.`),
-    );
+    assert.ok(res.stderr.includes(`needs Node.js 22 or newer, but this is Node.js ${old}.`), res.stderr);
     assert.match(res.stderr, /https:\/\/nodejs\.org\/en\/download/);
     assert.match(res.stderr, /nvm install 22 \(or fnm install 22\)/);
   }
