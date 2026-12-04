@@ -35,6 +35,34 @@ export function fingerprint(ctx: ProjectContext, f: Finding): string {
   return `${f.id}|${file}|${hash}`;
 }
 
+/** The text of a finding's line with whitespace collapsed, or '' when it has no line. */
+export function lineContext(ctx: ProjectContext, f: Finding): string {
+  const file = f.location?.file;
+  const line = f.location?.line;
+  if (!file || !line) return '';
+  return (ctx.file(file)?.content.split(/\r?\n/)[line - 1] ?? '').trim().replace(/\s+/g, ' ');
+}
+
+/** A short stable id from the rule id, the file and the line's text. */
+export function findingRef(id: string, file: string, context: string): string {
+  return createHash('sha256').update(`${id}\n${file}\n${context}`).digest('hex').slice(0, 8);
+}
+
+/**
+ * Give every finding its ref. Two findings that would get the same one (same rule, same file, no line) are told
+ * apart by their order, which is stable because the checks run in a fixed order.
+ */
+export function assignRefs(findings: Finding[], contextOf: (f: Finding) => string): void {
+  const seen = new Map<string, number>();
+  for (const f of findings) {
+    const file = f.location?.file ?? '';
+    const base = findingRef(f.id, file, contextOf(f));
+    const n = seen.get(base) ?? 0;
+    seen.set(base, n + 1);
+    f.ref = n ? findingRef(f.id, file, `${contextOf(f)}\n#${n}`) : base;
+  }
+}
+
 /**
  * Fingerprints in the project's baseline file, or null if there is none (or it can't be read).
  * With `configFrom`, the file is read from that git ref instead of the working folder.

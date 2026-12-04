@@ -24,6 +24,12 @@ export interface Finding {
   /** True when this finding is in .launchdoctor-baseline.json (an existing, accepted issue). */
   baseline?: boolean;
   /**
+   * A short id for this one finding ("3f9a1c2b"), the same on every scan while the finding is unchanged: a hash of the
+   * rule id, the file and the text of its line (whitespace collapsed), so it survives the line moving. Set by
+   * runDoctor and runLiveScan. Used by `prompt`, `explain` and the MCP tools.
+   */
+  ref?: string;
+  /**
    * How the short terminal report shows this finding. Display only: ids, titles, fingerprints and
    * baselines never use it. Absent for most warnings, which then show their title and the start of `why`.
    */

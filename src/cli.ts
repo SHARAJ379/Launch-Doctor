@@ -1,12 +1,23 @@
 #!/usr/bin/env node
-import { appendFileSync, existsSync, rmSync, statSync } from 'node:fs';
+import { appendFileSync, existsSync, statSync } from 'node:fs';
 import { isAbsolute, join, relative, resolve } from 'node:path';
+import { shouldShowBanner } from './banner.js';
 import { applyBaseline, BASELINE_FILE, loadBaseline, writeBaseline } from './baseline.js';
-import { type ChangeMode, changedFiles } from './changed.js';
-import { createDemoProject, removeOnSignal } from './demo.js';
+import type { ChangeMode } from './changed.js';
+import {
+  CoreError,
+  changedPaths,
+  findFinding,
+  gradeHistory,
+  projectRoot,
+  promptNumber,
+  scan as scanProject,
+  withDemo,
+} from './core.js';
+import { removeOnSignal } from './demo.js';
 import { renderFixes } from './fixes.js';
-import { explainGitHubError, postPrFeedback, prContextFromEnv } from './github.js';
 import { git } from './git.js';
+import { explainGitHubError, postPrFeedback, prContextFromEnv } from './github.js';
 import { failingFindings } from './grade.js';
 import {
   BADGE_FILE,
@@ -18,16 +29,15 @@ import {
   recordGrade,
   renderGradeTable,
 } from './grades.js';
-import { shouldShowBanner } from './banner.js';
 import { DEFAULT_HISTORY_DEPTH } from './history.js';
 import { type HookKind, runHook } from './hook.js';
 import { pinnedPackage, setupHooks, upgradeHooks } from './hooks-setup.js';
-import { CATEGORY_IDS, runDoctor } from './index.js';
+import { CATEGORY_IDS } from './index.js';
 import { badgeUrl, GRADES_BRANCH, githubRepo, runInit } from './init.js';
 import { runLiveScan } from './live.js';
 import { runMcpServer } from './mcp.js';
 import { assertConfigRef } from './project.js';
-import { copyToClipboard, promptFor, unsupportedLanguage } from './prompt.js';
+import { copyToClipboard, unsupportedLanguage } from './prompt.js';
 import { bold, dim, renderReport } from './report.js';
 import { writeRegularFile } from './safe-fs.js';
 import { renderSarif } from './sarif.js';
@@ -238,6 +248,16 @@ function cleanDomain(input: string): string {
   return domain;
 }
 
+/** Run a core call; a CoreError (folder not found, not a git repository...) becomes the usual usage error. */
+function core<T>(fn: () => T): T {
+  try {
+    return fn();
+  } catch (err) {
+    if (err instanceof CoreError) fail(err.message);
+    throw err;
+  }
+}
+
 function fail(message: string): never {
   process.stderr.write(`launch-doctor: ${message}\n`);
   process.exit(2);
@@ -315,9 +335,7 @@ function grades(argv: string[]): void {
   const extra = rest.filter((a) => a.startsWith('-'));
   if (extra.length) fail(`grades only takes --json (got ${extra.join(' ')})`);
   if (rest.length > 1) fail('grades takes at most one folder');
-  const root = resolve(rest[0] ?? '.');
-  if (!existsSync(root) || !statSync(root).isDirectory()) fail(`Folder not found: ${root}`);
-  const entries = loadGrades(root);
+  const entries = core(() => gradeHistory(rest[0] ?? '.'));
   if (json) process.stdout.write(`${JSON.stringify(entries, null, 2)}\n`);
   else process.stdout.write(renderGradeTable(entries));
 }
@@ -555,7 +573,7 @@ const PROMPT_HELP = `
 
 /** `launch-doctor prompt <n> [folder] [--copy]`: print (or copy) one fix prompt. */
 async function prompt(argv: string[]): Promise<void> {
-  let n: number | undefined;
+  let n: string | undefined;
   let folder: string | undefined;
   let copy = false;
   let demo = false;
@@ -577,34 +595,31 @@ async function prompt(argv: string[]): Promise<void> {
     } else if (a.startsWith('--domain=')) domain = cleanDomain(a.slice(9));
     else if (a.startsWith('-')) fail(`Unknown option ${a}. Run "launch-doctor prompt --help" to see the options.`);
     else if (n === undefined) {
-      if (!/^\d+$/.test(a) || Number(a) < 1) fail(`prompt needs a prompt number (1 or more), not "${a}"`);
-      n = Number(a);
+      // A fix-prompt number (1, 2...) or a finding's id from the report (8 letters and digits).
+      if (!(/^\d+$/.test(a) && Number(a) >= 1) && !/^[0-9a-f]{8}$/i.test(a)) {
+        fail(`prompt needs a prompt number (1 or more) or a finding id, not "${a}"`);
+      }
+      n = a;
     } else if (!folder) folder = a;
     else fail(`Unexpected argument ${a}`);
   }
   if (n === undefined) fail('prompt needs a number, for example: npx launch-doctor prompt 1 --copy');
   if (demo && folder) fail('--demo uses a built-in sample app, so leave out the folder');
 
-  let root = resolve(folder ?? '.');
-  if (demo) {
-    root = createDemoProject();
-    offline = true;
-  } else if (!existsSync(root) || !statSync(root).isDirectory()) fail(`Folder not found: ${root}`);
-  let report: Report;
-  try {
-    report = await runDoctor(root, { offline, domain });
-  } finally {
-    if (demo) rmSync(root, { recursive: true, force: true });
-  }
+  const request = (root: string) => scanProject({ root, offline: demo || offline, domain });
+  const report = demo ? await withDemo(request) : await request(core(() => projectRoot(folder ?? '.')));
   const total = report.counts.critical + report.counts.warning + report.counts.baseline;
-  const finding = promptFor(report, n!);
+  const finding = findFinding(report, n!);
   if (!finding) {
     fail(
-      total
-        ? `There ${total === 1 ? 'is only 1 fix prompt' : `are only ${total} fix prompts`}, so there is no prompt ${n}.`
-        : 'There are no fix prompts: Launch Doctor found nothing to fix.',
+      !/^\d+$/.test(n!)
+        ? `No finding with id ${n} in this project (ids come from the report; they change when the line changes).`
+        : total
+          ? `There ${total === 1 ? 'is only 1 fix prompt' : `are only ${total} fix prompts`}, so there is no prompt ${n}.`
+          : 'There are no fix prompts: Launch Doctor found nothing to fix.',
     );
   }
+  n = String(promptNumber(report, finding!));
   const title = finding!.display?.title ?? finding!.title;
   if (copy) {
     if (copyToClipboard(finding!.fixPrompt)) {
@@ -635,22 +650,14 @@ async function main(): Promise<void> {
     return;
   }
 
-  let stopDemoCleanup: (() => void) | undefined;
   if (args.demo) {
     if (args.path) fail('--demo scans a built-in sample app, so leave out the folder');
-    // Ctrl+C mid-scan would otherwise skip the finally below and leave the folder in the temp directory.
-    let demoDir: string | undefined;
-    stopDemoCleanup = removeOnSignal(() => demoDir);
-    demoDir = createDemoProject();
-    args.path = demoDir;
     args.offline = true;
     if (!args.out) args.writeFile = false;
-    if (!args.json)
-      process.stdout.write(`\n  ${dim('Demo: scanning a sample app with the usual weekend-project mistakes…')}\n`);
   }
 
-  const root = resolve(args.path ?? '.');
-  if (!existsSync(root) || !statSync(root).isDirectory()) fail(`Folder not found: ${root}`);
+  // The demo's folder is only known once the core creates it.
+  let root = args.demo ? '' : core(() => projectRoot(args.path ?? '.'));
 
   if (args.record) {
     // A recorded grade is compared with the next one, so it has to be for the whole project.
@@ -659,6 +666,7 @@ async function main(): Promise<void> {
   }
 
   if (args.configFrom) {
+    if (args.demo) fail('--config-from needs a real project folder, not --demo');
     if (args.updateBaseline)
       fail('--config-from reads the baseline from git, so it cannot be used with --update-baseline');
     try {
@@ -680,9 +688,8 @@ async function main(): Promise<void> {
     ] as const) {
       if (on) fail(`${flag} reports on some files only, so it can't be used with ${name}`);
     }
-    const files = changedFiles(root, args.changeMode);
-    if (!files) fail(`${flag} needs a folder inside a git repository`);
-    onlyFiles = files;
+    const mode = args.changeMode;
+    onlyFiles = core(() => changedPaths(root, mode));
     // A partial report must not overwrite LAUNCH_FIXES.md, which describes the whole project.
     if (!args.out) args.writeFile = false;
   }
@@ -691,9 +698,9 @@ async function main(): Promise<void> {
   const short = !args.verbose && !args.json && !args.ci && !args.changeMode && !args.prComment;
   const progress = short && process.stdout.isTTY ? progressLine() : undefined;
 
-  let report: Report;
-  try {
-    report = await runDoctor(root, {
+  const request = (dir: string) =>
+    scanProject({
+      root: dir,
       onProgress: progress?.update,
       offline: args.offline,
       domain: args.domain,
@@ -702,16 +709,26 @@ async function main(): Promise<void> {
       // When updating, start from scratch so every current finding is saved.
       baseline: args.baseline && !args.updateBaseline,
       configFrom: args.configFrom,
-      history: args.history ? { depth: args.historyDepth } : undefined,
+      history: args.history ? args.historyDepth : undefined,
       onlyFiles,
     });
+  let report: Report;
+  // Ctrl+C mid-scan would otherwise leave the demo folder in the temp directory, so the handler goes in first.
+  let demoDir: string | undefined;
+  const stopDemoCleanup = args.demo ? removeOnSignal(() => demoDir) : undefined;
+  try {
+    report = args.demo
+      ? await withDemo(request, (dir) => {
+          root = demoDir = dir;
+          if (!args.json)
+            process.stdout.write(
+              `\n  ${dim('Demo: scanning a sample app with the usual weekend-project mistakes…')}\n`,
+            );
+        })
+      : await request(root);
   } finally {
     progress?.clear();
-    // The demo project lives in a temp folder; always clean it up, even if the scan throws.
-    if (args.demo) {
-      rmSync(root, { recursive: true, force: true });
-      stopDemoCleanup?.();
-    }
+    stopDemoCleanup?.();
   }
 
   if (report.filesScanned === 0) {
