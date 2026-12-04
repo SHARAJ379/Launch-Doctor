@@ -1,4 +1,4 @@
-import type { CategoryResult, CheckOutput, Finding, Grade, Report, Severity } from './types.js';
+import type { CategoryResult, CheckOutput, Finding, Grade, GroupGrade, Report, Severity } from './types.js';
 import { plural } from './util.js';
 
 const CRITICAL_COST = 50;
@@ -47,6 +47,20 @@ export function overall(categories: CategoryResult[]) {
         : 'Looks ready to launch';
 
   return { score, grade: toGrade(score), verdict, counts: { critical, warning, manual, baseline: 0 } };
+}
+
+/** The two headline grades: the categories each one covers. */
+export const GRADE_GROUPS = {
+  security: ['secrets', 'database', 'access', 'payments', 'costs'],
+  launch: ['email', 'monitoring', 'legal', 'first-impressions'],
+} as const;
+
+/** One group's grade, with the same rules as the overall grade. Null when none of its categories applied. */
+export function groupGrade(categories: CategoryResult[], ids: readonly string[]): GroupGrade {
+  const group = categories.filter((c) => ids.includes(c.id));
+  if (!group.some((c) => c.applicable && c.score !== null)) return { score: null, grade: null };
+  const { score, grade } = overall(group);
+  return { score, grade };
 }
 
 /** New findings at or above a severity level: the ones that should fail a CI run. Baseline findings don't count. */

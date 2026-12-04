@@ -28,9 +28,20 @@ test('prints a readable report and writes LAUNCH_FIXES.md', () => {
   const res = run([dir, '--offline']);
   assert.equal(res.status, 0, res.stderr);
   assert.match(res.stdout, /Launch Doctor/);
-  assert.match(res.stdout, /Overall grade/);
-  assert.match(res.stdout, /MUST FIX BEFORE LAUNCH/);
-  assert.match(res.stdout, /Stripe live secret key/);
+  // The default is the short report: verdict, two grades, the first three fixes, next steps.
+  assert.match(res.stdout, /NOT READY TO LAUNCH: \d+ critical problems?/);
+  assert.match(res.stdout, /Security\s+F/);
+  assert.match(res.stdout, /FIX THESE FIRST/);
+  assert.match(res.stdout, /Anyone can use your Stripe account: the live secret key is in your code/);
+  assert.match(res.stdout, /Rotate the key first: https:\/\/dashboard\.stripe\.com\/apikeys/);
+  assert.match(res.stdout, /LAUNCH_FIXES\.md\s+every fix prompt/);
+  assert.doesNotMatch(res.stdout, /MUST FIX BEFORE LAUNCH/);
+
+  // --verbose is the full report.
+  const full = run([dir, '--offline', '--no-file', '--verbose']).stdout;
+  assert.match(full, /Overall grade/);
+  assert.match(full, /MUST FIX BEFORE LAUNCH/);
+  assert.match(full, /Stripe live secret key/);
 
   const fixes = join(dir, 'LAUNCH_FIXES.md');
   assert.ok(existsSync(fixes));
@@ -38,6 +49,8 @@ test('prints a readable report and writes LAUNCH_FIXES.md', () => {
   assert.match(md, /# Launch Doctor fixes for cli-app/);
   assert.match(md, /Prompt to paste/);
   assert.match(md, /Or fix everything in one go/);
+  assert.ok(md.indexOf('## Fix the critical problems first') < md.indexOf('## How to use this file'));
+  assert.match(md, /Fix them one at a time, then tell me what you changed/);
   assert.ok(!md.includes('Q7wZp2Lk9VtR4mXc8Bn3Hs6Jd'), 'full secret must not be written to the fixes file');
 });
 
@@ -133,7 +146,7 @@ test('--only and --skip choose categories; skipped ones do not count toward the 
   assert.equal(byId(skip, 'payments').skipped, true);
   assert.equal(byId(skip, 'database').skipped, undefined);
 
-  const text = run([leaky(), '--offline', '--no-file', '--only', 'secrets']).stdout;
+  const text = run([leaky(), '--offline', '--no-file', '--verbose', '--only', 'secrets']).stdout;
   assert.match(text, /Payments\s+skipped/);
 
   const bad = run([leaky(), '--only', 'secrets,nope']);

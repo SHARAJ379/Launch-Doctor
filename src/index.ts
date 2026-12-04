@@ -8,7 +8,7 @@ import { legalCheck } from './checks/legal.js';
 import { monitoringCheck } from './checks/monitoring.js';
 import { paymentsCheck } from './checks/payments.js';
 import { secretsCheck } from './checks/secrets.js';
-import { overall, scoreCategory, toGrade } from './grade.js';
+import { GRADE_GROUPS, groupGrade, overall, scoreCategory, toGrade } from './grade.js';
 import { scanHistory } from './history.js';
 import { ProjectContext } from './project.js';
 import { sanitizeReport } from './sanitize.js';
@@ -81,6 +81,7 @@ export async function runDoctor(root: string, options: Options = {}): Promise<Re
       });
       continue;
     }
+    options.onProgress?.(check.name);
     let out: CheckOutput;
     try {
       out = await check.run(ctx);
@@ -158,6 +159,10 @@ export async function runDoctor(root: string, options: Options = {}): Promise<Re
     ...(ctx.nestedRepos.length ? { nestedRepos: ctx.nestedRepos } : {}),
     ...(options.onlyFiles ? { partial: { files: options.onlyFiles } } : {}),
     ...summary,
+    grades: {
+      security: groupGrade(categories, GRADE_GROUPS.security),
+      launch: groupGrade(categories, GRADE_GROUPS.launch),
+    },
     categories,
     generatedAt: new Date().toISOString(),
   };

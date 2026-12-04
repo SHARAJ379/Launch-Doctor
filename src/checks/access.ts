@@ -719,6 +719,10 @@ export const accessCheck: Check = {
       out.findings.push({
         id: 'user-metadata-role',
         severity: inBrowser ? 'warning' : 'critical',
+        display: {
+          title: `Any user can give themselves extra rights: "${mf.key}" is read from ${field}`,
+          reason: `every user can edit ${field}`,
+        },
         title: mf.sql
           ? `A database rule trusts user_metadata, which every user can edit (${mf.file.path})`
           : `"${mf.key}" is read from ${field}, which every user can edit`,
@@ -902,6 +906,10 @@ export const accessCheck: Check = {
           id: 'jwt-none-algorithm',
           severity: 'critical',
           title: `Tokens with no signature ("none" algorithm) are accepted (${f.path})`,
+          display: {
+            title: 'Anyone can sign in as any user: tokens with no signature are accepted',
+            reason: 'the "none" algorithm is allowed',
+          },
           why: 'With the "none" algorithm a token needs no signature at all, so anyone can write their own token and sign in as any user, including an admin.',
           location: l,
           fixPrompt: `In ${where(l)} my JWT code allows the "none" algorithm. Please remove it and only allow the one algorithm my tokens are actually signed with (for example HS256 or RS256), and reject every other token.`,

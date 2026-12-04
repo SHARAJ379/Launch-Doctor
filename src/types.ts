@@ -23,6 +23,26 @@ export interface Finding {
   fingerprint?: string;
   /** True when this finding is in .launchdoctor-baseline.json (an existing, accepted issue). */
   baseline?: boolean;
+  /**
+   * How the short terminal report shows this finding. Display only: ids, titles, fingerprints and
+   * baselines never use it. Absent for most warnings, which then show their title and the start of `why`.
+   */
+  display?: FindingDisplay;
+}
+
+export interface FindingDisplay {
+  /** Consequence first: "Anyone can use your Stripe account: the live secret key is in your code". */
+  title: string;
+  /** A few words shown after file:line: "sent to every visitor's browser". */
+  reason?: string;
+  /** For a leaked key: where to revoke it (a link to the provider's key page, or the menu path). */
+  rotate?: string;
+}
+
+/** A grade for a group of categories (see GRADE_GROUPS), computed with the same rules as the overall grade. */
+export interface GroupGrade {
+  score: number | null;
+  grade: Grade | null;
 }
 
 /** Something we can't see from the code, so the user has to check it. */
@@ -88,6 +108,8 @@ export interface Report {
   partial?: { files: string[] };
   score: number;
   grade: Grade;
+  /** Security and Launch readiness grades, shown in the terminal report. Absent for a live site scan. */
+  grades?: { security: GroupGrade; launch: GroupGrade };
   verdict: string;
   /** baseline: how many findings matched .launchdoctor-baseline.json. */
   counts: { critical: number; warning: number; manual: number; baseline: number };
@@ -125,4 +147,6 @@ export interface Options {
   configFrom?: string;
   /** Also scan git history for removed keys (opt-in). depth = how many commits. */
   history?: { depth: number };
+  /** Called before each category is checked, with its name (for a progress line). */
+  onProgress?: (step: string) => void;
 }

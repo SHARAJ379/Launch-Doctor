@@ -1,5 +1,5 @@
 import { isCodeFile, isEnvPath, isRealEnvPath, type Match, type ProjectContext, type SourceFile } from '../project.js';
-import type { Check, Finding, Location, Severity } from '../types.js';
+import type { Check, Finding, FindingDisplay, Location, Severity } from '../types.js';
 import { decodeJwtPayload, lineTextAt, looksLikePlaceholder, mask } from '../util.js';
 import { at, emptyOutput, where } from './common.js';
 
@@ -253,6 +253,151 @@ export function matchKeys(text: string): KeyMatch[] {
 
 export type { KeyPattern };
 
+/**
+ * How the short terminal report names a leaked key: what someone can do with it, then where it is.
+ * url: the provider's page for revoking keys (the menu path in `rotate` is used when there is none).
+ */
+const KEY_DISPLAY: Record<string, { title: string; url?: string }> = {
+  'stripe-live-key': {
+    title: 'Anyone can use your Stripe account: the live secret key is in your code',
+    url: 'https://dashboard.stripe.com/apikeys',
+  },
+  'stripe-test-key': {
+    title: 'Anyone can use your Stripe test account: the test secret key is in your code',
+    url: 'https://dashboard.stripe.com/test/apikeys',
+  },
+  'anthropic-key': {
+    title: 'Anyone can run up your Anthropic bill: the API key is in your code',
+    url: 'https://console.anthropic.com/settings/keys',
+  },
+  'openrouter-key': {
+    title: 'Anyone can run up your OpenRouter bill: the API key is in your code',
+    url: 'https://openrouter.ai/settings/keys',
+  },
+  'openai-key': {
+    title: 'Anyone can run up your OpenAI bill: the API key is in your code',
+    url: 'https://platform.openai.com/api-keys',
+  },
+  'supabase-secret-key': {
+    title: 'Anyone can read and delete all your Supabase data: the secret key is in your code',
+    url: 'https://supabase.com/dashboard/project/_/settings/api-keys',
+  },
+  'stripe-webhook-secret': {
+    title: 'Anyone can fake Stripe payment events: the webhook secret is in your code',
+    url: 'https://dashboard.stripe.com/webhooks',
+  },
+  'groq-key': {
+    title: 'Anyone can run up your Groq bill: the API key is in your code',
+    url: 'https://console.groq.com/keys',
+  },
+  'huggingface-token': {
+    title: 'Anyone can use your Hugging Face account: the token is in your code',
+    url: 'https://huggingface.co/settings/tokens',
+  },
+  'aws-key': {
+    title: 'Anyone can use your AWS account: the access key is in your code',
+    url: 'https://console.aws.amazon.com/iam/home#/security_credentials',
+  },
+  'github-token': {
+    title: 'Anyone can use your GitHub account: the token is in your code',
+    url: 'https://github.com/settings/tokens',
+  },
+  'slack-token': {
+    title: 'Anyone can post as your Slack app: the token is in your code',
+    url: 'https://api.slack.com/apps',
+  },
+  'sendgrid-key': {
+    title: 'Anyone can send email as you: the SendGrid API key is in your code',
+    url: 'https://app.sendgrid.com/settings/api_keys',
+  },
+  'resend-key': {
+    title: 'Anyone can send email as you: the Resend API key is in your code',
+    url: 'https://resend.com/api-keys',
+  },
+  'private-key': { title: 'Anyone can use your private key: it is in your code' },
+  'paddle-live-key': { title: 'Anyone can use your Paddle account: the live API key is in your code' },
+  'paddle-sandbox-key': { title: 'Anyone can use your Paddle sandbox: the API key is in your code' },
+  'convex-deploy-key': {
+    title: 'Anyone can deploy to your Convex backend: the deploy key is in your code',
+    url: 'https://dashboard.convex.dev',
+  },
+  'appwrite-api-key': { title: 'Anyone can read and change your Appwrite data: the API key is in your code' },
+  'clerk-secret-key': {
+    title: 'Anyone can manage your users: the Clerk secret key is in your code',
+    url: 'https://dashboard.clerk.com/last-active?path=api-keys',
+  },
+  'clerk-test-secret-key': {
+    title: 'Anyone can manage your Clerk test users: the development secret key is in your code',
+    url: 'https://dashboard.clerk.com/last-active?path=api-keys',
+  },
+  'lemonsqueezy-api-key': {
+    title: 'Anyone can use your Lemon Squeezy store: the API key is in your code',
+    url: 'https://app.lemonsqueezy.com/settings/api',
+  },
+};
+
+/** Where to revoke a leaked key of this kind: the provider's key page, or the menu path to it. */
+export function rotateHint(p: KeyPattern): string {
+  return KEY_DISPLAY[p.id]?.url ?? p.rotate;
+}
+
+/** Display for a leaked key of this kind (title and where to rotate it). */
+export function keyDisplay(p: KeyPattern, reason?: string): FindingDisplay {
+  return {
+    title: KEY_DISPLAY[p.id]?.title ?? `Anyone can use your ${p.name}: it is in your code`,
+    ...(reason ? { reason } : {}),
+    rotate: rotateHint(p),
+  };
+}
+
+/**
+ * A secret in a public variable (an OpenAI key behind a VITE_ prefix, say): what it unlocks, and where to rotate
+ * it, guessed from the variable's name.
+ * The first match wins, so the more specific names come first.
+ */
+const PUBLIC_VAR_PROVIDERS: [RegExp, string, string?][] = [
+  [
+    /SERVICE_ROLE/,
+    'read and delete every row in your database',
+    'https://supabase.com/dashboard/project/_/settings/api-keys',
+  ],
+  [/DATABASE_URL|DB_URL|POSTGRES_URL|MONGODB_URI|MONGO_URI|PASSWORD|PASSWD/, 'log into your database'],
+  [/OPENAI/, 'run up your OpenAI bill', 'https://platform.openai.com/api-keys'],
+  [/ANTHROPIC|CLAUDE/, 'run up your Anthropic bill', 'https://console.anthropic.com/settings/keys'],
+  [/GEMINI/, 'run up your Google AI bill', 'https://aistudio.google.com/app/apikey'],
+  [/GROQ/, 'run up your Groq bill', 'https://console.groq.com/keys'],
+  [/OPENROUTER/, 'run up your OpenRouter bill', 'https://openrouter.ai/settings/keys'],
+  [/MISTRAL/, 'run up your Mistral bill'],
+  [/DEEPSEEK/, 'run up your DeepSeek bill'],
+  [/PERPLEXITY/, 'run up your Perplexity bill'],
+  [/REPLICATE/, 'run up your Replicate bill'],
+  [/HUGGING|HF_TOKEN/, 'use your Hugging Face account', 'https://huggingface.co/settings/tokens'],
+  [/COHERE/, 'run up your Cohere bill'],
+  [/TOGETHER/, 'run up your Together AI bill'],
+  [/ELEVENLABS/, 'run up your ElevenLabs bill'],
+  [/RESEND/, 'send email as you', 'https://resend.com/api-keys'],
+  [/SENDGRID/, 'send email as you', 'https://app.sendgrid.com/settings/api_keys'],
+  [/MAILGUN|POSTMARK/, 'send email as you'],
+  [/TWILIO/, 'send texts on your bill'],
+  [/STRIPE/, 'use your Stripe account', 'https://dashboard.stripe.com/apikeys'],
+  [/LEMON_?SQUEEZY/, 'use your Lemon Squeezy store', 'https://app.lemonsqueezy.com/settings/api'],
+  [/PADDLE/, 'use your Paddle account'],
+  [/CONVEX_DEPLOY/, 'deploy to your Convex backend', 'https://dashboard.convex.dev'],
+  [/APPWRITE/, 'read and change your Appwrite data'],
+];
+
+function publicVariableDisplay(name: string, mobile: boolean): FindingDisplay {
+  const hit = PUBLIC_VAR_PROVIDERS.find(([re]) => re.test(name));
+  const where = mobile ? 'your app' : 'your website';
+  return {
+    title: hit
+      ? `Anyone can ${hit[1]}: the key is public in ${where}`
+      : `Anyone can read a secret: it is public in ${where}`,
+    reason: mobile ? `${name} is built into your app` : `${name} is copied into your site's JavaScript`,
+    rotate: hit?.[2] ?? "in that provider's dashboard",
+  };
+}
+
 const DB_URL_RE =
   /\b(?:postgres(?:ql)?|mysql|mongodb(?:\+srv)?|rediss?):\/\/([^:\s'"`/@]+):([^@\s'"`]+)@([^\s'"`/:?,]+)/g;
 const LOCAL_HOST_RE =
@@ -344,6 +489,14 @@ function hardcodedFinding(ctx: ProjectContext, p: KeyPattern, m: Match): Finding
       ? shipped
       : `Anyone who can see your code (GitHub, collaborators, AI tools) can copy this key (${shown}) and use your account. Keys belong in environment variables.`,
     location: at(m),
+    display: keyDisplay(
+      p,
+      !client
+        ? 'visible to anyone who can see your code'
+        : ctx.isMobileFile(m.file.path)
+          ? 'built into your app'
+          : "sent to every visitor's browser",
+    ),
     fixPrompt:
       `In ${where(at(m))} there is a hard-coded ${p.name} (it starts with "${shown}"). Please:\n` +
       `1. Move it into an environment variable called ${p.envName} in my .env file and read it with process.env.${p.envName}, only in server-side code (never in browser/frontend code).\n` +
@@ -408,6 +561,10 @@ export const secretsCheck: Check = {
         title: 'Your database password is written directly in your code',
         why: 'Anyone who sees this file can log straight into your database and read, change or delete everything.',
         location: at(m),
+        display: {
+          title: 'Anyone can log into your database: the password is in your code',
+          reason: 'visible to anyone who can see this file',
+        },
         fixPrompt:
           `In ${where(at(m))} there is a database connection string with the password written in it. ` +
           `Move it into an environment variable called DATABASE_URL in .env (make sure .env is in .gitignore), ` +
@@ -440,6 +597,11 @@ export const secretsCheck: Check = {
         title: 'Supabase service_role key is written directly in your code',
         why: 'The service_role key skips all of your database security rules (RLS). Anyone who finds it can read and delete every row in every table.',
         location: at(m),
+        display: {
+          title: 'Anyone can read and delete every row: the Supabase service_role key is in your code',
+          reason: 'this key skips Row Level Security',
+          rotate: 'https://supabase.com/dashboard/project/_/settings/api-keys',
+        },
         fixPrompt:
           `In ${where(at(m))} my Supabase service_role key is hard-coded. Please remove it from the code. ` +
           `Frontend code must only use the anon (public) key. If some feature truly needs admin access, move that code into a server-only place ` +
@@ -486,6 +648,7 @@ export const secretsCheck: Check = {
             ? 'Anything starting with EXPO_PUBLIC_ is built into your app, so anyone who installs it can read it. That prefix is only for values that are safe to be public.'
             : `Anything starting with ${prefix} gets copied into your website's JavaScript, so every visitor can read it. That prefix is only for values that are safe to be public.`,
         location: loc,
+        display: publicVariableDisplay(name, prefix === 'EXPO_PUBLIC_'),
         fixPrompt:
           `My app has an environment variable called ${name} (see ${where(loc)}). Because it starts with ${prefix}, it is bundled into the browser code and anyone can read it. Please:\n` +
           `1. Rename it to a server-only name without the ${prefix} prefix.\n` +
@@ -520,6 +683,14 @@ export const secretsCheck: Check = {
             ? 'Your .env file holds your secret keys and it has been committed to git. If this repo is ever pushed to GitHub (even privately), those keys are exposed — and they stay in the git history even after you delete the file.'
             : "This .env file is saved in git. It only holds placeholders and public settings right now, so nothing has leaked, but the first real key you add to it will be uploaded with your code (and stays in git history). Keep real keys in an untracked file or in your host's settings.",
           location: { file: f.path },
+          ...(real
+            ? {
+                display: {
+                  title: `Your secret keys are in git: ${f.path} is committed`,
+                  reason: 'they stay in git history, so rotate every key in it',
+                },
+              }
+            : {}),
           fixPrompt: real
             ? `My ${f.path} file (with secret keys) is tracked by git. Please: add it to .gitignore, run "git rm --cached ${f.path}" so git stops tracking it (the file stays on my computer), ` +
               `and create a .env.example with the same variable names but no values. Then list every key inside it and tell me how to rotate each one, because they are in my git history.`
@@ -539,6 +710,14 @@ export const secretsCheck: Check = {
               ? 'The next "git add ." will upload your secret keys along with your code.'
               : 'As soon as you put this project on GitHub, your secret keys will be uploaded with it.',
           location: { file: f.path },
+          ...(ctx.gitRoot && real
+            ? {
+                display: {
+                  title: `Your secret keys will be uploaded with your code: ${f.path} is not in .gitignore`,
+                  reason: 'the next "git add ." includes it',
+                },
+              }
+            : {}),
           fixPrompt:
             `Add ${f.path} (and other .env files except .env.example) to my .gitignore so my secret keys are never committed. ` +
             `Use a pattern like ".env*" followed by "!.env.example". Then create .env.example with the same variable names but empty values.`,

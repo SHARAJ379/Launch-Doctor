@@ -28,12 +28,32 @@ function section(f: Finding, n: number): string {
   return parts.join('\n');
 }
 
+/**
+ * Every finding in fix-prompt order: critical ones first, then warnings, each in category order.
+ * Prompt n in LAUNCH_FIXES.md, `launch-doctor prompt n` and the short report's numbers all use this order.
+ */
+export function orderedFindings(report: Report): Finding[] {
+  const all = report.categories.flatMap((c) => c.findings);
+  return [...all.filter((f) => f.severity === 'critical'), ...all.filter((f) => f.severity === 'warning')];
+}
+
+/** One prompt for every critical finding, numbered like the prompts in LAUNCH_FIXES.md. */
+export function criticalPrompt(report: Report): string | null {
+  const critical = orderedFindings(report).filter((f) => f.severity === 'critical');
+  if (!critical.length) return null;
+  return (
+    `I ran Launch Doctor on my app and it found ${plural(critical.length, 'critical problem')}. ` +
+    "Fix them one at a time, then tell me what you changed. For each one, explain the change in plain English and how to test it. Don't change anything unrelated, and ask me before deleting data.\n\n" +
+    critical.map((f, i) => `${i + 1}. ${f.title}${f.location ? ` — ${shortWhere(f.location)}` : ''}`).join('\n')
+  );
+}
+
 /** A markdown file of copy-paste prompts, ordered by importance. */
 export function renderFixes(report: Report): string {
-  const all = report.categories.flatMap((c) => c.findings);
-  const critical = all.filter((f) => f.severity === 'critical');
-  const warnings = all.filter((f) => f.severity === 'warning');
-  const ordered = [...critical, ...warnings];
+  const ordered = orderedFindings(report);
+  const critical = ordered.filter((f) => f.severity === 'critical');
+  const warnings = ordered.filter((f) => f.severity === 'warning');
+  const allCritical = criticalPrompt(report);
   const manual = report.categories.flatMap((c) => c.manual);
   const date = report.generatedAt.slice(0, 10);
 
@@ -42,13 +62,25 @@ export function renderFixes(report: Report): string {
     '',
     `**Grade: ${report.grade}** · ${report.verdict} · ${plural(critical.length, 'critical issue')} · ${plural(warnings.length, 'warning')} · checked ${date}`,
     '',
+  ];
+  if (allCritical) {
+    out.push(
+      '## Fix the critical problems first',
+      '',
+      `One prompt for all ${plural(critical.length, 'critical problem')}. Paste it into your AI coding tool, then run Launch Doctor again.`,
+      '',
+      fence(allCritical),
+      '',
+    );
+  }
+  out.push(
     '## How to use this file',
     '',
     '1. Paste **one prompt at a time** into your AI coding tool (Claude Code, Cursor, Lovable, Bolt, Windsurf…).',
     '2. Read what it changed and test the app.',
     '3. Run `npx launch-doctor` again to see your new grade.',
     '',
-  ];
+  );
 
   if (ordered.length) {
     out.push(
