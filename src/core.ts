@@ -7,6 +7,7 @@ import { existsSync, rmSync, statSync } from 'node:fs';
 import { isAbsolute, relative, resolve } from 'node:path';
 import { type ChangeMode, changedFiles } from './changed.js';
 import { createDemoProject } from './demo.js';
+import { explainRule, type RuleExplanation } from './explanations.js';
 import { orderedFindings } from './fixes.js';
 import { type GradeEntry, loadGrades } from './grades.js';
 import { DEFAULT_HISTORY_DEPTH } from './history.js';
@@ -151,4 +152,70 @@ export function promptNumber(report: Report, f: Finding): number {
 /** The recorded grade history, oldest first. */
 export function gradeHistory(root: string): GradeEntry[] {
   return loadGrades(projectRoot(root));
+}
+
+/** Everything about one finding, for `explain` (CLI and MCP) and the report file. */
+export interface FindingDetails {
+  ref: string;
+  /** Fix-prompt number, as in the report and LAUNCH_FIXES.md. */
+  number: number;
+  rule: string;
+  severity: Finding['severity'];
+  title: string;
+  file?: string;
+  line?: number;
+  /** This finding's own explanation (with masked values only). */
+  why: string;
+  /** What the rule means in general, from src/explanations.ts. */
+  explanation: RuleExplanation | null;
+  rotate?: string;
+  usage?: string;
+  baseline: boolean;
+}
+
+export function findingDetails(report: Report, f: Finding): FindingDetails {
+  return {
+    ref: f.ref ?? '',
+    number: promptNumber(report, f),
+    rule: f.id,
+    severity: f.severity,
+    title: f.display?.title ?? f.title,
+    ...(f.location?.file ? { file: f.location.file } : {}),
+    ...(f.location?.line ? { line: f.location.line } : {}),
+    why: f.why,
+    explanation: explainRule(f.id),
+    ...(f.display?.rotate ? { rotate: f.display.rotate } : {}),
+    ...(f.display?.usage ? { usage: f.display.usage } : {}),
+    baseline: Boolean(f.baseline),
+  };
+}
+
+/**
+ * What a scan did and did not look at, in plain sentences: limits that were hit, skipped and unused categories,
+ * folders left out. Shown with MCP scan results, so the model doesn't read a clean result as "everything is fine".
+ */
+export function coverageNotes(report: Report): string[] {
+  const notes: string[] = [];
+  const unit = report.mode === 'live' ? 'request' : 'file';
+  notes.push(`${report.filesScanned} ${unit}${report.filesScanned === 1 ? '' : 's'} checked.`);
+  if (report.partial)
+    notes.push(`Only ${report.partial.files.length} changed file(s) were reported on, not the whole project.`);
+  if (report.truncated) notes.push('Very large project: only the first 20,000 files were checked.');
+  if (report.byteLimitReached) notes.push('Only the first 128 MB of source files were read.');
+  const skipped = report.categories.filter((c) => c.skipped).map((c) => c.name);
+  if (skipped.length) notes.push(`Skipped on request: ${skipped.join(', ')}.`);
+  const unused = report.categories
+    .filter((c) => !c.skipped && !c.applicable)
+    .map((c) => `${c.name} (${c.note ?? 'not used'})`);
+  if (unused.length) notes.push(`Not applicable: ${unused.join('; ')}.`);
+  if (report.nestedRepos?.length)
+    notes.push(
+      `Left out ${report.nestedRepos.length} nested git repositor${report.nestedRepos.length === 1 ? 'y' : 'ies'}.`,
+    );
+  if (report.mode !== 'live') {
+    notes.push(
+      'Not checked from the code: dashboard settings (Supabase, Stripe, hosting), production environment variables, backups and real sign-ins.',
+    );
+  }
+  return notes;
 }

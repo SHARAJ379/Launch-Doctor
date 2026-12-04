@@ -10,7 +10,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - **Every finding has a stable id** (`ref` in `--json`): 8 letters and digits from the rule, the file and the text of the line, the same on every scan while the finding is unchanged, even when the line moves. `launch-doctor prompt` accepts it as well as a number.
+- **MCP tools to work through findings one at a time.** `scan_project` now returns a short list (at most 25 findings, critical first, each with its id, rule, file and line), the Security and Launch readiness grades, and coverage notes, instead of every fix prompt at once; text is capped at 12,000 characters. New tools: `explain_finding` (why it matters, how to confirm, how to fix, false-alarm hint), `fix_prompt` (the prompt for one finding), `rescan` (only the files of the given ids or paths, or the files changed since the last commit, and which ids are now fixed) and `grade_history`. They share one core with the CLI.
+- `launch-doctor explain <n|id>` prints the same explanation in the terminal.
 - **An explanation for every rule**, written once in `src/explanations.ts`: what it is, why it matters (what an attacker or a surprise bill looks like), how to confirm it by hand, how to fix it, and when it is a false alarm. A test fails if a rule has none.
+
+### Changed
+
+- **The MCP server makes no network requests for a project scan** (no email DNS lookups; `offline` is accepted and ignored, and `domain` is gone). Only `scan_url` uses the network, with the address it is given. Every tool reads only inside the folder the server started in: a `path` outside it is refused.
 
 ## [0.4.2] - 2026-12-04
 
