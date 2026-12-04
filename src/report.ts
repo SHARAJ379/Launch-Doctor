@@ -1,3 +1,4 @@
+import { BANNER, BANNER_INDENT } from './banner.js';
 import { shortWhere } from './checks/common.js';
 import type { CategoryResult, Finding, Grade, Report } from './types.js';
 import { ISSUES_URL, plural } from './util.js';
@@ -83,11 +84,14 @@ export function renderReport(
     fixFile?: string;
     /** The last recorded grade ("B (82) on 30 Nov 2026"), shown under the overall grade. */
     lastRecorded?: string;
+    /** Print the ASCII banner above the title. The caller decides (TTY, full scan, width); see shouldShowBanner. */
+    banner?: boolean;
   } = {},
 ): string {
   const width = Math.max(60, Math.min(100, process.stdout.columns || 80));
   const lines: string[] = [''];
 
+  if (opts.banner) for (const row of BANNER) lines.push(row ? `${BANNER_INDENT}${cyan(row)}` : '');
   lines.push(`  ${bold('Launch Doctor')} ${dim(`v${report.version}`)}`);
   const stack = report.stack.length ? ` · ${report.stack.join(', ')}` : '';
   const unit = report.mode === 'live' ? 'request' : 'file';
