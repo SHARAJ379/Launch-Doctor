@@ -255,7 +255,10 @@ function init(argv: string[]): void {
   if (rest.length > 1) fail('init takes at most one folder');
   const root = resolve(rest[0] ?? '.');
   if (!existsSync(root) || !statSync(root).isDirectory()) fail(`Folder not found: ${root}`);
-  if (hooks && upgrade) return upgradeHooksCommand(root);
+  if (hooks && upgrade) {
+    upgradeHooksCommand(root);
+    return;
+  }
   if (hooks) {
     const result = setupHooks(root);
     for (const f of result.created)

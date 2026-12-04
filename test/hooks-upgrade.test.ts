@@ -51,10 +51,7 @@ test('init --hooks --upgrade changes only the launch-doctor command in each hook
   }
   // The user's own lines are untouched, including one outside the launch-doctor block that mentions launch-doctor.
   assert.match(read(dir, '.claude/settings.json'), /"command": "npm run lint"/);
-  assert.match(
-    read(dir, '.git/hooks/pre-commit'),
-    new RegExp(`# my own check\\nnpx --yes "launch-doctor@\\^0\\.3\\.0" --ci`),
-  );
+  assert.ok(read(dir, '.git/hooks/pre-commit').includes(`# my own check\nnpx --yes "${OLD}" --ci`));
   // The before and after lines are reported.
   const claude = r.changed.find((c) => c.file === '.claude/settings.json')!;
   assert.ok(claude.before[0]!.includes(OLD) && claude.after[0]!.includes(PIN));
