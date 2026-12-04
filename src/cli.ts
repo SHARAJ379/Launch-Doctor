@@ -18,6 +18,7 @@ import {
   recordGrade,
   renderGradeTable,
 } from './grades.js';
+import { shouldShowBanner } from './banner.js';
 import { DEFAULT_HISTORY_DEPTH } from './history.js';
 import { type HookKind, runHook } from './hook.js';
 import { setupHooks } from './hooks-setup.js';
@@ -69,6 +70,7 @@ const HELP = `
     --changed             Only report on files changed since the last commit (fast, for hooks)
     --staged              Only report on files staged for the next commit (for a pre-commit hook)
     --demo                Scan a built-in sample app full of mistakes
+    --no-banner           Don't print the ASCII banner (it only shows in an interactive terminal)
     -h, --help            Show this help
     -v, --version         Show the version
 
@@ -114,6 +116,7 @@ interface Args {
   historyDepth: number;
   record: boolean;
   demo: boolean;
+  banner: boolean;
   help: boolean;
   version: boolean;
 }
@@ -137,6 +140,7 @@ function parseArgs(argv: string[]): Args {
     historyDepth: DEFAULT_HISTORY_DEPTH,
     record: false,
     demo: false,
+    banner: true,
     help: false,
     version: false,
   };
@@ -153,6 +157,7 @@ function parseArgs(argv: string[]): Args {
     else if (a === '--offline') args.offline = true;
     else if (a === '--ci') args.ci = true;
     else if (a === '--demo') args.demo = true;
+    else if (a === '--no-banner') args.banner = false;
     else if (a === '--pr-comment') args.prComment = true;
     else if (a === '--no-file') args.writeFile = false;
     else if (a === '--update-baseline') args.updateBaseline = true;
@@ -338,6 +343,7 @@ const SCAN_HELP = `
     --ci                  Exit with code 1 on findings at or above --fail-on
     --fail-on <level>     With --ci, the lowest severity that fails: critical (default) or warning
     --no-db               Don't test Supabase tables with the public key found in the page
+    --no-banner           Don't print the ASCII banner (it only shows in an interactive terminal)
     -h, --help            Show this help
 
   Only scan sites you own or are allowed to test. The scan makes a few dozen ordinary GET requests
@@ -352,6 +358,7 @@ async function scan(argv: string[]): Promise<void> {
   let ci = false;
   let failOn: Severity = 'critical';
   let skipDatabase = false;
+  let banner = true;
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i]!;
     const value = () => {
@@ -367,6 +374,7 @@ async function scan(argv: string[]): Promise<void> {
     else if (a === '--ci') ci = true;
     else if (a === '--no-file') writeFile = false;
     else if (a === '--no-db') skipDatabase = true;
+    else if (a === '--no-banner') banner = false;
     else if (a === '--out') out = value();
     else if (a.startsWith('--out=')) out = a.slice(6);
     else if (a === '--fail-on') failOn = severityArg(value());
@@ -416,7 +424,15 @@ async function scan(argv: string[]): Promise<void> {
   if (json)
     process.stdout.write(`${JSON.stringify(report, null, 2)}
 `);
-  else process.stdout.write(renderReport(report, { fixFile }));
+  else {
+    const showBanner = shouldShowBanner({
+      wanted: banner && !ci && !out,
+      isTTY: !!process.stdout.isTTY,
+      columns: process.stdout.columns,
+      env: process.env,
+    });
+    process.stdout.write(renderReport(report, { fixFile, banner: showBanner }));
+  }
   if (ci && failingFindings(report, failOn).length > 0) process.exitCode = 1;
 }
 
@@ -619,7 +635,17 @@ async function main(): Promise<void> {
   }
 
   if (args.json) process.stdout.write(`${JSON.stringify(report, null, 2)}\n`);
-  else process.stdout.write(renderReport(report, { fixFile, lastRecorded: last && describeEntry(last) }));
+  else {
+    const showBanner = shouldShowBanner({
+      wanted: args.banner && !args.ci && !args.out && !args.sarif && !args.prComment && !args.changeMode,
+      isTTY: !!process.stdout.isTTY,
+      columns: process.stdout.columns,
+      env: process.env,
+    });
+    process.stdout.write(
+      renderReport(report, { fixFile, lastRecorded: last && describeEntry(last), banner: showBanner }),
+    );
+  }
   if (recorded) (args.json ? process.stderr : process.stdout).write(`  ${dim(recorded)}\n\n`);
 
   if (args.ci && failingFindings(report, args.failOn).length > 0) process.exitCode = 1;

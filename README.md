@@ -46,9 +46,22 @@ Requires Node.js 22 or newer. That is the version range the automated tests cove
 
 ## Example output
 
-This is the `--demo` report, shortened. On a real project the last line tells you where `LAUNCH_FIXES.md` was saved (the demo doesn't write it).
+This is the `--demo` report, shortened. On a real project the last line tells you where `LAUNCH_FIXES.md` was saved (the demo doesn't write it). The banner at the top only appears in an interactive terminal; in a pipe, in CI or with `--no-banner` the report starts at the "Launch Doctor" line.
 
 ```
+  ██╗      █████╗ ██╗   ██╗███╗   ██╗ ██████╗██╗  ██╗
+  ██║     ██╔══██╗██║   ██║████╗  ██║██╔════╝██║  ██║
+  ██║     ███████║██║   ██║██╔██╗ ██║██║     ███████║
+  ██║     ██╔══██║██║   ██║██║╚██╗██║██║     ██╔══██║
+  ███████╗██║  ██║╚██████╔╝██║ ╚████║╚██████╗██║  ██║
+  ╚══════╝╚═╝  ╚═╝ ╚═════╝ ╚═╝  ╚═══╝ ╚═════╝╚═╝  ╚═╝
+
+  ██████╗  ██████╗  ██████╗████████╗ ██████╗ ██████╗
+  ██╔══██╗██╔═══██╗██╔════╝╚══██╔══╝██╔═══██╗██╔══██╗
+  ██║  ██║██║   ██║██║        ██║   ██║   ██║██████╔╝
+  ██║  ██║██║   ██║██║        ██║   ██║   ██║██╔══██╗
+  ██████╔╝╚██████╔╝╚██████╗   ██║   ╚██████╔╝██║  ██║
+  ╚═════╝  ╚═════╝  ╚═════╝   ╚═╝    ╚═════╝ ╚═╝  ╚═╝
   Launch Doctor v0.4.1
   Checked my-weekend-saas · 13 files · Vite, React, Supabase, Stripe, OpenAI
 
@@ -248,6 +261,7 @@ npx launch-doctor hook <claude|cursor>
 | `--changed` | off | Only report on files changed since the last commit (edited, staged or new). Fast, for hooks. See [Hooks and fast mode](#hooks-and-fast-mode) |
 | `--staged` | off | Only report on files staged for the next commit. For a pre-commit hook |
 | `--demo` | off | Scan a built-in sample app full of mistakes |
+| `--no-banner` | off | Don't print the ASCII banner. It only shows on a full scan (a folder, `--demo` or `scan <url>`) in an interactive terminal at least 53 columns wide, and never with `--json`, `--ci`, `--sarif`, `--out`, `--changed`, `--staged` or `--pr-comment`, or when `CI` or `GITHUB_ACTIONS` is set |
 | `-h`, `--help` | | Show help |
 | `-v`, `--version` | | Show the version |
 | `init [folder]` | `.` | Create `.launchdoctorignore` and `.github/workflows/launch-doctor.yml` (never overwrites) |
