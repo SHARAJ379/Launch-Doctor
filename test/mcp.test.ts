@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import { type ChildProcessWithoutNullStreams, spawn } from 'node:child_process';
 import { writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { test } from 'node:test';
+import { after, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { callTool, handleMessage, mcpTools, PROTOCOL_VERSIONS } from '../src/mcp.js';
 import { makeProject } from './helpers.js';
@@ -24,12 +25,20 @@ type Msg = {
   error?: { code: number; message: string };
 };
 
+/** Every server a test started. A failed assertion skips its close(), so they are killed after the tests: a live
+ * child process would otherwise keep the test run waiting forever. */
+const spawned: ChildProcessWithoutNullStreams[] = [];
+after(() => {
+  for (const c of spawned) if (c.exitCode === null) c.kill();
+});
+
 /** Start `launch-doctor mcp` and talk JSON-RPC to it, one message per line. */
 function server(cwd?: string) {
   const child: ChildProcessWithoutNullStreams = spawn(process.execPath, [CLI, 'mcp'], {
     cwd,
     env: { ...process.env, NO_COLOR: '1' },
   });
+  spawned.push(child);
   const received: Msg[] = [];
   const waiting = new Map<string, (m: Msg) => void>();
   let buffer = '';
@@ -166,7 +175,7 @@ test('MCP: protocol errors are JSON-RPC errors, bad tool input is a tool error',
   // A folder elsewhere on the disk is refused: tools only read inside the folder the server started in.
   const elsewhere = await s.request(3, 'tools/call', {
     name: 'scan_project',
-    arguments: { path: 'C:/definitely/not/here/x7' },
+    arguments: { path: join(tmpdir(), 'definitely-not-here-x7') },
   });
   assert.equal(elsewhere.result.isError, true);
   assert.match(elsewhere.result.content[0].text, /outside the project folder/);
