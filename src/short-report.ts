@@ -11,6 +11,8 @@ export const TOP_FINDINGS = 3;
 export interface ShortReportOptions {
   /** Where LAUNCH_FIXES.md was written, if it was. */
   fixFile?: string;
+  /** Where --report wrote .launchdoctor/report.md, if it did. */
+  reportFile?: string;
   /** The last recorded overall grade ("B (82) on 30 Nov 2026"). */
   lastRecorded?: string;
   banner?: boolean;
@@ -252,6 +254,10 @@ export function renderShortReport(report: Report, opts: ShortReportOptions = {})
     ]);
   }
   rows.push([`npx launch-doctor${target} --verbose`, 'the full report']);
+  // The demo's folder is deleted after the scan, so it has nowhere to write a report.
+  if (opts.reportFile) rows.push([opts.reportFile, 'every finding explained']);
+  else if (!opts.demo)
+    rows.push([`npx launch-doctor${target} --report`, 'every finding explained, in .launchdoctor/report.md']);
   lines.push(`  ${bold('Next')}`, ...commandRows(rows, width));
   if (opts.demo && !opts.fixFile)
     lines.push(`    ${dim('On your own project, every fix prompt is saved to LAUNCH_FIXES.md.')}`);

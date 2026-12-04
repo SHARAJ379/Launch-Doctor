@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-import { appendFileSync, existsSync, statSync } from 'node:fs';
-import { isAbsolute, join, relative, resolve } from 'node:path';
+import { appendFileSync, existsSync, mkdirSync, statSync } from 'node:fs';
+import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { shouldShowBanner } from './banner.js';
 import { applyBaseline, BASELINE_FILE, loadBaseline, writeBaseline } from './baseline.js';
 import type { ChangeMode } from './changed.js';
@@ -35,12 +35,13 @@ import { DEFAULT_HISTORY_DEPTH } from './history.js';
 import { type HookKind, runHook } from './hook.js';
 import { pinnedPackage, setupHooks, upgradeHooks } from './hooks-setup.js';
 import { CATEGORY_IDS } from './index.js';
-import { badgeUrl, GRADES_BRANCH, githubRepo, runInit } from './init.js';
+import { badgeUrl, ensureGitignore, GRADES_BRANCH, githubRepo, mcpSetupText, runInit } from './init.js';
 import { runLiveScan } from './live.js';
 import { runMcpServer } from './mcp.js';
 import { assertConfigRef } from './project.js';
 import { copyToClipboard, unsupportedLanguage } from './prompt.js';
 import { bold, dim, renderReport, wrap } from './report.js';
+import { REPORT_FILE, renderReportMd } from './report-md.js';
 import { writeRegularFile } from './safe-fs.js';
 import { renderSarif } from './sarif.js';
 import { renderEmptyFolder, renderOtherLanguage, renderShortReport } from './short-report.js';
@@ -58,6 +59,7 @@ const HELP = `
     npx launch-doctor init --hooks --upgrade
                                         Move those hooks onto this version (only the launch-doctor command changes)
     npx launch-doctor init --monitor    Add a GitHub Actions workflow that re-checks the project every week
+    npx launch-doctor init --mcp        Print the setup for Claude Code, Cursor and Claude Desktop (changes nothing)
     npx launch-doctor grades [folder]   Show the grades saved with --record
     npx launch-doctor explain <n> [folder]
                                         What finding n means: why it matters, how to confirm and fix it
@@ -91,6 +93,7 @@ const HELP = `
     --staged              Only report on files staged for the next commit (for a pre-commit hook)
     --demo                Scan a built-in sample app full of mistakes
     --verbose             Show the full report: every category and every finding
+    --report              Also write .launchdoctor/report.md: every finding explained, with its fix prompt number
     --copy                With prompt <n>, copy the fix prompt to the clipboard
     --no-banner           Don't print the ASCII banner (it only shows in an interactive terminal)
     -h, --help            Show this help
@@ -140,6 +143,7 @@ interface Args {
   demo: boolean;
   banner: boolean;
   verbose: boolean;
+  report: boolean;
   help: boolean;
   version: boolean;
 }
@@ -165,6 +169,7 @@ function parseArgs(argv: string[]): Args {
     demo: false,
     banner: true,
     verbose: false,
+    report: false,
     help: false,
     version: false,
   };
@@ -183,6 +188,7 @@ function parseArgs(argv: string[]): Args {
     else if (a === '--demo') args.demo = true;
     else if (a === '--no-banner') args.banner = false;
     else if (a === '--verbose') args.verbose = true;
+    else if (a === '--report') args.report = true;
     else if (a === '--pr-comment') args.prComment = true;
     else if (a === '--no-file') args.writeFile = false;
     else if (a === '--update-baseline') args.updateBaseline = true;
@@ -271,14 +277,22 @@ function init(argv: string[]): void {
   const hooks = argv.includes('--hooks');
   const monitor = argv.includes('--monitor');
   const upgrade = argv.includes('--upgrade');
-  const rest = argv.filter((a) => a !== '--hooks' && a !== '--monitor' && a !== '--upgrade');
+  const mcpSetup = argv.includes('--mcp');
+  const rest = argv.filter((a) => a !== '--hooks' && a !== '--monitor' && a !== '--upgrade' && a !== '--mcp');
   const extra = rest.filter((a) => a.startsWith('-'));
-  if (extra.length) fail(`init only takes --hooks, --hooks --upgrade or --monitor (got ${extra.join(' ')})`);
-  if (hooks && monitor) fail('Run "init --hooks" and "init --monitor" one at a time');
+  if (extra.length) fail(`init only takes --hooks, --hooks --upgrade, --monitor or --mcp (got ${extra.join(' ')})`);
+  if ([hooks, monitor, mcpSetup].filter(Boolean).length > 1) {
+    fail('Run "init --hooks", "init --monitor" and "init --mcp" one at a time');
+  }
   if (upgrade && !hooks) fail('--upgrade goes with --hooks: launch-doctor init --hooks --upgrade');
   if (rest.length > 1) fail('init takes at most one folder');
   const root = resolve(rest[0] ?? '.');
   if (!existsSync(root) || !statSync(root).isDirectory()) fail(`Folder not found: ${root}`);
+  if (mcpSetup) {
+    // Printed only: the user's Claude Code, Cursor and Claude Desktop settings are never edited.
+    process.stdout.write(mcpSetupText(root, pinnedPackage()));
+    return;
+  }
   if (hooks && upgrade) {
     upgradeHooksCommand(root);
     return;
@@ -299,6 +313,18 @@ function init(argv: string[]): void {
   const { created, skipped } = runInit(root, { monitor });
   for (const f of created) process.stdout.write(`  created  ${f}\n`);
   for (const f of skipped) process.stdout.write(`  skipped  ${f} ${dim('(already exists)')}\n`);
+  if (!monitor) {
+    const ignored = ensureGitignore(root);
+    if (ignored === 'created' || ignored === 'updated') {
+      process.stdout.write(
+        `  ${ignored}  .gitignore ${dim('(added .launchdoctor/, where grades and report.md are kept)')}\n`,
+      );
+    } else if (ignored === 'skipped') {
+      process.stdout.write(
+        `  skipped  .gitignore ${dim('(a link or special file: add .launchdoctor/ to it yourself)')}\n`,
+      );
+    }
+  }
   if (monitor && created.length) {
     const repo = githubRepo(git(root, ['remote', 'get-url', 'origin'])) ?? undefined;
     process.stdout.write(
@@ -369,7 +395,9 @@ const MCP_HELP = `
   ${bold('launch-doctor mcp')} - an MCP server for Claude Code, Cursor and other AI coding tools
 
   ${bold('Usage')}
-    npx launch-doctor mcp      Your AI tool starts this itself and talks to it over stdin and stdout
+    npx launch-doctor mcp [folder]   Your AI tool starts this itself and talks to it over stdin and stdout.
+                                     The tools read only that folder (default: the one it starts in).
+    npx launch-doctor init --mcp     Print the exact setup commands and JSON for your tools
 
   ${bold('Tools it offers')}
     scan_project   Check a project folder: grade, findings with fix prompts, and the checklist
@@ -387,8 +415,16 @@ async function mcp(argv: string[]): Promise<void> {
     process.stdout.write(MCP_HELP);
     return;
   }
-  if (argv.length) fail(`mcp doesn't take options (got ${argv.join(' ')}). Run "launch-doctor mcp --help" for setup.`);
-  await runMcpServer();
+  const options = argv.filter((a) => a.startsWith('-'));
+  if (options.length || argv.length > 1) {
+    fail(`mcp takes only a project folder (got ${argv.join(' ')}). Run "launch-doctor mcp --help" for setup.`);
+  }
+  // The project the tools read: the given folder, or the folder the AI tool started the server in.
+  await runMcpServer(
+    process.stdin,
+    process.stdout,
+    core(() => projectRoot(argv[0] ?? '.')),
+  );
 }
 
 const SCAN_HELP = `
@@ -703,6 +739,12 @@ async function main(): Promise<void> {
   // The demo's folder is only known once the core creates it.
   let root = args.demo ? '' : core(() => projectRoot(args.path ?? '.'));
 
+  if (args.report) {
+    // The report describes the whole project, in the project's own .launchdoctor/ folder.
+    if (args.demo) fail('--report writes to the project folder, so it needs a real project, not --demo');
+    if (args.changeMode) fail(`--report describes the whole project, so it can't be used with --${args.changeMode}`);
+  }
+
   if (args.record) {
     // A recorded grade is compared with the next one, so it has to be for the whole project.
     if (args.demo) fail('--record needs a real project folder, not --demo');
@@ -822,6 +864,20 @@ async function main(): Promise<void> {
     }
   }
 
+  let reportFile: string | undefined;
+  if (args.report) {
+    const path = join(root, REPORT_FILE);
+    try {
+      mkdirSync(dirname(path), { recursive: true });
+      writeRegularFile(path, renderReportMd(report, { target: args.path ? ` ${shellArg(args.path)}` : '' }));
+      const rel = relative(process.cwd(), path);
+      reportFile = rel && !rel.startsWith('..') ? rel.replace(/\\/g, '/') : path;
+    } catch (err) {
+      process.stderr.write(`${dim(`Couldn't write ${path}: ${(err as Error).message}`)}
+`);
+    }
+  }
+
   if (args.sarif) {
     const sarifPath = isAbsolute(args.sarif) ? args.sarif : resolve(process.cwd(), args.sarif);
     const fallbackUri = ['package.json', 'pyproject.toml', 'requirements.txt', 'README.md'].find((f) =>
@@ -872,7 +928,7 @@ async function main(): Promise<void> {
     const target = args.demo ? ' --demo' : args.path ? ` ${shellArg(args.path)}` : '';
     process.stdout.write(
       short
-        ? renderShortReport(report, { fixFile, lastRecorded, banner: showBanner, target, demo: args.demo })
+        ? renderShortReport(report, { fixFile, reportFile, lastRecorded, banner: showBanner, target, demo: args.demo })
         : renderReport(report, { fixFile, lastRecorded, banner: showBanner }),
     );
   }

@@ -130,11 +130,14 @@ The report shows two grades: **Security** (secrets, database, access control, pa
 |---|---|
 | `npx launch-doctor [folder]` | Check a project: the short report, and `LAUNCH_FIXES.md` with a fix prompt for every problem |
 | `npx launch-doctor --verbose` | The full report: every category and every finding |
+| `npx launch-doctor --report` | Write `.launchdoctor/report.md`: every finding explained, with its fix prompt number |
+| `npx launch-doctor explain <n>` | What finding n means, how to confirm it and how to fix it |
 | `npx launch-doctor --demo` | Check a built-in sample app full of mistakes |
 | `npx launch-doctor prompt <n> --copy` | Copy fix prompt n to the clipboard |
 | `npx launch-doctor --ci` | Exit with code 1 on critical problems, for CI |
 | `npx launch-doctor scan <url>` | Check your deployed site from the outside |
 | `npx launch-doctor init` | Create `.launchdoctorignore` and a GitHub Actions workflow |
+| `npx launch-doctor init --mcp` | Print the setup for Claude Code, Cursor and Claude Desktop |
 | `npx launch-doctor init --hooks` | Check every AI edit and every commit (`--upgrade` moves them to a new version) |
 
 Every option, the exit codes and the rarely used flags (`--history-depth`, `--config-from`, `--sarif` and others) are in [docs/cli.md](docs/cli.md).

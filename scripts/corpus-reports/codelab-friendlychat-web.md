@@ -1,0 +1,242 @@
+# Launch Doctor report for codelab-friendlychat-web
+
+Launch Doctor 0.0.0, 2026-01-01. Not ready to launch: fix 8 critical issues first.
+
+**Security:** F · **Launch readiness:** B · overall F (39/100)
+
+8 critical problems · 5 warnings · 8 to check by hand
+
+## What was checked
+
+- 174 files checked.
+- Not applicable: Payments \(No payment provider found\); AI &amp; API costs \(No paid AI or SMS APIs found\); Email delivery \(Your app doesn't send email\).
+- Not checked from the code: dashboard settings \(Supabase, Stripe, hosting\), production environment variables, backups and real sign-ins.
+
+## Critical (8)
+
+### 1. Anyone can change or delete your data: Firebase rules allow it
+
+**Where:** `angularfire-start/firestore.rules:6` · **Rule:** `firebase-open-rules` · **Id:** `bcdb9221`
+
+**This finding:** These rules allow anyone, even people who are not signed in, to change or delete your data.
+
+**Why it matters:** Test-mode or open rules let anyone on the internet read and change all your data. Test mode also expires on a date, and then your app stops working for everyone.
+
+**How to confirm:** In the Firebase console, open the Rules tab and use the Rules Playground with an unauthenticated request.
+
+**How to fix:** Write rules that require request.auth and check that the document belongs to the user.
+
+**False alarm?** Rules files that are never deployed \(an old copy\) can be flagged. Check which file firebase.json points to.
+
+**Fix prompt:** `npx launch-doctor prompt 1 --copy` (also number 1 in LAUNCH_FIXES.md)
+
+### 2. Anyone can change or delete your data: Firebase rules allow it
+
+**Where:** `appcheck-start/firestore.rules:23` · **Rule:** `firebase-open-rules` · **Id:** `bc76b90d`
+
+**This finding:** These rules allow anyone, even people who are not signed in, to change or delete your data.
+
+**Why it matters:** Test-mode or open rules let anyone on the internet read and change all your data. Test mode also expires on a date, and then your app stops working for everyone.
+
+**How to confirm:** In the Firebase console, open the Rules tab and use the Rules Playground with an unauthenticated request.
+
+**How to fix:** Write rules that require request.auth and check that the document belongs to the user.
+
+**False alarm?** Rules files that are never deployed \(an old copy\) can be flagged. Check which file firebase.json points to.
+
+**Fix prompt:** `npx launch-doctor prompt 2 --copy` (also number 2 in LAUNCH_FIXES.md)
+
+### 3. Anyone can change or delete your data: Firebase rules allow it
+
+**Where:** `appcheck/firestore.rules:23` · **Rule:** `firebase-open-rules` · **Id:** `21603004`
+
+**This finding:** These rules allow anyone, even people who are not signed in, to change or delete your data.
+
+**Why it matters:** Test-mode or open rules let anyone on the internet read and change all your data. Test mode also expires on a date, and then your app stops working for everyone.
+
+**How to confirm:** In the Firebase console, open the Rules tab and use the Rules Playground with an unauthenticated request.
+
+**How to fix:** Write rules that require request.auth and check that the document belongs to the user.
+
+**False alarm?** Rules files that are never deployed \(an old copy\) can be flagged. Check which file firebase.json points to.
+
+**Fix prompt:** `npx launch-doctor prompt 3 --copy` (also number 3 in LAUNCH_FIXES.md)
+
+### 4. Anyone can change or delete your data: Firebase rules allow it
+
+**Where:** `cloud-functions-start/firestore.rules:25` · **Rule:** `firebase-open-rules` · **Id:** `abe8a929`
+
+**This finding:** These rules allow anyone, even people who are not signed in, to change or delete your data.
+
+**Why it matters:** Test-mode or open rules let anyone on the internet read and change all your data. Test mode also expires on a date, and then your app stops working for everyone.
+
+**How to confirm:** In the Firebase console, open the Rules tab and use the Rules Playground with an unauthenticated request.
+
+**How to fix:** Write rules that require request.auth and check that the document belongs to the user.
+
+**False alarm?** Rules files that are never deployed \(an old copy\) can be flagged. Check which file firebase.json points to.
+
+**Fix prompt:** `npx launch-doctor prompt 4 --copy` (also number 4 in LAUNCH_FIXES.md)
+
+### 5. Anyone can change or delete your data: Firebase rules allow it
+
+**Where:** `cloud-functions/firestore.rules:23` · **Rule:** `firebase-open-rules` · **Id:** `3fe9e39d`
+
+**This finding:** These rules allow anyone, even people who are not signed in, to change or delete your data.
+
+**Why it matters:** Test-mode or open rules let anyone on the internet read and change all your data. Test mode also expires on a date, and then your app stops working for everyone.
+
+**How to confirm:** In the Firebase console, open the Rules tab and use the Rules Playground with an unauthenticated request.
+
+**How to fix:** Write rules that require request.auth and check that the document belongs to the user.
+
+**False alarm?** Rules files that are never deployed \(an old copy\) can be flagged. Check which file firebase.json points to.
+
+**Fix prompt:** `npx launch-doctor prompt 5 --copy` (also number 5 in LAUNCH_FIXES.md)
+
+### 6. Anyone can change or delete your data: Firebase rules allow it
+
+**Where:** `performance-monitoring-start/firestore.rules:25` · **Rule:** `firebase-open-rules` · **Id:** `c0babf4f`
+
+**This finding:** These rules allow anyone, even people who are not signed in, to change or delete your data.
+
+**Why it matters:** Test-mode or open rules let anyone on the internet read and change all your data. Test mode also expires on a date, and then your app stops working for everyone.
+
+**How to confirm:** In the Firebase console, open the Rules tab and use the Rules Playground with an unauthenticated request.
+
+**How to fix:** Write rules that require request.auth and check that the document belongs to the user.
+
+**False alarm?** Rules files that are never deployed \(an old copy\) can be flagged. Check which file firebase.json points to.
+
+**Fix prompt:** `npx launch-doctor prompt 6 --copy` (also number 6 in LAUNCH_FIXES.md)
+
+### 7. Anyone can change or delete your data: Firebase rules allow it
+
+**Where:** `performance-monitoring/firestore.rules:25` · **Rule:** `firebase-open-rules` · **Id:** `3caeb5d5`
+
+**This finding:** These rules allow anyone, even people who are not signed in, to change or delete your data.
+
+**Why it matters:** Test-mode or open rules let anyone on the internet read and change all your data. Test mode also expires on a date, and then your app stops working for everyone.
+
+**How to confirm:** In the Firebase console, open the Rules tab and use the Rules Playground with an unauthenticated request.
+
+**How to fix:** Write rules that require request.auth and check that the document belongs to the user.
+
+**False alarm?** Rules files that are never deployed \(an old copy\) can be flagged. Check which file firebase.json points to.
+
+**Fix prompt:** `npx launch-doctor prompt 7 --copy` (also number 7 in LAUNCH_FIXES.md)
+
+### 8. Anyone can change or delete your data: Firebase rules allow it
+
+**Where:** `web/firestore.rules:23` · **Rule:** `firebase-open-rules` · **Id:** `3559d8ef`
+
+**This finding:** These rules allow anyone, even people who are not signed in, to change or delete your data.
+
+**Why it matters:** Test-mode or open rules let anyone on the internet read and change all your data. Test mode also expires on a date, and then your app stops working for everyone.
+
+**How to confirm:** In the Firebase console, open the Rules tab and use the Rules Playground with an unauthenticated request.
+
+**How to fix:** Write rules that require request.auth and check that the document belongs to the user.
+
+**False alarm?** Rules files that are never deployed \(an old copy\) can be flagged. Check which file firebase.json points to.
+
+**Fix prompt:** `npx launch-doctor prompt 8 --copy` (also number 8 in LAUNCH_FIXES.md)
+
+## Warnings (5)
+
+### 9. No error tracking
+
+**Where:** the whole project · **Rule:** `no-error-tracking` · **Id:** `80636efe`
+
+**This finding:** When your app breaks for a user, you won't know unless they bother to tell you. Most people don't — they just leave. We looked for an error tracker \(Sentry, PostHog, Bugsnag, Rollbar, Datadog and others\) in your dependencies and found none.
+
+**Why it matters:** When something breaks for users, nobody tells you. You find out from a refund request or a bad review, days later.
+
+**How to confirm:** Look for Sentry, PostHog, LogRocket, Bugsnag or similar in the dependencies.
+
+**How to fix:** Add an error tracker \(Sentry has a free tier\) to the frontend and the server.
+
+**False alarm?** Error tracking set up only in your hosting provider’s dashboard can’t be seen in code.
+
+**Fix prompt:** `npx launch-doctor prompt 9 --copy` (also number 9 in LAUNCH_FIXES.md)
+
+### 10. No privacy policy page
+
+**Where:** the whole project · **Rule:** `no-privacy-policy` · **Id:** `9817e8ca`
+
+**This finding:** Your app collects personal data \(accounts, emails, payments or analytics\). Privacy laws like GDPR and India's DPDP Act expect a privacy policy, and Google sign-in, Stripe and app stores ask for one.
+
+**Why it matters:** Collecting emails or using analytics without one breaks the GDPR and similar laws, and app stores and payment providers require one.
+
+**How to confirm:** Look for a /privacy page or a link to one in the footer.
+
+**How to fix:** Publish a privacy policy that says what you collect, why, which services get it, and how to get it deleted.
+
+**False alarm?** A policy hosted elsewhere \(Termly, Notion\) and linked by a full URL may be missed.
+
+**Fix prompt:** `npx launch-doctor prompt 10 --copy` (also number 10 in LAUNCH_FIXES.md)
+
+### 11. No terms of service page
+
+**Where:** the whole project · **Rule:** `no-terms` · **Id:** `6c65557b`
+
+**This finding:** Terms set the rules: what people may do with your app, what you are and aren't responsible for, and when you can close an account. Payment providers usually expect them too.
+
+**Why it matters:** Without terms you have no stated rules for refunds, abuse or liability, and payment providers ask for them.
+
+**How to confirm:** Look for a /terms page or a link to one.
+
+**How to fix:** Publish terms of service and link them from the footer and the sign-up page.
+
+**False alarm?** Terms hosted elsewhere and linked by a full URL may be missed.
+
+**Fix prompt:** `npx launch-doctor prompt 11 --copy` (also number 11 in LAUNCH_FIXES.md)
+
+### 12. Users can't delete their account
+
+**Where:** the whole project · **Rule:** `no-account-deletion` · **Id:** `6d1e79e1`
+
+**This finding:** Privacy laws give people the right to have their data deleted, and the Apple and Google app stores require an in-app way to delete accounts.
+
+**Why it matters:** The GDPR gives users the right to have their data deleted, and the App Store requires in-app account deletion.
+
+**How to confirm:** Sign in and look for a delete-account option in the settings.
+
+**How to fix:** Add a delete-account action that removes the user and their data \(and cancels any subscription\).
+
+**False alarm?** Deletion handled by email request can satisfy the law for web apps, but not the App Store.
+
+**Fix prompt:** `npx launch-doctor prompt 12 --copy` (also number 12 in LAUNCH_FIXES.md)
+
+### 13. No preview image when your link is shared
+
+**Where:** the whole project · **Rule:** `no-social-preview` · **Id:** `cd26b3aa`
+
+**This finding:** When someone shares your link on WhatsApp, X or LinkedIn, it shows an empty card instead of an image and title, so fewer people click.
+
+**Why it matters:** Links shared on X, LinkedIn or Slack show no image, so fewer people click them.
+
+**How to confirm:** Paste your URL into a link preview tool.
+
+**How to fix:** Add og:image \(and twitter:image\) with a 1200x630 image.
+
+**False alarm?** An image generated at runtime \(Next.js opengraph-image\) may not be recognised.
+
+**Fix prompt:** `npx launch-doctor prompt 13 --copy` (also number 13 in LAUNCH_FIXES.md)
+
+## Check by hand (8)
+
+Things Launch Doctor can't see from your code:
+
+- [ ] **Use separate keys for testing and for the live app** - Use test-mode keys on your laptop and live keys only in your hosting dashboard \(Vercel, Netlify, Render…\). If you ever pasted a key into a chat, screenshot or public repo, rotate it.
+- [ ] **Turn on automatic backups and test a restore** - Turn on scheduled Firestore backups \(Google Cloud → Firestore → Disaster recovery\), then restore one into a test project once.
+- [ ] **Try to open another user's data** - Create two test accounts. Signed in as the second one, open, edit and delete the first one's records by changing the id in the URL or in the request \(your browser's network tab shows it\). Every attempt should fail with "not found" or "forbidden". Also try your admin pages and API while signed in as a normal user.
+- [ ] **Set up a free uptime monitor** - UptimeRobot or Better Stack can check your site every few minutes and text or email you when it goes down.
+- [ ] **Know where to find your server logs** - Find the logs page for your host \(Vercel → Logs, Netlify → Functions, Supabase → Logs\) before something breaks, not during.
+- [ ] **Add a friendly "page not found" screen** - Visit a made-up URL on your live site. It should show your own 404 page with a link back home, not a blank or generic error page.
+- [ ] **Add robots.txt and a sitemap so Google can find your pages** - Then add your site to Google Search Console and submit the sitemap.
+- [ ] **Open your live site on a real phone** - Most visitors will be on mobile. Check sign-up, the main feature and checkout on a phone screen, with slow mobile data.
+
+---
+
+_Written by `launch-doctor --report`. It is rewritten on every run with `--report`; .launchdoctor/ can go in .gitignore. A wrong finding or a missed problem? Please [report it](https://github.com/SHARAJ379/Launch-Doctor/issues/new/choose)._

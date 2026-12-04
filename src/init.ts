@@ -1,5 +1,7 @@
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
+import { CONFIG_FILE_MAX_BYTES } from './project.js';
+import { entryKind, readRegularFile, writeRegularFile } from './safe-fs.js';
 import { version } from './version.js';
 
 /** The same workflow as the README's "CI integration" example. */
@@ -174,4 +176,59 @@ export function runInit(root: string, { monitor = false } = {}): InitResult {
     result.created.push(rel);
   }
   return result;
+}
+
+/** The line init adds to .gitignore, so .launchdoctor/ (grades, badge, report.md) is not committed by accident. */
+export const GITIGNORE_LINE = '.launchdoctor/';
+
+/**
+ * Add .launchdoctor/ to the project's .gitignore (creating the file if there is none). Returns what happened. A
+ * .gitignore that is a link or a special file is left alone, like every file Launch Doctor writes.
+ */
+export function ensureGitignore(root: string): 'created' | 'updated' | 'present' | 'skipped' {
+  const path = join(root, '.gitignore');
+  const kind = entryKind(path);
+  if (kind === 'missing') {
+    writeRegularFile(path, `${GITIGNORE_LINE}\n`);
+    return 'created';
+  }
+  const text = kind === 'file' ? readRegularFile(path, CONFIG_FILE_MAX_BYTES) : null;
+  if (text === null) return 'skipped';
+  if (/^\/?\.launchdoctor\/?\s*$/m.test(text)) return 'present';
+  writeRegularFile(path, `${text}${text === '' || text.endsWith('\n') ? '' : '\n'}${GITIGNORE_LINE}\n`);
+  return 'updated';
+}
+
+/**
+ * `init --mcp`: the exact commands and snippets to connect Launch Doctor to Claude Code, Cursor and Claude Desktop.
+ * Nothing is written: the user pastes them where they want.
+ */
+export function mcpSetupText(root: string, pkg: string): string {
+  const desktopArgs = ['-y', pkg, 'mcp', root];
+  const projectArgs = ['-y', pkg, 'mcp'];
+  const json = (args: string[]) =>
+    JSON.stringify({ mcpServers: { 'launch-doctor': { command: 'npx', args } } }, null, 2)
+      .split('\n')
+      .map((l) => `    ${l}`)
+      .join('\n');
+  return [
+    '',
+    '  Claude Code (run in this project folder):',
+    '',
+    `    claude mcp add launch-doctor -- npx -y "${pkg}" mcp`,
+    '',
+    '  Cursor: add this to .cursor/mcp.json in this project:',
+    '',
+    json(projectArgs),
+    '',
+    '  Claude Desktop: add this to claude_desktop_config.json',
+    '  (macOS: ~/Library/Application Support/Claude/, Windows: %APPDATA%\\Claude\\).',
+    '  Claude Desktop does not start servers in your project, so the folder is given:',
+    '',
+    json(desktopArgs),
+    '',
+    '  Then ask: "Scan this app with Launch Doctor", "Explain finding 2", or "Fix the top issue, then rescan".',
+    '  The server only reads this folder and uses the network only for scan_url. Nothing was written.',
+    '',
+  ].join('\n');
 }
