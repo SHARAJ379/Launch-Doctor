@@ -54,7 +54,7 @@ This is the `--demo` report. It shows the verdict, a Security grade and a Launch
   ██║  ██║██║   ██║██║        ██║   ██║   ██║██╔══██╗
   ██████╔╝╚██████╔╝╚██████╗   ██║   ╚██████╔╝██║  ██║
   ╚═════╝  ╚═════╝  ╚═════╝   ╚═╝    ╚═════╝ ╚═╝  ╚═╝
-  Launch Doctor v0.4.1 · my-weekend-saas · 13 files · Vite, React, Supabase +2
+  Launch Doctor v0.4.2 · my-weekend-saas · 13 files · Vite, React, Supabase +2
 
   NOT READY TO LAUNCH: 6 critical problems
 

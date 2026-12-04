@@ -13,7 +13,7 @@ This page lists what comes after the 0.5.0 engine rewrite. The rewrite itself (a
 1. **0.4.0:** the security fixes from the stress test, and two access-control fixes. Merged; the maintainer publishes it.
 2. **0.4.1:** grade history, the badge, scheduled monitoring, and the DNS rebinding fix for `scan <url>` (the scanner connects only to the address it checked; see [architecture.md, section 9](architecture.md#9-decisions)).
 3. **0.5.0:** the engine rewrite, phases R1 to R8 ([architecture.md, section 6](architecture.md#6-migration-plan)).
-4. **Quick wins**, below. Small items that may run before 0.5.0 is merged, each in its own pull request, because they do not depend on the new engine.
+4. **Quick wins**, below. Small items that may run before 0.5.0 is merged, each in its own pull request, because they do not depend on the new engine. Done: they ship in 0.4.2.
 5. **M1 to M15**, below. M1 starts only after 0.5.0 is merged and the maintainer says go.
 
 | Milestone | What it adds |
