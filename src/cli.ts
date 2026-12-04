@@ -654,8 +654,6 @@ async function main(): Promise<void> {
     if (args.path) fail('--demo scans a built-in sample app, so leave out the folder');
     args.offline = true;
     if (!args.out) args.writeFile = false;
-    if (!args.json)
-      process.stdout.write(`\n  ${dim('Demo: scanning a sample app with the usual weekend-project mistakes…')}\n`);
   }
 
   // The demo's folder is only known once the core creates it.
@@ -715,13 +713,17 @@ async function main(): Promise<void> {
       onlyFiles,
     });
   let report: Report;
-  let stopDemoCleanup: (() => void) | undefined;
+  // Ctrl+C mid-scan would otherwise leave the demo folder in the temp directory, so the handler goes in first.
+  let demoDir: string | undefined;
+  const stopDemoCleanup = args.demo ? removeOnSignal(() => demoDir) : undefined;
   try {
     report = args.demo
       ? await withDemo(request, (dir) => {
-          root = dir;
-          // Ctrl+C mid-scan would otherwise leave the demo folder in the temp directory.
-          stopDemoCleanup = removeOnSignal(() => dir);
+          root = demoDir = dir;
+          if (!args.json)
+            process.stdout.write(
+              `\n  ${dim('Demo: scanning a sample app with the usual weekend-project mistakes…')}\n`,
+            );
         })
       : await request(root);
   } finally {
