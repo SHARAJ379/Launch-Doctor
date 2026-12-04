@@ -4,15 +4,21 @@
 
 This page lists what comes after the 0.5.0 engine rewrite. The rewrite itself (a parser, a project model and a rule engine, phases R0 to R8) is described in [architecture.md](architecture.md). What Launch Doctor checks today, mapped to the OWASP Top 10, and what it does not check, is in [coverage.md](coverage.md).
 
+## The rule that comes first
+
+**No new integrations or features until 0.5.0 (R1 to R8) is merged, with one exception: the [Quick wins](#quick-wins) milestone.** Bug fixes and security fixes are not features and are not blocked. Everything else on this page waits, so the engine rewrite is not built on a moving target and every later feature is written once, on the new engine. Writing and agreeing the plans on this page is allowed; building them is not.
+
 ## Order
 
 1. **0.4.0:** the security fixes from the stress test, and two access-control fixes. Merged; the maintainer publishes it.
 2. **0.4.1:** grade history, the badge, scheduled monitoring, and the DNS rebinding fix for `scan <url>` (the scanner connects only to the address it checked; see [architecture.md, section 9](architecture.md#9-decisions)).
 3. **0.5.0:** the engine rewrite, phases R1 to R8 ([architecture.md, section 6](architecture.md#6-migration-plan)).
-4. **M1 to M13**, below. M1 starts only after 0.5.0 is merged and the maintainer says go.
+4. **Quick wins**, below. Small items that may run before 0.5.0 is merged, each in its own pull request, because they do not depend on the new engine.
+5. **M1 to M15**, below. M1 starts only after 0.5.0 is merged and the maintainer says go.
 
 | Milestone | What it adds |
 | --------- | ------------ |
+| Quick wins | Key rotation guidance, consequence-first titles, a clear message on old Node, `init --hooks --upgrade`, a shorter README |
 | M1 | Coverage, and two headline grades (Security and Launch readiness) |
 | M2 | Rules for the bugs AI tools make, including AI agent and MCP configs |
 | M3 | Deployment config: Dockerfile, GitHub Actions, host config files, debug mode |
@@ -26,8 +32,14 @@ This page lists what comes after the 0.5.0 engine rewrite. The rewrite itself (a
 | M11 | Production settings (opt-in, read-only) |
 | M12 | Runtime security checks (a separate package) |
 | M13 | Custom rules (declarative only) |
+| M14 | An accuracy page: detection rate and false-alarm rate, regenerated each release |
+| M15 | Later: a browser version that scans a repository or zip without leaving the browser |
 
-The order after M2 is a proposal, not a promise. M3 to M7 are independent of each other and can be reordered on the maintainer's word. M8 to M13 keep their relative order because later ones build on earlier ones.
+The order after M2 is a proposal, not a promise. M3 to M7 are independent of each other and can be reordered on the maintainer's word. M8 to M13 keep their relative order because later ones build on earlier ones. M14 can start once M1 exists. M15 comes after M13.
+
+## Changes to the 0.5.0 plan
+
+- **R2 adds monorepo support.** The project model recognises workspaces (Turborepo, and pnpm, npm and yarn workspaces) and treats each app in them as its own unit with its own stack, its own framework adapters and its own config, instead of one stack for the whole folder. A repository with a Next.js app and a FastAPI service is then analysed as both, and findings say which app they belong to. This still follows R2's rule that no check changes in R2: the model carries the app boundaries, and any finding that changes because of them lands in the category migration that uses it, as a classified corpus difference ([architecture.md](architecture.md)).
 
 ## Rules for every milestone
 
@@ -43,6 +55,16 @@ The order after M2 is a proposal, not a promise. M3 to M7 are independent of eac
 - **Secrets stay secret.** Full secrets and provider tokens are never printed, stored or logged.
 - **Dependencies need approval.** Every new dependency is approved by the maintainer first. Big optional parts (a browser engine, for example) go in a separate package, never in `launch-doctor` itself. Where a milestone needs a parser for a new file format (YAML, TOML), that is a dependency question for the maintainer, not a decision made inside the milestone.
 - **Coverage claims stay honest.** No milestone, README line or report text says Launch Doctor covers a whole standard or a whole class of bugs. [coverage.md](coverage.md) is updated in the same pull request as any new check.
+
+## Quick wins
+
+Small changes that do not need the new engine and make the tool easier to start with and safer to act on. They are the only new work allowed before 0.5.0 is merged. Each is one small pull request with its own tests and the usual checks, and each that touches findings runs the corpus gate (a changed title or message shows up as "same finding, different words", and nothing may be added or missed).
+
+- **Secret rotation guidance.** Every finding about a leaked key says to **rotate the key first**: removing it from the code is not enough, because it is already in git history, in clones and possibly in logs and caches. The finding links to that provider's own page for creating and revoking keys, from one table of providers kept in the code and covered by a test (every provider rule has an entry, and every link is `https`). Launch Doctor only prints the link; it never opens it or contacts the provider. Applies to committed keys, keys in `.env` files that are committed, keys found in git history (`--history`) and keys found in a live bundle.
+- **Consequence-first titles for critical findings.** A critical finding's title says what an attacker or a stranger can do, not what the code looks like: for example "Anyone can use your Stripe account" instead of a title that names the key pattern. **Finding ids stay unchanged**, so SARIF rule ids, `--only`/`--skip` and ignore lists keep working. One thing needs care first: for a finding with no line number, the fingerprint is built from the title (`src/baseline.ts`), so renaming would invalidate existing baselines and recorded history for those findings. The first commit of this item therefore makes the fingerprint independent of the title for those findings (or accepts both old and new fingerprints), with a test that an existing baseline file still matches. The new titles are listed in the pull request for the maintainer to approve before they go in.
+- **A clear message when Node is older than 22.** Today an older Node can crash with a syntax or import error before the tool says anything useful. A small start-up check that uses no new syntax runs before the main program is loaded. It prints one short message saying which Node version was found, that Launch Doctor needs 22 or newer, and how to update (the Node.js download page, or a version manager such as nvm or fnm), and exits with a non-zero code. Tested against the lowest syntax the check itself may use.
+- **`init --hooks --upgrade`.** Moves hooks that `init --hooks` already installed from the version they were pinned to onto the current version. It changes only the Launch Doctor command in each hook (the Claude Code and Cursor hooks and the git hook), shows the lines it will change before writing, and leaves other hooks and anything it does not recognise alone. Hooks that were installed unpinned are reported, not rewritten.
+- **A shorter README.** A quick start of about ten lines at the top (install, run, read the grade, fix, run again). The advanced material moves into `docs/`: SARIF, the library API, `--history-depth` and the other rarely used options, each linked from the README. The sections that state what Launch Doctor can and cannot do ("Read this first", "What it cannot do", "How it is tested") stay in the README, because a reader must see them before trusting a grade. Nothing is deleted, and every claim is checked against the code again as it moves.
 
 ## M1: Coverage and two honest grades
 
@@ -74,6 +96,8 @@ A grade is only as good as what was checked. M1 makes the report say how much th
   - **payments** (a payment provider SDK or webhook handler);
   - **personal data** (forms, profiles or uploads that collect personal information).
   - Detection uses facts from the project model (auth libraries, payment SDKs, database tables with user columns, form fields). The report says which type was detected and why. A **preset** in the config file overrides the detection, and a project can match more than one type, in which case the strictest weighting applies. The named strictness presets are in M7.
+- **A shorter default report.** The default output shows the two headline grades, then **"Fix these first"**: the top three findings, ranked by severity and then by finding state (Confirmed before Likely before Needs manual review), each with its consequence-first title and the first step to take. The category-by-category rows move behind `--verbose`. `--json`, SARIF and the saved fix file still contain everything. The report says how many findings there are in total, so a short list is never mistaken for a short problem list.
+- **First impressions and legal count only toward Launch readiness, and never fail `--ci` by default.** A missing favicon or privacy policy is worth fixing before launch, but it is not a reason to block a merge. The default `--ci` gate (`--fail-on critical`) looks at the Security grade's findings only. Teams that want those areas to block can switch it back on in the config file (R7). This is a change in behaviour for anyone whose CI fails today on a critical finding in those areas, so it is announced in the CHANGELOG and the README, not made silently.
 - **An honest verdict.** When coverage is low, the verdict says the check was incomplete, and never "Looks ready to launch". The threshold is proposed from the corpus.
 - **Production config** is shown as "not verified" unless the M11 checks ran.
 - **Corpus:** coverage is reported per app, with a list of the apps under the threshold and why, and the app type detected for each.
@@ -97,6 +121,13 @@ Rules on the new engine, one commit per rule group, each with fixtures that must
   - **tokens in the config** (provider keys, database URLs with passwords, personal access tokens), reported masked like every other secret;
   - **auto-approve settings** (tool calls or commands approved without asking, permission rules that allow any shell command).
   - These are reported as Likely or Needs manual review unless a secret is actually present: whether broad access is acceptable depends on how the developer uses the tool, and the report says so.
+- **Abuse of sign-in and messaging endpoints:**
+  - no rate limiting on **sign-in, sign-up, password reset and SMS or one-time-code endpoints.** The SMS case is "SMS pumping": a bot asks your endpoint to text thousands of premium-rate numbers and you pay for every message. It builds on the rate-limit recognition the costs category already has (`no-rate-limit`, `twilio-geo`), extended to these endpoint types.
+- **Session and cookie safety:**
+  - session cookies set without `HttpOnly`, `Secure` or `SameSite`;
+  - cookie-based authentication with no CSRF protection on the endpoints that change data (no token check, and no `SameSite` setting that makes one unnecessary). Frameworks and auth libraries that protect against CSRF themselves are recognised and not reported.
+- **Supabase `security definer` functions without a fixed `search_path`:** a function that runs with its owner's rights and does not pin its `search_path` can be made to call an attacker's objects instead. Read from the migrations, next to the existing check for such functions being callable by `anon` or `public`.
+- **Live scan: Supabase functions exposed to the anonymous key** (`scan <url>`). The scan already reads the project's Supabase URL and anonymous key from the site's own bundle. It adds one `GET` of the project's public API description (the document Supabase serves at its REST endpoint, which lists the tables and `rpc` functions the anonymous key can reach) and lists the function names it finds. **It never calls a function**, under any flag: calling one can write data, send email or spend money in someone else's database. The finding says which functions are reachable and asks the developer to check each one, and is Needs manual review unless the same function is also flagged by the `security definer` rules above. It uses the same opt-out as the existing anonymous-key requests. The exact endpoint and the document's shape are confirmed against Supabase's documentation when the milestone starts, and the request is added to the list in SECURITY.md.
 - **Rules that use input tracking (R5):**
   - raw SQL built from request data;
   - `dangerouslySetInnerHTML`, `v-html`, `{@html}` and `innerHTML` fed with request or database data;
@@ -138,6 +169,8 @@ Each framework gets what the existing ones have: routes and endpoints read into 
 - **NestJS:** controllers, guards and decorators.
 - **FastAPI, deeper:** dependency-injected auth (`Depends`), routers and sub-applications, background tasks.
 - **Django, deeper:** class-based views and mixins, DRF permission classes, `urls.py` includes, `settings.py` security options.
+
+- **AI app builders: Lovable, Bolt and Replit.** Projects made by these tools are detected from the project model (their config files, markers and default structure), and the report says so. Fix prompts for such a project are worded for that tool: they say what to type into its chat, not "edit `src/lib/x.ts`", and name the tool's own places for settings and secrets. Those tools do not run a terminal for the user, so the README also gets a short section on how their users run Launch Doctor without one: connect the project to GitHub (the tools' own GitHub sync) and run the Launch Doctor Action on the repository, or, for a site that is already live, use `scan <url>` from any computer. The README section only describes things that work today and is checked against the Action before it is written, so it can be done before 0.5.0 as a documentation change. The detection and the prompt wording wait for the milestone.
 
 A framework is added to "recognised" in the coverage report (M1) only when its corpus apps pass the gate. Until then the report says the framework was not analysed in depth, rather than staying silent.
 
@@ -211,6 +244,7 @@ Builds on: the config file and its schema (R7), the project model (to know which
   5. how to check it is fixed.
 - **A "how to verify" field in every rule's metadata,** required by the rule schema from M1 on, so a rule without one fails the build. It says how to confirm the fix: a command to run, a request to send, a setting to look at, or "run `launch-doctor verify <ref>`" where Launch Doctor can check it itself. `explain` shows it, and so do the fix prompts. Custom rules (M13) must have it too.
 - **`launch-doctor compare`:** what changed since the last recorded run. It lists **fixed** findings (in the last run, gone now) and **new** findings (not in the last run), matched by fingerprint, next to the grade change. It reads the grade history written by `--record` (0.4.1), which holds only counts and a commit, so the last run's fingerprints are needed too: this milestone adds them to the recorded entries, as fingerprints only (no finding text, file names or snippets). Entries recorded before that have no fingerprints, and `compare` says so instead of guessing. It is local and read-only.
+- **`launch-doctor fix --safe`:** mechanical fixes only. No AI tool is involved, and nothing outside configuration files changes: the example is adding `.env` and similar files to `.gitignore`. It never edits source code, never touches a secret's value, and never commits. The diff is always shown, and the result is run through `verify`. It needs a clean working tree like the agent fix below. It also says what it cannot do: ignoring a file does not remove a key that was already committed, so for those findings it prints the rotation step first (Quick wins). Each fix is added to the safe list one at a time, only if it is a change to a config file that can be reverted with one `git checkout`.
 - **`launch-doctor fix <ref> --agent claude|cursor|codex`:**
   - passes the finding's fix prompt, with the code snippet, to that agent's own command-line tool;
   - runs only if the tool is installed and signed in under the user's own account;
@@ -259,6 +293,32 @@ Builds on: `verify`, finding refs and snippets in fix prompts (R8), grade histor
 
 Builds on: the config file and schema (R7), the project model (R2).
 
+## M14: An accuracy page
+
+A tool that tells people whether their project is safe should say how often it is wrong. This milestone publishes that, from the corpus, and regenerates it every release so it cannot go stale.
+
+- **Two numbers, with the counts behind them:**
+  - **Detection rate on known-vulnerable apps:** of the vulnerabilities that are documented in apps built to be vulnerable (or with published advisories), how many Launch Doctor reports, and how many it misses. Only vulnerabilities in the kinds of problem Launch Doctor claims to check count; the rest are listed as out of scope, so the rate is not inflated by narrowing it or deflated by problems it never claimed to find.
+  - **False-alarm rate on the corpus:** of the findings on real-world apps, how many the maintainer's labels mark as a false alarm (the corpus gate's "false alarm added" label, and the false alarms still present).
+- **Always as counts first,** for example "12 of 17", then the percentage, and a list of the apps and the label for each finding, so a reader can check the work. A small sample is called small. Numbers are never rounded up or reported without the sample.
+- **Generated, not written:** a script reads the corpus labels and the latest scan and writes `docs/accuracy.md`. The release workflow runs it and the release is blocked if the page and the code disagree. Past releases are kept, so a drop in accuracy is visible.
+- **What the page says it does not show:** the corpus is a sample chosen by the maintainer and is not representative of all projects. A good score on it is not a score on your project, and it says which categories have little or no test data.
+- The README may link to the page but never quotes a rate of its own.
+
+Builds on: the corpus gate and its labels, finding states and coverage (M1).
+
+## M15: Later: a browser version
+
+A static page that scans a GitHub repository or an uploaded zip **entirely in the visitor's browser**: no server, no upload, no account. It is for people who will not install a tool or open a terminal, and it must keep the promise that the code never leaves the machine.
+
+- **How it gets the code:** a zip is read in the page and goes nowhere. For a public GitHub repository the browser downloads the files directly from GitHub, as it would for any web page; nothing goes through a Launch Doctor server, because there is none. Private repositories are not supported in the first version (they would need a token).
+- **What it runs:** the same engine, compiled to run in a browser. This only works if the engine has no dependency on Node-only features (files, processes, git). The 0.5.0 design ([architecture.md](architecture.md)) should be checked for this when M15 is planned, and any parser chosen in R1 must run in a browser.
+- **What it cannot do:** `scan <url>` (browsers cannot make those requests to other sites, and it would weaken the checks that stop it reaching private addresses), the git history check, hooks, and anything that reads the local machine. It says which checks were skipped, using the coverage report from M1.
+- **Hosting:** a static page on a static host. No analytics, no cookies, no third-party scripts, and a content security policy that blocks network requests except to GitHub. The page itself is built from the repository and published with the release.
+- **Why it is last:** it needs the engine, the finding states, the coverage report and the custom-rule format to be stable, and it adds a surface (a hosted page) that has to be kept safe.
+
+Builds on: the 0.5.0 engine, M1 and M13.
+
 ## Not on the roadmap
 
 - **A built-in AI model.** Launch Doctor stays deterministic and offline: the same code gives the same findings, nothing is sent to a model provider, and there is no per-scan cost. When a fix needs an AI, M10 hands the prompt to the AI tool the user already has.
@@ -267,6 +327,12 @@ Builds on: the config file and schema (R7), the project model (R2).
 - **Cloud IAM checks** (AWS, GCP, Azure roles and policies). They need credentials for the user's cloud account and a different kind of analysis, which breaks the local-first rule, and dedicated tools for it already exist. Launch Doctor reads only what is in the repository (M3) and, opt-in and read-only, a few provider settings (M11).
 - **A multi-project dashboard.** A view across many projects needs a server and accounts, which is the cloud dashboard below under another name. Each project keeps its own history and badge ([0.4.1](../CHANGELOG.md)), and anyone who wants one view across projects can read the `--json` output.
 - **Separate subcommands per category** (`launch-doctor secrets`, `launch-doctor payments`, and so on). The same result is available with `--only` and `--skip`, and one command with one report and two grades keeps what a scan means easy to explain. Subcommands would also let people run only the category they like and read a clean result as a clean project.
+- **Calling Supabase functions (RPC) during scans.** A function can write data, send email, charge a card or delete rows in the database being scanned, and there is no way to know in advance which ones do. A scan must only read. The live scan lists the functions the anonymous key can reach and leaves it to the developer to check them (M2).
+- **Probing webhook endpoints.** Sending forged requests to a payment or messaging webhook on a live site can trigger real side effects, and looks like an attack to the provider and the host. Launch Doctor reads the handler's code to see whether it verifies signatures. Runtime testing, if it comes, is M12 and only against a local or preview URL.
+- **A local language model.** It is the built-in AI model above in another form: a large download, slow on ordinary laptops, and results that change between runs, so the same code would not always give the same grade. It also invites the question of what happens when the model is wrong about a security finding.
+- **A full-screen terminal interface (TUI).** It would add a dependency and terminal-compatibility problems, work badly in CI, pipes and screen readers, and duplicate what the plain report, `--json` and the HTML report (M6) already give. The default report is being made shorter instead (M1).
+- **A GitHub App or an upload service.** Both need a server that receives the user's code or holds tokens for their repositories, which is the opposite of local-first and makes Launch Doctor an account to breach. The GitHub Action runs inside the user's own CI with the repository's own token, and the browser version (M15) never uploads anything.
+- **Lowering the Node requirement.** Launch Doctor requires Node 22 or newer. Older versions no longer get security fixes, and a security tool that asks its users to run an unsupported runtime is giving the wrong example. Supporting several old versions would also mean testing and avoiding newer features for no gain. People on an older Node get a clear message and the steps to update (Quick wins).
 - **JavaScript plugins.** A scanner must not run third-party code (see M13). Custom rules are declarative.
 - **A cloud dashboard or accounts.** Local-first is the point: the code never leaves the machine, and there is no account to create or breach. Teams share results through the GitHub Action, pull request comments, the job summary, SARIF and the committed checklist (M9).
 - **A bundled Lighthouse.** It would bring a whole browser into the package for checks (performance and accessibility scores) that are not launch safety, and good tools for them already exist. At most, a later version could run Lighthouse if the user already has it installed.

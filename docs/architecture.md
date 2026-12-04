@@ -15,7 +15,7 @@ Contents
 8. [Risks](#8-risks)
 9. [Decisions](#9-decisions)
 
-What comes after 0.5.0 (milestones M1 to M13) is in [roadmap.md](roadmap.md).
+What comes after 0.5.0 (the Quick wins and milestones M1 to M15) is in [roadmap.md](roadmap.md).
 10. [Appendix: where today's code goes](#appendix-where-todays-code-goes)
 
 ## 1. Summary
@@ -557,7 +557,7 @@ Launch Doctor never fixes code itself.
 |---|---|---|---|
 | R0 | This document | No | Your review |
 | R1 | Parser benchmarks and a recommendation, written into this document | No | Your decision (and approval of anything bundled) |
-| R2 | `src/model/`, adapters at today's level, `model --json`, model tests | No | `corpus diff --check` clean |
+| R2 | `src/model/`, adapters at today's level, workspace detection for monorepos (Turborepo, pnpm, npm and yarn workspaces; each app with its own stack), `model --json`, model tests | No | `corpus diff --check` clean |
 | R3 | Rule engine and registry (unmigrated categories wrapped), rule docs, SARIF additions, a confidence proposal | No | `corpus diff --check` clean; SARIF gains fields only |
 | R4 | One category per PR: costs, access, payments, database (with storage), secrets, email, then monitoring, legal and first impressions | Yes | Every corpus difference classified; none added or missed |
 | R5 | Input tracking engine with tests | No | `corpus diff --check` clean |
