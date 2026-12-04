@@ -1,0 +1,63 @@
+# CLI reference
+
+Part of the [Launch Doctor](../README.md) documentation.
+
+
+```
+npx launch-doctor [folder] [options]
+npx launch-doctor init [folder] [--hooks [--upgrade] | --monitor]
+npx launch-doctor prompt <n> [folder] [--copy] [--demo]
+npx launch-doctor grades [folder] [--json]
+npx launch-doctor scan <url> [options]
+npx launch-doctor mcp
+npx launch-doctor hook <claude|cursor>
+```
+
+| Flag | Default | Description |
+|---|---|---|
+| `[folder]` | `.` | Project folder to check |
+| `--domain <domain>` | auto-detected | Domain you send email from; checks SPF, DKIM and DMARC |
+| `--out <file>` | `LAUNCH_FIXES.md` in the project | Where to save the fix prompts |
+| `--no-file` | off | Don't write the fix prompts file |
+| `--json` | off | Print the full report as JSON (no fix file unless `--out` is given) |
+| `--sarif <file>` | off | Also write a SARIF 2.1.0 file for GitHub code scanning |
+| `--pr-comment` | off | On a GitHub pull request, post a summary comment and inline fix prompts (see [Pull request comments](ci.md#pull-request-comments)) |
+| `--offline` | off | Skip network checks (email DNS) |
+| `--ci` | off | Exit with code 1 on findings at or above `--fail-on` (no fix file unless `--out`) |
+| `--fail-on <level>` | `critical` | With `--ci`, the lowest severity that fails: `critical` or `warning` |
+| `--only <ids>` | all | Run only these categories (comma-separated) |
+| `--skip <ids>` | none | Skip these categories (comma-separated) |
+| `--history` | off | Also look for keys still in git history |
+| `--history-depth <n>` | `500` | How many commits `--history` reads |
+| `--update-baseline` | off | Save today's findings to `.launchdoctor-baseline.json` as accepted |
+| `--no-baseline` | off | Ignore `.launchdoctor-baseline.json` and show every finding |
+| `--record` | off | Save the grade to `.launchdoctor/grades.json` and redraw `.launchdoctor/badge.svg` (see [Grade history and badge](configuration.md#grade-history-and-badge)). Not with `--changed`, `--staged`, `--only`, `--skip` or `--demo` |
+| `--config-from <ref>` | off | Read `.launchdoctorignore` and `.launchdoctor-baseline.json` from this git ref (branch, tag or commit) instead of the folder, and ignore inline `launch-doctor-ignore` comments on lines changed since that ref. The GitHub Action passes the pull request's base commit |
+| `--changed` | off | Only report on files changed since the last commit (edited, staged or new). Fast, for hooks. See [Hooks and fast mode](ai-tools.md#hooks-and-fast-mode) |
+| `--staged` | off | Only report on files staged for the next commit. For a pre-commit hook |
+| `--demo` | off | Scan a built-in sample app full of mistakes |
+| `--verbose` | off | Show the full report: every category and every finding (the default is a short summary with the three things to fix first) |
+| `--copy` | off | With `prompt <n>`, copy the fix prompt to the clipboard (with clip, pbcopy, wl-copy or xclip; without one, it prints the prompt and says so) |
+| `--no-banner` | off | Don't print the ASCII banner. It only shows on a full scan (a folder, `--demo` or `scan <url>`) in an interactive terminal at least 53 columns wide, and never with `--json`, `--ci`, `--sarif`, `--out`, `--changed`, `--staged` or `--pr-comment`, or when `CI` or `GITHUB_ACTIONS` is set |
+| `-h`, `--help` | | Show help |
+| `-v`, `--version` | | Show the version |
+| `init [folder]` | `.` | Create `.launchdoctorignore` and `.github/workflows/launch-doctor.yml` (never overwrites) |
+| `init --hooks` | `.` | Set up the Claude Code, Cursor and git pre-commit hooks (merges into existing files, never overwrites) |
+| `init --hooks --upgrade` | `.` | Move the hooks `init --hooks` installed onto this version. Only the launch-doctor command changes; the lines are shown before they are written. Hooks installed without a version, and other hooks, are left alone |
+| `init --monitor` | `.` | Create `.github/workflows/launch-doctor-monitor.yml`, which re-checks the project every week (see [Scheduled monitoring](ci.md#scheduled-monitoring)). Never overwrites |
+| `prompt <n> [folder]` | `.` | Print fix prompt n: the numbers in the report and in `LAUNCH_FIXES.md`. Add `--copy` to put it on the clipboard, `--demo` for the sample app |
+| `grades [folder]` | `.` | Show the grades saved with `--record`, newest first (`--json` for the raw list) |
+| `hook <claude|cursor>` | | What the Claude Code and Cursor hooks run. Reads the tool's JSON from stdin; you don't run it yourself |
+| `scan <url>` | | Check your deployed site from the outside (see [Live site scan](live-scan.md)) |
+| `mcp` | | Start an MCP server so AI coding tools can run checks themselves (see [MCP server](ai-tools.md#mcp-server)) |
+| `--no-db` | off | With `scan`, don't test Supabase tables with the public key found in the page |
+
+Category ids for `--only` and `--skip`: `secrets`, `database`, `access`, `payments`, `costs`, `email`, `monitoring`, `legal`, `first-impressions`. Skipped categories show as "skipped" and don't count toward the grade.
+
+**Exit codes**
+
+| Code | Meaning |
+|---|---|
+| `0` | The scan finished (and with `--ci`, no findings at or above `--fail-on`) |
+| `1` | `--ci` was given and there are findings at or above `--fail-on` (baseline findings excluded); also when Node.js is older than 22 |
+| `2` | Usage error (unknown flag, invalid argument, folder not found, no project files in the folder) or a crash |

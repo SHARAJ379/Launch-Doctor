@@ -271,10 +271,10 @@ test('init creates the starter files once and never overwrites them', async () =
   assert.match(run(['--help']).stdout, /launch-doctor init/);
 });
 
-test('the init workflow matches the README CI example', async () => {
+test('the init workflow matches the CI example in docs/ci.md', async () => {
   const { WORKFLOW_TEMPLATE } = await import('../src/init.js');
-  const readme = readFileSync(new URL('../../README.md', import.meta.url), 'utf8');
-  assert.ok(readme.includes(WORKFLOW_TEMPLATE.trimEnd()), 'README CI example and init template drifted apart');
+  const readme = readFileSync(new URL('../../docs/ci.md', import.meta.url), 'utf8');
+  assert.ok(readme.includes(WORKFLOW_TEMPLATE.trimEnd()), 'docs/ci.md example and init template drifted apart');
 });
 
 test('init --monitor adds only the weekly workflow, once', async () => {

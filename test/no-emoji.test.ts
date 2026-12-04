@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { createDemoProject } from '../src/demo.js';
@@ -35,7 +35,8 @@ test('--help has no emojis', () => {
 });
 
 test('the docs have no emojis', () => {
-  for (const doc of ['README.md', 'CONTRIBUTING.md']) {
+  const docs = readdirSync(new URL('../../docs/', import.meta.url)).filter((f) => f.endsWith('.md'));
+  for (const doc of ['README.md', 'CONTRIBUTING.md', ...docs.map((f) => `docs/${f}`)]) {
     assertNoEmoji(doc, readFileSync(new URL(`../../${doc}`, import.meta.url), 'utf8'));
   }
 });

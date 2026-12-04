@@ -138,7 +138,7 @@ Never commit a string that looks like a real secret, even a fake one. GitHub pus
 - [ ] `npm test` passes
 - [ ] New behaviour has tests (bug fixes have a regression test)
 - [ ] New finding ids are added to the check's `ids` array
-- [ ] `README.md` updated (check table, CLI reference) if behaviour or flags changed
+- [ ] `README.md` (the "What it checks" table) and `docs/cli.md` (the CLI reference) updated if behaviour or flags changed
 - [ ] `CHANGELOG.md` has a line under "Unreleased"
 - [ ] No real-looking secrets in test data
 
