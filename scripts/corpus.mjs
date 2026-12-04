@@ -2,15 +2,16 @@
 // A test set of real, public, open-source apps, used to see what Launch Doctor reports on real code.
 //
 //   node scripts/corpus.mjs list                 show the apps, their licenses and pinned commits
-//   node scripts/corpus.mjs fetch  [name...]     clone the apps at their pinned commits into .corpus/ (git-ignored)
+//   node scripts/corpus.mjs fetch  [name...]     clone the apps at their pinned commits into the corpus folder (.corpus/ by default)
 //   node scripts/corpus.mjs snapshot [name...]   scan the apps and save the findings to scripts/corpus-snapshot.json
 //   node scripts/corpus.mjs diff   [name...]     scan the apps and show what is new or gone compared with the snapshot
 //   node scripts/corpus.mjs review [name...]     print every finding, app by app, for a human to judge
 //
 // Options for diff: --check (exit 1 if anything changed), --update (accept the new results as the snapshot).
 // Run "npm run build" first: the scan uses the built code in dist/.
-// None of these apps' code is stored in this repository. Each is cloned to .corpus/<name> at the commit in
-// scripts/corpus.json. Scans are offline (no DNS) and ignore any baseline file, so results are repeatable.
+// None of these apps' code is stored in this repository. Each is cloned to <corpus folder>/<name> at the commit in
+// scripts/corpus.json. The corpus folder is .corpus/ in the repository (git-ignored), or the folder named by the
+// LAUNCH_DOCTOR_CORPUS_DIR environment variable (a relative path is taken from the current folder). Scans are offline (no DNS) and ignore any baseline file, so results are repeatable.
 
 import { execFile } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -21,7 +22,9 @@ import { promisify } from 'node:util';
 const run = promisify(execFile);
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, '..');
-const corpusDir = join(root, '.corpus');
+const corpusDir = process.env.LAUNCH_DOCTOR_CORPUS_DIR?.trim()
+  ? resolve(process.env.LAUNCH_DOCTOR_CORPUS_DIR.trim())
+  : join(root, '.corpus');
 const manifestPath = join(here, 'corpus.json');
 const snapshotPath = join(here, 'corpus-snapshot.json');
 const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'));
@@ -185,12 +188,14 @@ async function diff() {
   let changedApps = 0;
   let added = 0;
   let gone = 0;
+  let notScanned = 0;
   const lines = [];
   for (const app of apps) {
     const after = results[app.name];
     const before = snapshot.apps[app.name];
     if (after.error) {
       lines.push(`\n${app.name}: ${after.error}`);
+      notScanned++;
       continue;
     }
     if (!before) {
@@ -220,8 +225,20 @@ async function diff() {
   process.stdout.write(
     changedApps
       ? `\n${changedApps} of ${apps.length} apps changed: ${added} new findings, ${gone} gone.\n`
-      : `\nNo difference from the snapshot (${apps.length} apps).\n`,
+      : notScanned
+        ? `\nNo difference in the ${apps.length - notScanned} apps that were scanned.\n`
+        : `\nNo difference from the snapshot (${apps.length} apps).\n`,
   );
+  if (notScanned) {
+    // A wrong LAUNCH_DOCTOR_CORPUS_DIR must not look like a clean run, or overwrite the snapshot with errors.
+    process.stdout.write(
+      `${notScanned} of ${apps.length} apps could not be scanned (corpus folder: ${corpusDir}).\n${
+        flags.has('--update') ? 'Snapshot not updated.\n' : ''
+      }`,
+    );
+    if (flags.has('--check') || flags.has('--update')) process.exitCode = 1;
+    return;
+  }
   if (flags.has('--update')) {
     writeSnapshot(results);
     process.stdout.write('Snapshot updated.\n');
