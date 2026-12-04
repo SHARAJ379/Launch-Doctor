@@ -1,5 +1,5 @@
 import { emptyOutput, notApplicable } from './checks/common.js';
-import { matchKeys } from './checks/secrets.js';
+import { leakPlaybook, matchKeys, usageLink } from './checks/secrets.js';
 import { overall, scoreCategory, toGrade } from './grade.js';
 import { checkHost, defaultLookup, type Lookup, type ResolvedAddress } from './net-guard.js';
 import { type PinnedRequest, pinnedGet, type RawReply } from './pinned-http.js';
@@ -494,7 +494,8 @@ async function exposureCheck(fetcher: Fetcher, home: Reply, page: Page): Promise
             `1. Find where my code reads it and move that code to the server (an API route, server action or edge function), reading ${m.pattern.envName} from environment variables there.\n` +
             `2. Make sure no NEXT_PUBLIC_/VITE_ variable holds it.\n` +
             `3. Redeploy and confirm the key no longer appears in the built JavaScript.\n` +
-            `Then tell me how to revoke this key and create a new one (${m.pattern.rotate}), because it is already public.`,
+            `Then tell me how to revoke this key and create a new one (${m.pattern.rotate}), because it is already public.` +
+            leakPlaybook({ usage: usageLink(m.pattern.id), from: 'live' }),
         }),
       );
     }
@@ -534,7 +535,8 @@ async function databaseCheck(fetcher: Fetcher, page: Page, opts: LiveOptions): P
           fixPrompt:
             `My live site ships a Supabase service_role key (it starts with "${mask(m[0])}") in its JavaScript. Please remove it from all frontend code: the browser may only use the anon/publishable key. ` +
             `Move any feature that needs admin access into server-only code (API route or Edge Function) that reads SUPABASE_SERVICE_ROLE_KEY from environment variables, redeploy, ` +
-            `and tell me how to rotate the JWT secret / service_role key in Supabase, because it is already public.`,
+            `and tell me how to rotate the JWT secret / service_role key in Supabase, because it is already public.` +
+            leakPlaybook({ usage: usageLink('supabase-service-role-key'), from: 'live' }),
         }),
       );
     } else if (role === 'anon' && !anonKeys.includes(m[0])) anonKeys.push(m[0]);

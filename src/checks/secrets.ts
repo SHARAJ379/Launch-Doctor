@@ -336,17 +336,69 @@ const KEY_DISPLAY: Record<string, { title: string; url?: string }> = {
   },
 };
 
+/**
+ * Where to see what a key was used for (request, usage or activity logs), to check whether someone else used it
+ * before it was rotated. Only pages we are sure of; other providers get a general pointer instead.
+ */
+const KEY_USAGE: Record<string, string> = {
+  'stripe-live-key': 'https://dashboard.stripe.com/logs',
+  'stripe-test-key': 'https://dashboard.stripe.com/test/logs',
+  'openai-key': 'https://platform.openai.com/usage',
+  'openrouter-key': 'https://openrouter.ai/activity',
+  'supabase-secret-key': 'https://supabase.com/dashboard/project/_/logs/explorer',
+  'supabase-service-role-key': 'https://supabase.com/dashboard/project/_/logs/explorer',
+  'aws-key': 'https://console.aws.amazon.com/cloudtrail/home',
+  'github-token': 'https://github.com/settings/security-log',
+  'sendgrid-key': 'https://app.sendgrid.com/email_activity',
+  'resend-key': 'https://resend.com/emails',
+};
+
+/** The provider table, for tests: display entries and usage links by finding id. */
+export const KEY_PROVIDERS = { display: KEY_DISPLAY, usage: KEY_USAGE };
+
+/** Every key kind the secret checks can report, for tests. */
+export function allKeyPatterns(): KeyPattern[] {
+  return [...KEY_PATTERNS, ...Object.values(CLERK_KEYS), LEMON_SQUEEZY_KEY];
+}
+
 /** Where to revoke a leaked key of this kind: the provider's key page, or the menu path to it. */
 export function rotateHint(p: KeyPattern): string {
   return KEY_DISPLAY[p.id]?.url ?? p.rotate;
 }
 
-/** Display for a leaked key of this kind (title and where to rotate it). */
+/** The provider's usage or activity log for this kind of key, when we know it. */
+export function usageLink(id: string): string | undefined {
+  return KEY_USAGE[id];
+}
+
+/**
+ * What to do after rotating a leaked key, added to the end of its fix prompt: check the usage log for someone else's
+ * activity, look for other keys in old commits (--history) and check the live site (scan <url>). The pointer that
+ * the finding itself came from (history, or a live scan) is left out.
+ */
+export function leakPlaybook(opts: { usage?: string; from?: 'history' | 'live' }): string {
+  const steps = [
+    opts.usage
+      ? `check ${opts.usage} for activity I don't recognise from before the key was rotated`
+      : "check the provider's usage or activity log for activity I don't recognise from before the key was rotated",
+    ...(opts.from === 'history' ? [] : ['run `npx launch-doctor --history` to find keys still in old git commits']),
+    ...(opts.from === 'live'
+      ? []
+      : [
+          "after deploying, run `npx launch-doctor scan https://my-site.com` to check the live site doesn't still serve the key",
+        ]),
+  ];
+  return `\nAfter that, remind me to:\n${steps.map((s) => `- ${s}`).join('\n')}`;
+}
+
+/** Display for a leaked key of this kind (title, where to rotate it and where to check its use). */
 export function keyDisplay(p: KeyPattern, reason?: string): FindingDisplay {
+  const usage = usageLink(p.id);
   return {
     title: KEY_DISPLAY[p.id]?.title ?? `Anyone can use your ${p.name}: it is in your code`,
     ...(reason ? { reason } : {}),
     rotate: rotateHint(p),
+    ...(usage ? { usage } : {}),
   };
 }
 
@@ -355,18 +407,24 @@ export function keyDisplay(p: KeyPattern, reason?: string): FindingDisplay {
  * it, guessed from the variable's name.
  * The first match wins, so the more specific names come first.
  */
-const PUBLIC_VAR_PROVIDERS: [RegExp, string, string?][] = [
+const PUBLIC_VAR_PROVIDERS: [RegExp, string, string?, string?][] = [
   [
     /SERVICE_ROLE/,
     'read and delete every row in your database',
     'https://supabase.com/dashboard/project/_/settings/api-keys',
+    'https://supabase.com/dashboard/project/_/logs/explorer',
   ],
   [/DATABASE_URL|DB_URL|POSTGRES_URL|MONGODB_URI|MONGO_URI|PASSWORD|PASSWD/, 'log into your database'],
-  [/OPENAI/, 'run up your OpenAI bill', 'https://platform.openai.com/api-keys'],
+  [/OPENAI/, 'run up your OpenAI bill', 'https://platform.openai.com/api-keys', 'https://platform.openai.com/usage'],
   [/ANTHROPIC|CLAUDE/, 'run up your Anthropic bill', 'https://console.anthropic.com/settings/keys'],
   [/GEMINI/, 'run up your Google AI bill', 'https://aistudio.google.com/app/apikey'],
   [/GROQ/, 'run up your Groq bill', 'https://console.groq.com/keys'],
-  [/OPENROUTER/, 'run up your OpenRouter bill', 'https://openrouter.ai/settings/keys'],
+  [
+    /OPENROUTER/,
+    'run up your OpenRouter bill',
+    'https://openrouter.ai/settings/keys',
+    'https://openrouter.ai/activity',
+  ],
   [/MISTRAL/, 'run up your Mistral bill'],
   [/DEEPSEEK/, 'run up your DeepSeek bill'],
   [/PERPLEXITY/, 'run up your Perplexity bill'],
@@ -375,11 +433,16 @@ const PUBLIC_VAR_PROVIDERS: [RegExp, string, string?][] = [
   [/COHERE/, 'run up your Cohere bill'],
   [/TOGETHER/, 'run up your Together AI bill'],
   [/ELEVENLABS/, 'run up your ElevenLabs bill'],
-  [/RESEND/, 'send email as you', 'https://resend.com/api-keys'],
-  [/SENDGRID/, 'send email as you', 'https://app.sendgrid.com/settings/api_keys'],
+  [/RESEND/, 'send email as you', 'https://resend.com/api-keys', 'https://resend.com/emails'],
+  [
+    /SENDGRID/,
+    'send email as you',
+    'https://app.sendgrid.com/settings/api_keys',
+    'https://app.sendgrid.com/email_activity',
+  ],
   [/MAILGUN|POSTMARK/, 'send email as you'],
   [/TWILIO/, 'send texts on your bill'],
-  [/STRIPE/, 'use your Stripe account', 'https://dashboard.stripe.com/apikeys'],
+  [/STRIPE/, 'use your Stripe account', 'https://dashboard.stripe.com/apikeys', 'https://dashboard.stripe.com/logs'],
   [/LEMON_?SQUEEZY/, 'use your Lemon Squeezy store', 'https://app.lemonsqueezy.com/settings/api'],
   [/PADDLE/, 'use your Paddle account'],
   [/CONVEX_DEPLOY/, 'deploy to your Convex backend', 'https://dashboard.convex.dev'],
@@ -395,6 +458,7 @@ function publicVariableDisplay(name: string, mobile: boolean): FindingDisplay {
       : `Anyone can read a secret: it is public in ${where}`,
     reason: mobile ? `${name} is built into your app` : `${name} is copied into your site's JavaScript`,
     rotate: hit?.[2] ?? "in that provider's dashboard",
+    ...(hit?.[3] ? { usage: hit[3] } : {}),
   };
 }
 
@@ -502,7 +566,8 @@ function hardcodedFinding(ctx: ProjectContext, p: KeyPattern, m: Match): Finding
       `1. Move it into an environment variable called ${p.envName} in my .env file and read it with process.env.${p.envName}, only in server-side code (never in browser/frontend code).\n` +
       `2. Make sure .env is listed in .gitignore.\n` +
       `3. Search the whole project for any other copies of this key and remove them.\n` +
-      `Then tell me step by step how to revoke this key and create a new one (${p.rotate}), because it has probably already leaked.`,
+      `Then tell me step by step how to revoke this key and create a new one (${p.rotate}), because it has probably already leaked.` +
+      leakPlaybook({ usage: usageLink(p.id) }),
   };
 }
 
@@ -601,12 +666,14 @@ export const secretsCheck: Check = {
           title: 'Anyone can read and delete every row: the Supabase service_role key is in your code',
           reason: 'this key skips Row Level Security',
           rotate: 'https://supabase.com/dashboard/project/_/settings/api-keys',
+          usage: 'https://supabase.com/dashboard/project/_/logs/explorer',
         },
         fixPrompt:
           `In ${where(at(m))} my Supabase service_role key is hard-coded. Please remove it from the code. ` +
           `Frontend code must only use the anon (public) key. If some feature truly needs admin access, move that code into a server-only place ` +
           `(an API route or a Supabase Edge Function) that reads SUPABASE_SERVICE_ROLE_KEY from environment variables. ` +
-          `Then tell me how to rotate the service_role key / JWT secret in the Supabase dashboard.`,
+          `Then tell me how to rotate the service_role key / JWT secret in the Supabase dashboard.` +
+          leakPlaybook({ usage: usageLink('supabase-service-role-key') }),
       });
     }
 
@@ -658,7 +725,8 @@ export const secretsCheck: Check = {
           `1. Rename it to a server-only name without the ${prefix} prefix.\n` +
           `2. Move every piece of code that uses it into server-side code (an API route, server action, or Supabase Edge Function) and make the frontend call that instead.\n` +
           `3. Update .env and .env.example.\n` +
-          `Then tell me how to rotate this key in the provider's dashboard, because it has already been public.`,
+          `Then tell me how to rotate this key in the provider's dashboard, because it has already been public.` +
+          leakPlaybook({ usage: publicVariableDisplay(name, prefix === 'EXPO_PUBLIC_').usage }),
       });
     }
     if (publicHits.size === 0) {
@@ -697,7 +765,8 @@ export const secretsCheck: Check = {
             : {}),
           fixPrompt: real
             ? `My ${f.path} file (with secret keys) is tracked by git. Please: add it to .gitignore, run "git rm --cached ${f.path}" so git stops tracking it (the file stays on my computer), ` +
-              `and create a .env.example with the same variable names but no values. Then list every key inside it and tell me how to rotate each one, because they are in my git history.`
+              `and create a .env.example with the same variable names but no values. Then list every key inside it and tell me how to rotate each one, because they are in my git history.` +
+              leakPlaybook({})
             : `My ${f.path} file is tracked by git. It only has placeholders and public settings today, but real keys will end up in it. Please rename it to ${f.path.replace(/\.env(?=[^/]*$)/, '.env.example')} (keep it in git as the template) ` +
               `and add ${f.path} to .gitignore, so each developer's real values stay on their own machine.`,
         });
