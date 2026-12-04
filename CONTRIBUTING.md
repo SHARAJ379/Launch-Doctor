@@ -94,6 +94,7 @@ action.yml        the GitHub Action (builds from source, then runs the CLI with 
 npm run build
 node scripts/corpus.mjs fetch          # clone the apps at their pinned commits (a few GB, once)
 node scripts/corpus.mjs diff           # scan them and list new and disappeared findings per app
+node scripts/corpus.mjs reports --check   # compare .launchdoctor/report.md of three apps with scripts/corpus-reports/
 node scripts/corpus.mjs diff --update  # accept the new results as the snapshot (then commit it)
 node scripts/corpus.mjs review         # print every finding, app by app
 node scripts/corpus.mjs list           # the apps, their licenses and commits

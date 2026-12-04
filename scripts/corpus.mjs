@@ -6,6 +6,7 @@
 //   node scripts/corpus.mjs snapshot [name...]   scan the apps and save the findings to scripts/corpus-snapshot.json
 //   node scripts/corpus.mjs diff   [name...]     scan the apps and show what is new or gone compared with the snapshot
 //   node scripts/corpus.mjs review [name...]     print every finding, app by app, for a human to judge
+//   node scripts/corpus.mjs reports [--check|--update]  compare report.md of three apps with scripts/corpus-reports/
 //
 // Options for diff: --check (exit 1 if anything changed), --update (accept the new results as the snapshot).
 // Run "npm run build" first: the scan uses the built code in dist/.
@@ -259,6 +260,45 @@ async function review() {
   }
 }
 
+// ---------- reports: a snapshot of .launchdoctor/report.md for three apps ----------
+
+/** Three apps with different results: a Firebase app with critical findings, a Python app, and an A. */
+const REPORT_APPS = ['codelab-friendlychat-web', 'Django-SAAS-Boilerplate', 'build-a-saas-app-with-flask'];
+const reportsDir = join(here, 'corpus-reports');
+
+/**
+ * Render report.md for each of REPORT_APPS and compare it with scripts/corpus-reports/<app>.md (--update rewrites
+ * them). The snapshots hold only the report text (file paths, titles, explanations, masked hints), never the apps'
+ * code. The version and date are normalised so a release doesn't change them.
+ */
+async function reports() {
+  const { runDoctor } = await loadDoctor();
+  const { renderReportMd } = await import(pathToFileURL(join(root, 'dist', 'src', 'report-md.js')).href);
+  mkdirSync(reportsDir, { recursive: true });
+  let changed = 0;
+  for (const name of REPORT_APPS) {
+    const dir = join(corpusDir, name);
+    if (!existsSync(join(dir, '.git'))) fail(`${name} is not fetched (run: node scripts/corpus.mjs fetch ${name})`);
+    const report = await runDoctor(dir, { offline: true, baseline: false });
+    const text = renderReportMd(report).replace(
+      `Launch Doctor ${report.version}, ${report.generatedAt.slice(0, 10)}.`,
+      'Launch Doctor 0.0.0, 2026-01-01.',
+    );
+    const file = join(reportsDir, `${name}.md`);
+    const before = existsSync(file) ? readFileSync(file, 'utf8').replace(/\r\n/g, '\n') : null;
+    if (flags.has('--update') || before === null) {
+      writeFileSync(file, text);
+      process.stdout.write(`${name}: ${before === null ? 'written' : 'updated'}\n`);
+    } else if (before !== text) {
+      changed++;
+      process.stdout.write(`${name}: report.md differs from scripts/corpus-reports/${name}.md (--update to accept)\n`);
+    } else {
+      process.stdout.write(`${name}: same as the snapshot\n`);
+    }
+  }
+  if (changed && flags.has('--check')) process.exit(1);
+}
+
 // ---------- main ----------
 
 switch (command) {
@@ -282,6 +322,11 @@ switch (command) {
   case 'review':
     await review();
     break;
+  case 'reports':
+    await reports();
+    break;
   default:
-    fail('Usage: node scripts/corpus.mjs <list|fetch|snapshot|diff|review> [app names...] [--check] [--update]');
+    fail(
+      'Usage: node scripts/corpus.mjs <list|fetch|snapshot|diff|review|reports> [app names...] [--check] [--update]',
+    );
 }
