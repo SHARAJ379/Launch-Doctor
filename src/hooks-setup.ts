@@ -61,7 +61,11 @@ function writeJson(path: string, data: Json): void {
  * older releases wrote: re-running init never adds a second hook, and never rewrites one the user already has.
  */
 const hasOurCommand = (entries: unknown, tool: 'claude' | 'cursor'): boolean =>
-  new RegExp(String.raw`\blaunch-doctor(?:@[^\s"\\]+)?\\?"? hook ${tool}\b`).test(JSON.stringify(entries ?? null));
+  ourCommand(tool).test(JSON.stringify(entries ?? null));
+
+/** A launch-doctor hook command for this tool, pinned or not, as it appears in JSON text (quotes escaped). */
+const ourCommand = (tool: 'claude' | 'cursor'): RegExp =>
+  new RegExp(String.raw`\blaunch-doctor(?:@[^\s"\\]+)?\\?"? hook ${tool}\b`);
 
 /** .claude/settings.json: a PostToolUse hook that checks every file Claude Code writes or edits. */
 function setupClaude(root: string, result: HookSetupResult): void {
@@ -196,5 +200,138 @@ export function setupHooks(root: string): HookSetupResult {
   setupClaude(root, result);
   setupCursor(root, result);
   setupPreCommit(root, result);
+  return result;
+}
+
+export interface HookChange {
+  file: string;
+  /** The lines that change, before and after. */
+  before: string[];
+  after: string[];
+  /** The new file contents (written by upgradeHooks unless dryRun). */
+  text: string;
+}
+
+export interface HookUpgradeResult {
+  changed: HookChange[];
+  /** [file, package spec] already on the current version. */
+  current: [string, string][];
+  /** Files whose launch-doctor hook has no version: it runs the newest release, so it is reported, not rewritten. */
+  unpinned: string[];
+  /** [file, why] for files with no launch-doctor hook, or that could not be read. */
+  skipped: [string, string][];
+}
+
+/** A pinned package spec as init --hooks writes it: launch-doctor@^0.4.0 */
+const PINNED_SPEC = /launch-doctor@\^\d+\.\d+\.\d+/g;
+
+/**
+ * Upgrade one file: replace the pinned package spec on the lines `isOurs` accepts. Every other line, and the
+ * file's formatting, stays exactly as it was.
+ */
+function upgradeText(
+  file: string,
+  text: string,
+  isOurs: (line: string, index: number) => boolean,
+  result: HookUpgradeResult,
+): HookChange | null {
+  const target = pinnedPackage();
+  const lines = text.split('\n');
+  const before: string[] = [];
+  const after: string[] = [];
+  let ours = 0;
+  let pinned = 0;
+  const out = lines.map((line, i) => {
+    if (!isOurs(line, i)) return line;
+    ours++;
+    if (!PINNED_SPEC.test(line)) return line;
+    PINNED_SPEC.lastIndex = 0;
+    pinned++;
+    const next = line.replace(PINNED_SPEC, target);
+    if (next !== line) {
+      before.push(line.trim());
+      after.push(next.trim());
+    }
+    return next;
+  });
+  if (!ours) {
+    result.skipped.push([file, 'no launch-doctor hook in it']);
+    return null;
+  }
+  if (pinned < ours) result.unpinned.push(file);
+  if (!before.length) {
+    if (pinned) result.current.push([file, target]);
+    return null;
+  }
+  return { file, before, after, text: out.join('\n') };
+}
+
+/** The text of a hook file, or a reason it was skipped. */
+function readHookFile(path: string, rel: string, result: HookUpgradeResult): string | null {
+  const kind = entryKind(path);
+  if (kind === 'missing') {
+    result.skipped.push([rel, 'not found']);
+    return null;
+  }
+  const text = kind === 'file' ? readRegularFile(path, CONFIG_FILE_MAX_BYTES) : null;
+  if (text === null) result.skipped.push([rel, SPECIAL]);
+  return text;
+}
+
+/**
+ * `init --hooks --upgrade`: move the hooks that init --hooks installed onto this version's package spec
+ * (launch-doctor@^0.4.0 becomes launch-doctor@^0.5.0, say). Only the launch-doctor command changes: other hooks,
+ * other settings and the files' formatting are left alone. Hooks installed without a version are reported, not
+ * rewritten. With dryRun, nothing is written.
+ */
+export function upgradeHooks(root: string, { dryRun = false } = {}): HookUpgradeResult {
+  const result: HookUpgradeResult = { changed: [], current: [], unpinned: [], skipped: [] };
+  const changes: [string, HookChange][] = [];
+
+  for (const [rel, tool] of [
+    ['.claude/settings.json', 'claude'],
+    ['.cursor/hooks.json', 'cursor'],
+  ] as const) {
+    const path = join(root, rel);
+    const text = readHookFile(path, rel, result);
+    if (text === null) continue;
+    // A JSON line holding our hook command: "command": "npx --yes \"launch-doctor@^0.4.0\" hook claude"
+    const ours = ourCommand(tool);
+    const change = upgradeText(rel, text, (line) => ours.test(line), result);
+    if (!change) continue;
+    try {
+      JSON.parse(change.text);
+    } catch {
+      result.skipped.push([rel, 'the upgraded file would not be valid JSON, so it was left alone']);
+      continue;
+    }
+    changes.push([path, change]);
+  }
+
+  const gitRoot = findGitRoot(root);
+  const hooksPath = gitRoot ? gitHooksDir(root) : null;
+  if (!hooksPath) {
+    result.skipped.push(['pre-commit hook', gitRoot ? "couldn't find the git hooks folder" : 'not a git repository']);
+  } else {
+    const path = resolve(root, hooksPath, 'pre-commit');
+    const shown = relative(root, path).replace(/\\/g, '/');
+    const rel = shown.startsWith('..') || isAbsolute(shown) ? path : shown;
+    const text = readHookFile(path, rel, result);
+    if (text !== null) {
+      // Only the lines inside the block init --hooks added.
+      const lines = text.split('\n');
+      const start = lines.findIndex((l) => l.includes(MARK_START));
+      const end = lines.findIndex((l, i) => i > start && l.includes(MARK_END));
+      const inBlock = (line: string, i: number) =>
+        start >= 0 && end > start && i > start && i < end && /\bnpx\b.*\blaunch-doctor\b/.test(line);
+      const change = upgradeText(rel, text, inBlock, result);
+      if (change) changes.push([path, change]);
+    }
+  }
+
+  for (const [path, change] of changes) {
+    if (!dryRun) writeRegularFile(path, change.text);
+    result.changed.push(change);
+  }
   return result;
 }

@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
-import { type KeyPattern, matchKeys, rotateHint } from './checks/secrets.js';
+import { type KeyPattern, leakPlaybook, matchKeys, rotateHint, usageLink } from './checks/secrets.js';
 import { gitArgs, SAFE_DIFF } from './git.js';
 import { isRealEnvPath, type ProjectContext } from './project.js';
 import type { Finding } from './types.js';
@@ -113,11 +113,13 @@ function historyFinding(hit: HistoryHit): Finding {
       title: `Anyone who can clone the repo can use your ${hit.pattern.name}: it is still in git history`,
       reason: `added in commit ${short}`,
       rotate: rotateHint(hit.pattern),
+      ...(usageLink(hit.pattern.id) ? { usage: usageLink(hit.pattern.id) } : {}),
     },
     fixPrompt:
       `Commit ${short} in my git history added a ${hit.pattern.name} (it starts with "${shown}") to ${hit.path}. The code no longer has it, but the history does. Please:\n` +
       `1. Walk me through revoking this key and creating a new one (${hit.pattern.rotate}), and make sure the new one lives only in an environment variable.\n` +
       `2. Optionally, explain how to remove it from the history with git filter-repo (for example "git filter-repo --replace-text replacements.txt"), what that means for everyone else who has a clone, and that I'll need to force-push.\n` +
-      `Rotating the key matters most: rewriting history doesn't help if someone already copied it.`,
+      `Rotating the key matters most: rewriting history doesn't help if someone already copied it.` +
+      leakPlaybook({ usage: usageLink(hit.pattern.id), from: 'history' }),
   };
 }

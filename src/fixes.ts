@@ -15,6 +15,10 @@ function fence(text: string): string {
 function section(f: Finding, n: number): string {
   const parts = [`### ${n}. ${md(f.title)}`, ''];
   if (f.location) parts.push(`**Where:** ${mdCode(shortWhere(f.location))}`, '');
+  // Links come from Launch Doctor's own provider table, so they are written as links; other text is escaped.
+  const link = (x: string) => (/^https:\/\/[^\s<>]+$/.test(x) ? `<${x}>` : md(x));
+  if (f.display?.rotate) parts.push(`**Rotate the key first:** ${link(f.display.rotate)}`, '');
+  if (f.display?.usage) parts.push(`**Check whether someone used it:** ${link(f.display.usage)}`, '');
   if (f.baseline) parts.push('_Existing issue, recorded in .launchdoctor-baseline.json._', '');
   parts.push(
     `**Why it matters:** ${md(f.why, { oneLine: false })}`,

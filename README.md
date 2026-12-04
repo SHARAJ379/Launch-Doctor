@@ -13,6 +13,18 @@
 
 Launch Doctor scans your project for common problems that hurt apps after launch: leaked API keys, databases anyone can read, endpoints that let one user reach another user's data, payments that can be faked, emails that land in spam, AI endpoints that can run up your bill, missing legal pages, and leftover template defaults. It is built for developers who ship with AI coding tools (Claude Code, Cursor, Lovable, Bolt, Windsurf) and may not read every line of generated code. Every finding is explained in plain English and includes a prompt you can paste straight back into your AI assistant. It has no runtime dependencies, requires no account, sends no telemetry, and your code never leaves your machine.
 
+## Quick start
+
+1. In your app's folder, run `npx launch-doctor` (Node.js 22 or newer). Try `npx launch-doctor --demo` first to see a sample app full of mistakes.
+2. Read the verdict and the two grades: Security, and Launch readiness.
+3. Fix the problems under FIX THESE FIRST, one at a time: `npx launch-doctor prompt 1 --copy` puts the first fix prompt on your clipboard to paste into Claude Code, Cursor, Lovable or Bolt. Every prompt is also in `LAUNCH_FIXES.md`.
+4. If a key leaked, rotate it first: the report says where (a link to the provider's page when it knows one).
+5. Run `npx launch-doctor` again and watch the grade change. `--verbose` shows every finding.
+
+On a Node.js version older than 22 it says so, with how to update, and stops. The automated tests run on Node.js 22 and 24.
+
+More: [all commands and options](docs/cli.md) · [CI and pull request comments](docs/ci.md) · [hooks and the MCP server](docs/ai-tools.md) · [configuration](docs/configuration.md).
+
 ## Read this first
 
 Launch Doctor is a **quick checklist with teeth, not a security audit**. Please trust it accordingly:
@@ -23,26 +35,6 @@ Launch Doctor is a **quick checklist with teeth, not a security audit**. Please 
 - **It is new.** Version 0.x, first released in November 2026, maintained by one person. The checks are tested (see [How it is tested](#how-it-is-tested)), but it has not yet been used on many real projects, so expect rough edges and please [report them](#found-a-wrong-finding).
 
 The full list is in [What it cannot do](#what-it-cannot-do).
-
-## Quick start
-
-```bash
-npx launch-doctor
-```
-
-Scan the built-in sample app full of common mistakes:
-
-```bash
-npx launch-doctor --demo
-```
-
-Initialize configuration and GitHub Actions files:
-
-```bash
-npx launch-doctor init
-```
-
-Requires Node.js 22 or newer. That is the version range the automated tests cover (22 and 24). In a manual check it also ran on Node 18 and 20, but those versions are not tested on every change, so they are not officially supported.
 
 ## Example output
 
@@ -94,95 +86,6 @@ This is the `--demo` report. It shows the verdict, a Security grade and a Launch
 
 `npx launch-doctor prompt 1 --copy` puts fix prompt 1 on the clipboard and tells you which finding it is for. In an empty folder, or in a project in a language the checks don't read (Rust, Java, .NET and so on), Launch Doctor explains that instead of showing a grade.
 
-## Project workflow
-
-Launch Doctor operates across two integrated workflows: an automated internal analysis pipeline that inspects your repository, and a developer-in-the-loop remediation lifecycle designed to pair with AI coding assistants.
-
-### 1. Internal analysis pipeline
-
-The following diagram outlines the multi-stage static analysis pipeline executed on every scan:
-
-```mermaid
-flowchart TD
-    Start["User / CI triggers: launch-doctor"] --> ParseArgs["1. Argument & Option Parsing"]
-    ParseArgs --> LoadContext["2. Project Ingestion & File Discovery"]
-    LoadContext --> DetectStack["3. Technology Stack & Environment Detection"]
-    DetectStack --> ChecksSuite
-    
-    subgraph ChecksSuite["4. Evaluation across 9 Check Modules"]
-        direction TB
-        C1["Secrets & Keys Scan"]
-        C2["Database Security & RLS"]
-        C2b["Access Control & Ownership"]
-        C3["Payment Webhooks & Verification"]
-        C4["AI Endpoints & Cost Controls"]
-        C5["Email DNS & Configuration"]
-        C6["Error Boundaries & Monitoring"]
-        C7["Legal & Compliance Pages"]
-        C8["First Impressions & Defaults"]
-        C_Hist["Optional: Git History Commit Walk"]
-    end
-    
-    ChecksSuite --> FilterIgnore["5. Suppression & Baseline Filtering"]
-    FilterIgnore --> ScoringEngine["6. Scoring & Grading Engine"]
-    ScoringEngine --> OutputDispatch
-    
-    subgraph OutputDispatch["7. Multi-Target Outputs"]
-        direction TB
-        Out1["Terminal Dashboard Output"]
-        Out2["LAUNCH_FIXES.md Prompt Catalog"]
-        Out3["JSON / SARIF 2.1.0 Reports"]
-        Out4["GitHub Actions Step Summary"]
-    end
-    
-    OutputDispatch --> ExitEval["8. Exit Code Evaluation (0, 1, or 2)"]
-```
-
-#### Pipeline stages in detail
-
-1. **Argument parsing and validation (`src/cli.ts`):**
-   Evaluates CLI flags, path arguments, targeted categories (`--only`, `--skip`), severity thresholds (`--fail-on`), output destinations (`--out`, `--sarif`), and runtime modifiers (`--ci`, `--offline`, `--history`, `--demo`).
-2. **Project ingestion and tree traversal (`src/project.ts`):**
-   Walks the project root, automatically skipping `node_modules`, build artifacts (`dist`, `build`, `.next`), binary formats, and hidden folders (except `.github`). Ingests package manifests (`package.json`, `requirements.txt`, `pyproject.toml`), git status, and `.launchdoctorignore` patterns. Limits: files over 1 MB are skipped, at most 20,000 files are read, and reading stops after 128 MB of text in total; the report says when either limit is hit (`truncated` and `byteLimitReached` in `--json`).
-3. **Stack and environment detection (`src/detect.ts`, `src/comments.ts`):**
-   Identifies frameworks (Next.js, Vite, React, Vue, Express, FastAPI, Flask, Django), server routes, database configurations (Supabase, Firebase, Prisma), payment gateways (Stripe, Razorpay), error trackers (Sentry, PostHog), and email services. Prepares a comment-stripped view of source files so commented-out code is not mistaken for active protection.
-4. **Multi-category check execution (`src/checks/`):**
-   Runs audits across all 9 categories. If `--history` is enabled, an incremental git commit walker inspects the last `n` commits (default 500) for secrets that were removed from HEAD but remain exposed in commit history.
-5. **Suppression and baseline matching (`src/baseline.ts`):**
-   Applies inline `launch-doctor-ignore <id>` comments and `.launchdoctorignore` path or id rules. If `.launchdoctor-baseline.json` is present and baseline mode is active, matches existing findings by ID, relative file path, and line content fingerprint.
-6. **Scoring and grading engine (`src/grade.ts`):**
-   Calculates category and overall scores from weighted deductions. Strict scoring ceilings ensure that any critical finding caps both the category score and the overall score at 39 (grade F).
-7. **Multi-target reporting and artifact generation (`src/report.ts`, `src/fixes.ts`, `src/sarif.ts`, `src/summary.ts`):**
-   Renders the CLI terminal dashboard, generates `LAUNCH_FIXES.md` with copy-paste prompts for AI models, outputs structured JSON or SARIF 2.1.0 files when requested, and populates GitHub Actions job summaries via `GITHUB_STEP_SUMMARY`.
-8. **Process exit resolution (`src/cli.ts`):**
-   Returns exit code 0 whenever the scan finishes (with `--ci`, only when nothing is at or above `--fail-on`), code 1 for CI gate failures, and code 2 for invalid arguments or unexpected runtime errors.
-
----
-
-### 2. Developer and AI remediation lifecycle
-
-Launch Doctor is built to fit directly into your daily development cycle, especially when pairing with AI assistants:
-
-```mermaid
-flowchart LR
-    Dev["1. Local Development (AI / Human)"] --> Scan["2. Run npx launch-doctor"]
-    Scan --> Check{"Grade & Findings?"}
-    Check -- "Issues Found (Grade < A)" --> ReadFixes["3. Open LAUNCH_FIXES.md"]
-    ReadFixes --> PastePrompt["4. Paste Prompts to AI Tool"]
-    PastePrompt --> ReScan["5. Re-run Scan to Verify"]
-    ReScan --> Check
-    Check -- "Clean (Grade A or Baseline)" --> Commit["6. Commit & Push Code"]
-    Commit --> CI["7. CI/CD PR Gate (--ci)"]
-    CI --> Deploy["8. Deploy (and check the manual checklist)"]
-```
-
-1. **Pre-flight scan:** Before shipping changes or merging a branch, run `npx launch-doctor` in your workspace.
-2. **Review findings:** Check your letter grade (A-F), category breakdown, and critical blockers in the terminal.
-3. **Copy prompts to AI tools:** Open `LAUNCH_FIXES.md`. Copy the specific problem prompt or the single batch prompt and paste it into Claude Code, Cursor, Windsurf, Lovable, or Bolt.
-4. **Verify remediation:** Re-run `npx launch-doctor` to verify the fixes and watch your grade increase.
-5. **Establish baseline for legacy debt:** If you are adopting Launch Doctor on an existing project, run `npx launch-doctor --update-baseline` so CI only reports new issues.
-6. **Automate CI gating:** Add `npx launch-doctor --ci` to your pull request workflow to catch regressions before they merge.
-
 ## What it checks
 
 | Category | What it catches | Severity range |
@@ -203,19 +106,11 @@ Monitoring, legal, and first impressions checks run on web apps (a frontend fram
 
 ## Live site scan
 
-`npx launch-doctor scan https://myapp.com` checks your deployed site from the outside for a few things attackers and bots look for first. It makes a few dozen ordinary `GET` requests (at most about 90, when Supabase tables are tested) and never changes anything. Only scan sites you own or are allowed to test.
-
-What it looks at: your home page, up to 20 JavaScript files that page loads, their source maps, a fixed list of file paths (`/.env`, `/.git/...`, `backup.sql` and similar), and Supabase tables named in that JavaScript. It does not crawl other pages, log in, fill in forms, or call your API, and it only tests whether Supabase tables can be **read**, not written.
-
-| Category | What it catches | Severity range |
-|---|---|---|
-| Exposed files & keys (`live-exposure`) | `/.env`, `/.git` and SQL backups that can be downloaded (the content is verified, so single-page apps that answer 200 for every path are not flagged); public source maps; API keys inside the JavaScript every visitor downloads | Warning to critical |
-| Open database (`live-database`) | Supabase `service_role` key in the page; tables that return rows to anyone holding the public anon key (only `GET`, one row per table, and rows are never saved or shown) | Critical |
-| HTTPS & headers (`live-headers`) | Plain http; http that doesn't redirect to https; missing HSTS, Content-Security-Policy, `X-Content-Type-Options`, frame protection and `Referrer-Policy` | Warning to critical |
-
-The report uses the same grades and `--json`, `--ci`, `--fail-on`, `--out` and `--no-file` options. Fix prompts go to `LAUNCH_FIXES_LIVE.md` in the current folder. Run `npx launch-doctor scan --help` for the options.
+`npx launch-doctor scan https://myapp.com` checks your deployed site from the outside: files that should not be public (`/.env`, `/.git`, SQL backups), source maps, API keys in the JavaScript every visitor downloads, Supabase tables anyone can read, and HTTPS and security headers. It makes a few dozen ordinary `GET` requests and never changes anything. Only scan sites you own or are allowed to test. Details: [docs/live-scan.md](docs/live-scan.md).
 
 ## Grading
+
+The report shows two grades: **Security** (secrets, database, access control, payments, AI costs) and **Launch readiness** (email, monitoring, legal, first impressions). Each is worked out from its categories with the same rules as the overall grade below, which `--verbose` and `--json` still show.
 
 - **Category score** = 100 − 50 per critical finding − 15 per warning.
   - Any critical finding caps the category at 39, which is an F.
@@ -229,294 +124,35 @@ The report uses the same grades and `--json`, `--ci`, `--fail-on`, `--out` and `
 - **Grade tiers:** A ≥ 90, B ≥ 75, C ≥ 60, D ≥ 40, F < 40.
 - "Check yourself" items do not alter the numerical grade. Baseline findings count toward the grade for awareness, but are ignored by the `--ci` exit code.
 
-## CLI reference
+## Commands
 
-```
-npx launch-doctor [folder] [options]
-npx launch-doctor init [folder] [--hooks | --monitor]
-npx launch-doctor grades [folder] [--json]
-npx launch-doctor scan <url> [options]
-npx launch-doctor mcp
-npx launch-doctor hook <claude|cursor>
-```
-
-| Flag | Default | Description |
-|---|---|---|
-| `[folder]` | `.` | Project folder to check |
-| `--domain <domain>` | auto-detected | Domain you send email from; checks SPF, DKIM and DMARC |
-| `--out <file>` | `LAUNCH_FIXES.md` in the project | Where to save the fix prompts |
-| `--no-file` | off | Don't write the fix prompts file |
-| `--json` | off | Print the full report as JSON (no fix file unless `--out` is given) |
-| `--sarif <file>` | off | Also write a SARIF 2.1.0 file for GitHub code scanning |
-| `--pr-comment` | off | On a GitHub pull request, post a summary comment and inline fix prompts (see [Pull request comments](#pull-request-comments)) |
-| `--offline` | off | Skip network checks (email DNS) |
-| `--ci` | off | Exit with code 1 on findings at or above `--fail-on` (no fix file unless `--out`) |
-| `--fail-on <level>` | `critical` | With `--ci`, the lowest severity that fails: `critical` or `warning` |
-| `--only <ids>` | all | Run only these categories (comma-separated) |
-| `--skip <ids>` | none | Skip these categories (comma-separated) |
-| `--history` | off | Also look for keys still in git history |
-| `--history-depth <n>` | `500` | How many commits `--history` reads |
-| `--update-baseline` | off | Save today's findings to `.launchdoctor-baseline.json` as accepted |
-| `--no-baseline` | off | Ignore `.launchdoctor-baseline.json` and show every finding |
-| `--record` | off | Save the grade to `.launchdoctor/grades.json` and redraw `.launchdoctor/badge.svg` (see [Grade history and badge](#grade-history-and-badge)). Not with `--changed`, `--staged`, `--only`, `--skip` or `--demo` |
-| `--config-from <ref>` | off | Read `.launchdoctorignore` and `.launchdoctor-baseline.json` from this git ref (branch, tag or commit) instead of the folder, and ignore inline `launch-doctor-ignore` comments on lines changed since that ref. The GitHub Action passes the pull request's base commit |
-| `--changed` | off | Only report on files changed since the last commit (edited, staged or new). Fast, for hooks. See [Hooks and fast mode](#hooks-and-fast-mode) |
-| `--staged` | off | Only report on files staged for the next commit. For a pre-commit hook |
-| `--demo` | off | Scan a built-in sample app full of mistakes |
-| `--verbose` | off | Show the full report: every category and every finding (the default is a short summary with the three things to fix first) |
-| `--copy` | off | With `prompt <n>`, copy the fix prompt to the clipboard (with clip, pbcopy, wl-copy or xclip; without one, it prints the prompt and says so) |
-| `--no-banner` | off | Don't print the ASCII banner. It only shows on a full scan (a folder, `--demo` or `scan <url>`) in an interactive terminal at least 53 columns wide, and never with `--json`, `--ci`, `--sarif`, `--out`, `--changed`, `--staged` or `--pr-comment`, or when `CI` or `GITHUB_ACTIONS` is set |
-| `-h`, `--help` | | Show help |
-| `-v`, `--version` | | Show the version |
-| `init [folder]` | `.` | Create `.launchdoctorignore` and `.github/workflows/launch-doctor.yml` (never overwrites) |
-| `init --hooks` | `.` | Set up the Claude Code, Cursor and git pre-commit hooks (merges into existing files, never overwrites) |
-| `init --monitor` | `.` | Create `.github/workflows/launch-doctor-monitor.yml`, which re-checks the project every week (see [Scheduled monitoring](#scheduled-monitoring)). Never overwrites |
-| `prompt <n> [folder]` | `.` | Print fix prompt n: the numbers in the report and in `LAUNCH_FIXES.md`. Add `--copy` to put it on the clipboard, `--demo` for the sample app |
-| `grades [folder]` | `.` | Show the grades saved with `--record`, newest first (`--json` for the raw list) |
-| `hook <claude|cursor>` | | What the Claude Code and Cursor hooks run. Reads the tool's JSON from stdin; you don't run it yourself |
-| `scan <url>` | | Check your deployed site from the outside (see [Live site scan](#live-site-scan)) |
-| `mcp` | | Start an MCP server so AI coding tools can run checks themselves (see [MCP server](#mcp-server)) |
-| `--no-db` | off | With `scan`, don't test Supabase tables with the public key found in the page |
-
-Category ids for `--only` and `--skip`: `secrets`, `database`, `access`, `payments`, `costs`, `email`, `monitoring`, `legal`, `first-impressions`. Skipped categories show as "skipped" and don't count toward the grade.
-
-**Exit codes**
-
-| Code | Meaning |
+| Command | What it does |
 |---|---|
-| `0` | The scan finished (and with `--ci`, no findings at or above `--fail-on`) |
-| `1` | `--ci` was given and there are findings at or above `--fail-on` (baseline findings excluded) |
-| `2` | Usage error (unknown flag, invalid argument, folder not found) or a crash |
+| `npx launch-doctor [folder]` | Check a project: the short report, and `LAUNCH_FIXES.md` with a fix prompt for every problem |
+| `npx launch-doctor --verbose` | The full report: every category and every finding |
+| `npx launch-doctor --demo` | Check a built-in sample app full of mistakes |
+| `npx launch-doctor prompt <n> --copy` | Copy fix prompt n to the clipboard |
+| `npx launch-doctor --ci` | Exit with code 1 on critical problems, for CI |
+| `npx launch-doctor scan <url>` | Check your deployed site from the outside |
+| `npx launch-doctor init` | Create `.launchdoctorignore` and a GitHub Actions workflow |
+| `npx launch-doctor init --hooks` | Check every AI edit and every commit (`--upgrade` moves them to a new version) |
 
-## Configuration
-
-### `.launchdoctorignore`
-
-One entry per line. Run `npx launch-doctor init` to generate a starter template.
-
-```
-no-error-tracking
-no-account-deletion
-legacy/
-scripts/seed.ts
-**/*.fixture.ts
-```
-
-A plain word without path characters represents a finding id. Anything containing `/`, `*`, or `.`, or matching an existing file or folder on disk, is treated as a path pattern. Finding ids that do not correspond to any known check produce a warning to catch typos. Only the first 1,000 entries are used; if the file has more, the report says how many were skipped (and `--json` has `ignoreLinesSkipped`). The file is read only when it is a regular file in the project, not a symlink.
-
-### Inline ignores
-
-To silence a specific finding at a single line, place a `launch-doctor-ignore <id>` directive on that line or the line directly above it. All directive styles are supported (`//`, `#`, `/* */`, `<!-- -->`, SQL `--`), and multiple ids can be separated by commas:
-
-```ts
-// launch-doctor-ignore stripe-test-key
-const STRIPE_TEST_KEY = 'sk_test_...';
-```
-
-### Baseline
-
-When adding Launch Doctor to an existing codebase, record current findings so CI checks focus exclusively on new issues:
-
-```bash
-npx launch-doctor --update-baseline
-```
-
-On subsequent runs:
-- Matching findings are tagged with `baseline: true` in JSON output.
-- They are summarized in terminal output as a single "N existing issues (baseline)" line.
-- They are excluded from `--ci` / `--fail-on` failure checks.
-
-Findings are tracked by check ID, file path, and a fingerprint of the offending line, preserving baseline matches even as line numbers shift. Run with `--no-baseline` to display all suppressed findings.
-
-### Grade history and badge
-
-`--record` saves the grade of a full scan so you can see whether the project is getting better or worse:
-
-```bash
-npx launch-doctor --record
-npx launch-doctor grades        # the saved grades, newest first
-```
-
-- **History:** each run adds one entry to `.launchdoctor/grades.json`: the date, grade, score, the number of critical issues, warnings and things to check yourself, the Launch Doctor version, and the commit that was scanned. Nothing else is saved (no finding text, file names or keys), and only the newest 200 entries are kept.
-- **Comparison:** once a grade is saved, every full scan shows it under the overall grade ("Last recorded grade: B (82) on 30 Nov 2026").
-- **Badge:** `--record` also redraws `.launchdoctor/badge.svg`. It is drawn locally, not by a badge service.
-
-`--record` only works on a full scan of a real project: it is refused with `--changed`, `--staged`, `--only`, `--skip` and `--demo`, because their grades aren't comparable. Like other hidden folders, `.launchdoctor/` is never scanned.
-
-**On GitHub, let [scheduled monitoring](#scheduled-monitoring) keep the history.** It stores `grades.json` and `badge.svg` on a separate `launch-doctor-grades` branch, never on your default branch, so you don't need to commit `.launchdoctor/` yourself (you can add it to `.gitignore`). Point your README badge at the file on that branch, replacing `<owner>/<repo>` with your repository (`init --monitor` prints the line with them filled in):
-
-```markdown
-![Launch Doctor grade](https://raw.githubusercontent.com/<owner>/<repo>/launch-doctor-grades/badge.svg)
-```
-
-The badge shows the grade from the last monitoring run. In a private repository, `raw.githubusercontent.com` addresses need a sign-in, so the badge may not show for visitors.
-
-## CI integration
-
-The `npx launch-doctor init` command creates this GitHub Actions workflow:
-
-```yaml
-name: Launch Doctor
-on: [pull_request]
-jobs:
-  check:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 22
-      - run: npx launch-doctor --ci
-```
-
-- **Severity gating:** By default, `--ci` exits with code 1 only on critical findings. Add `--fail-on warning` to fail builds on warnings as well.
-- **Job summaries:** When running in GitHub Actions, Launch Doctor automatically writes a markdown summary (including overall grade, category scorecard, and itemized issues with their file and line) to the GitHub Actions job summary tab via `GITHUB_STEP_SUMMARY`.
-- **Step outputs:** When `GITHUB_OUTPUT` is set, the `grade`, `score`, `critical` and `warnings` values are saved as step outputs.
-- **Code scanning alerts:** Export findings to SARIF 2.1.0 format to populate alerts directly in your repository Security tab. The upload step needs permission to write security events, so add it to the job:
-
-```yaml
-    permissions:
-      contents: read
-      security-events: write
-    steps:
-      # ...checkout and setup-node as above...
-      - run: npx launch-doctor --sarif launch-doctor.sarif --no-file
-      - uses: github/codeql-action/upload-sarif@v3
-        if: always()
-        with:
-          sarif_file: launch-doctor.sarif
-```
-
-### Scheduled monitoring
-
-A project can get worse without anyone opening a pull request. `npx launch-doctor init --monitor` adds `.github/workflows/launch-doctor-monitor.yml`, which every Monday (and whenever you start it from the Actions tab):
-
-1. reads the grade history from the `launch-doctor-grades` branch, if it exists;
-2. scans the project with `--record --ci`, so a critical problem fails the run and GitHub emails you;
-3. if you have set a repository variable named `LAUNCH_DOCTOR_URL` (Settings → Secrets and variables → Actions → Variables), also runs `scan` on that address;
-4. commits the updated `grades.json` and `badge.svg` to the `launch-doctor-grades` branch, also after a failed check, so the history shows the bad weeks too.
-
-`launch-doctor-grades` is created on the first run as an orphan branch: it shares no history with your code and holds only those two files. Nothing is ever committed to your default branch, so the monitor works when `main` is protected and doesn't add weekly commits to it. The workflow needs `contents: write` to push to the grades branch; if a branch rule (for example one matching every branch) stops the workflow's token from pushing there, the save step fails and the checks still run. The workflow runs Launch Doctor pinned to the version that created it, like the hooks (see [Hooks and fast mode](#hooks-and-fast-mode)).
-
-### Pull request comments
-
-The Launch Doctor GitHub Action reviews each pull request like a teammate would:
-
-- **Inline comments** on the lines the pull request adds, each with the plain-English risk, a fix prompt you can paste into your AI tool, and the `launch-doctor-ignore` comment that silences it.
-- **One summary comment** with the grade, what this pull request added, what was already in the project, and the category scorecard. It is edited in place on every push, not posted again.
-- Findings that were already commented on are not repeated, findings in `.launchdoctor-baseline.json` are left out, and each run posts at most 20 inline comments (the rest are listed in the summary).
-- `.launchdoctorignore` and `.launchdoctor-baseline.json` are read from the base branch (with `--config-from`), not from the pull request, so a pull request can't silence its own findings by adding lines to them. An ignore or baseline change takes effect once it is merged. Inline `launch-doctor-ignore` comments on lines the pull request adds or changes are ignored too (so are all comments in files it adds); comments that were already on the base branch keep working, even if the pull request moves them down the file. To accept a finding, merge the comment (or the ignore line) first.
-
-```yaml
-name: Launch Doctor
-on: [pull_request]
-permissions:
-  contents: read
-  pull-requests: write
-jobs:
-  check:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-      - uses: SHARAJ379/Launch-Doctor@v0
-```
-
-| Input | Default | Description |
-|---|---|---|
-| `path` | `.` | Folder to check, relative to the repository root |
-| `fail-on` | `critical` | Lowest severity that fails the check: `critical`, `warning` or `never` |
-| `comment` | `true` | Post the summary and inline comments on pull requests |
-| `args` | | Extra options, for example `--offline --skip legal` |
-| `github-token` | `${{ github.token }}` | Token used for the comments |
-
-The action also sets the `grade`, `score`, `critical` and `warnings` outputs. Pull requests from forks get a read-only token, so they can't be commented on; the check still runs and the job summary still has the results.
-
-Using the CLI directly instead? Add `--pr-comment` and pass the token: `npx launch-doctor --ci --pr-comment` with `env: GITHUB_TOKEN: ${{ github.token }}`.
+Every option, the exit codes and the rarely used flags (`--history-depth`, `--config-from`, `--sarif` and others) are in [docs/cli.md](docs/cli.md).
 
 ## Using with AI coding tools
 
-Launch Doctor outputs `LAUNCH_FIXES.md` directly into your project root. Each entry includes the exact file and line number, an explanation of the risk, and a tailored prompt ready to paste into your AI assistant. It also includes a single batch prompt at the top of the file.
+`LAUNCH_FIXES.md` starts with one prompt for all the critical problems, then has one prompt per problem with the file, the line and the risk in plain English. Paste them one at a time into Claude Code, Cursor, Windsurf, Lovable or Bolt, or copy one with `npx launch-doctor prompt <n> --copy`. `npx launch-doctor init --hooks` makes Claude Code and Cursor run the check after every edit, and `npx launch-doctor mcp` lets your AI tool run it itself. Details: [docs/ai-tools.md](docs/ai-tools.md).
 
-### With Claude Code
+## Documentation
 
-```bash
-! npx launch-doctor
-Fix the issues in LAUNCH_FIXES.md one at a time, starting with the critical ones. Explain each change before making it.
-```
-
-### With Cursor, Windsurf, Lovable, or Bolt
-
-1. Run `npx launch-doctor` in your integrated terminal.
-2. Open `LAUNCH_FIXES.md`.
-3. Copy one fix prompt into the chat window.
-4. Review and accept the code edit.
-5. Re-run `npx launch-doctor` to observe your score improve.
-
-### Hooks and fast mode
-
-An MCP tool only runs when the AI decides to call it. Hooks run every time, so problems are caught while the AI is still working on the file:
-
-```bash
-npx launch-doctor init --hooks
-```
-
-This sets up three things, merging into files you already have (it never replaces them, and a settings file that isn't valid JSON is left alone):
-
-| Where | What it does |
-|---|---|
-| `.claude/settings.json` | A Claude Code `PostToolUse` hook. After Claude writes or edits a file, Launch Doctor checks that one file. If it finds a problem, Claude gets the problem and the fix prompt straight away (exit code 2), so it can fix it in the same turn. |
-| `.cursor/hooks.json` | A Cursor `stop` hook. When the agent finishes, Launch Doctor checks the files changed since the last commit and, if it finds problems, sends them back to the agent as a follow-up message. (Cursor's `afterFileEdit` hook is not used: its documentation doesn't say that its output reaches the agent.) |
-| `.git/hooks/pre-commit` (or wherever `core.hooksPath` points) | Checks the staged files before each commit. Only critical problems stop the commit; it prints nothing when all is well. Skip it once with `git commit --no-verify`. If the tool itself fails (for example npx can't reach npm), you see the error and the commit goes ahead. An existing shell hook keeps its content and the check is added at the top; a hook written in another language is left alone. |
-
-The hooks run `npx --yes "launch-doctor@^X.Y.0"`, pinned to the minor version that wrote them (for example `launch-doctor@^0.4.0`), so a hook never silently starts running a newer minor or major release. npx uses your installed copy if it matches, and otherwise downloads it from npm the first time. To move to a newer version, edit the version in the hook files or delete the Launch Doctor entries and run `init --hooks` again. Everything else stays local.
-
-**`--changed` and `--staged`** are the fast mode the hooks use. You can run them yourself too:
-
-```bash
-npx launch-doctor --changed       # edited, staged and new files since the last commit
-npx launch-doctor --staged --ci   # what the next commit will contain; exit code 1 on critical problems
-```
-
-The whole project is still read, so checks that look across files (is there a middleware, does this route check who is calling) keep working. Then only findings *in the changed files* are reported. The email DNS lookups are skipped, `LAUNCH_FIXES.md` is not written (unless you pass `--out`), and the report says that it covers only some files. The grade is for those files, not for the project. `--changed` and `--staged` can't be combined with `--update-baseline`, `--pr-comment` or `--history`.
-
-**What fast mode can miss compared with a full scan:**
-- Problems with no single file: no error tracking, no privacy policy, no rate limiting, a missing `.env` entry in `.gitignore`, and the "check yourself" list.
-- Problems that appear in a file you didn't touch because of a change elsewhere. If you delete the middleware that protected your API routes, the routes are reported as unprotected only when they are in the changed set.
-- The Claude Code hook checks one file at a time, so it won't mention an older problem in another file.
-- `--staged` reads the files as they are on disk. If you staged only part of a file (`git add -p`), the unstaged part is checked too.
-- Deleted files are not checked, and files git ignores are not reported.
-
-Run a full `npx launch-doctor` before you launch, and keep `--ci` on pull requests (see [CI integration](#ci-integration)).
-
-### MCP server
-
-`launch-doctor mcp` starts a [Model Context Protocol](https://modelcontextprotocol.io) server, so your AI assistant can run the checkup itself, read the findings and fix them without you copying anything.
-
-**Claude Code:**
-
-```bash
-claude mcp add launch-doctor -- npx -y launch-doctor mcp
-```
-
-**Cursor** (`.cursor/mcp.json`) and other tools that use the same format:
-
-```json
-{
-  "mcpServers": {
-    "launch-doctor": { "command": "npx", "args": ["-y", "launch-doctor", "mcp"] }
-  }
-}
-```
-
-Then ask: *"Run Launch Doctor on this project and fix the critical findings one at a time."*
-
-| Tool | What it does |
-|---|---|
-| `scan_project` | Checks a folder (default: the one the assistant works in). Returns the grade, every finding with its file, line, explanation and fix prompt, and the checklist of things to verify by hand. Options: `path`, `only`, `skip`, `offline`, `domain`, `history`, `includeBaseline`. |
-| `scan_url` | Checks a deployed site from the outside, like `launch-doctor scan <url>`. Options: `url`, `skipDatabase`. |
-| `list_checks` | Lists the categories and every finding id, for `only`, `skip` and `.launchdoctorignore`. |
-
-The tools only read: nothing is written to your project, and results also come back as structured data for clients that use it. The server speaks MCP over stdio (protocol versions 2024-11-05 to 2025-11-25) and has no dependencies.
+- [CLI reference](docs/cli.md): every command, option and exit code
+- [Configuration](docs/configuration.md): `.launchdoctorignore`, inline ignores, the baseline, grade history and the badge
+- [CI integration](docs/ci.md): GitHub Actions, SARIF code scanning, scheduled monitoring and pull request comments
+- [AI coding tools](docs/ai-tools.md): Claude Code, Cursor and others, hooks and fast mode, the MCP server
+- [Live site scan](docs/live-scan.md): what `scan <url>` checks
+- [How it works](docs/how-it-works.md): the analysis pipeline and the fix loop
+- [Using it as a library](docs/library.md) (experimental)
+- [Coverage](docs/coverage.md), [roadmap](docs/roadmap.md) and [architecture](docs/architecture.md)
 
 ## Privacy and network use
 
@@ -538,7 +174,7 @@ Launch Doctor analyzes your codebase locally on your device. Your source code, f
 Launch Doctor is useful because it is fast and specific. That also means it has clear blind spots. If any of these matter for your app, use another tool or a human review as well.
 
 **Fast mode and hooks check less than a full scan**
-- `--changed`, `--staged` and the hooks report only on the files that changed, so project-wide problems and anything caused by a change in another file are missed. See [Hooks and fast mode](#hooks-and-fast-mode) for the list. They are a safety net while you work, not a replacement for a full run before launch.
+- `--changed`, `--staged` and the hooks report only on the files that changed, so project-wide problems and anything caused by a change in another file are missed. See [Hooks and fast mode](docs/ai-tools.md#hooks-and-fast-mode) for the list. They are a safety net while you work, not a replacement for a full run before launch.
 
 **It doesn't see your running app or your production settings**
 - Production environment variables (Vercel, Netlify, Render and others) are invisible. A malformed URL, a wrong key or a bad model name in production will not be caught.
@@ -573,7 +209,7 @@ For apps that handle significant money or sensitive personal or health data, use
 
 ## How it is tested
 
-- 353 automated tests run on every change, on Windows, macOS and Linux, with Node.js 22 and 24.
+- 386 automated tests run on every change, on Windows, macOS and Linux, with Node.js 22 and 24.
 - A stress-test harness (`scripts/stress/`, see [CONTRIBUTING.md](CONTRIBUTING.md#stress-tests)) runs Launch Doctor against hostile inputs: repositories whose git settings try to run programs, symlink loops and FIFOs, files built to make a regular expression backtrack, terminal escape sequences, hostile servers for `scan`, and MCP requests to private addresses. Before 0.4.0 it found 10 security problems; each is fixed and has a regression test, and the whole suite now passes on Windows and Linux.
 - Every check that existed in 0.2 has been confirmed against a small project (or fake site) that contains exactly that problem, and every command in this README has been run (the `scan` examples against a local test site rather than a real one).
 - The features new in 0.3.0 (the GitHub Action, the MCP server, mobile apps, and Clerk, Convex, Appwrite, Paddle and Lemon Squeezy) have their own tests and were spot-checked by hand, which found and fixed two bugs before release. They have been tried less than the older checks. Posting pull request comments is tested against a fake GitHub API; it has not yet run on many real pull requests.
@@ -586,34 +222,18 @@ For apps that handle significant money or sensitive personal or health data, use
 
 If Launch Doctor reports something that is fine, misses a real problem, or crashes, please open an issue: [report a false alarm](https://github.com/SHARAJ379/Launch-Doctor/issues/new?template=false_positive.yml) or [report a bug](https://github.com/SHARAJ379/Launch-Doctor/issues/new?template=bug_report.yml). A short code snippet that reproduces it (with any keys removed) is the most helpful thing you can include. Fixes are released as small patch versions.
 
-Meanwhile you can silence a finding with `.launchdoctorignore` or an inline `launch-doctor-ignore` comment (see [Configuration](#configuration)).
+Meanwhile you can silence a finding with `.launchdoctorignore` or an inline `launch-doctor-ignore` comment (see [Configuration](docs/configuration.md)).
 
 ## Roadmap
 
 What comes next (the 0.5.0 engine rewrite, then milestones such as coverage reporting, more rules for the mistakes AI tools make, opt-in supply-chain and production-settings checks), and what is deliberately not planned, is in [docs/roadmap.md](docs/roadmap.md). What is checked today, mapped to the OWASP Top 10, and what is not covered, is in [docs/coverage.md](docs/coverage.md). Done so far:
 
 - [x] Live URL inspection (`launch-doctor scan <url>`: exposed `.env`, source maps, security headers, open Supabase tables via anonymous key)
-- [x] GitHub Action that posts a summary and inline fix prompts on pull requests ([Pull request comments](#pull-request-comments))
-- [x] Model Context Protocol (MCP) server for direct Claude Code and Cursor integration ([MCP server](#mcp-server))
+- [x] GitHub Action that posts a summary and inline fix prompts on pull requests ([Pull request comments](docs/ci.md#pull-request-comments))
+- [x] Model Context Protocol (MCP) server for direct Claude Code and Cursor integration ([MCP server](docs/ai-tools.md#mcp-server))
 - [x] Extended provider coverage (Clerk, Convex, Appwrite, Lemon Squeezy, Paddle)
 - [x] Mobile framework support (Expo, React Native)
-- [x] Grade history, a README badge and weekly monitoring ([Grade history and badge](#grade-history-and-badge), [Scheduled monitoring](#scheduled-monitoring))
-
-## Using it as a library (experimental)
-
-The package can also be imported. This API is **experimental**: the names and signatures below keep working through 0.5.0, and any change after that is announced in the changelog first.
-
-```ts
-import { runDoctor, renderReport, renderFixes } from 'launch-doctor';
-
-const report = await runDoctor('./my-app', { offline: true });
-console.log(report.grade, report.counts);
-process.stdout.write(renderReport(report));
-```
-
-- `runDoctor(folder, options)` returns the same report as `--json`. The options include `offline`, `only`, `skip`, `onlyFiles`, `configFrom`, `history`, `baseline`, `maxFiles` and `maxBytes`.
-- `renderReport(report)`, `renderFixes(report)` (the text of `LAUNCH_FIXES.md`), `renderPrComment(...)`, `postPrFeedback(...)` and `prContextFromEnv(...)` are the renderers the CLI and the GitHub Action use.
-- `ProjectContext`, `CHECKS`, `CATEGORY_IDS()` and `isInlineIgnored()` give lower-level access, and the report types are exported too.
+- [x] Grade history, a README badge and weekly monitoring ([Grade history and badge](docs/configuration.md#grade-history-and-badge), [Scheduled monitoring](docs/ci.md#scheduled-monitoring))
 
 ## Contributing
 

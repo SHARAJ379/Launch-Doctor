@@ -37,6 +37,8 @@ export interface FindingDisplay {
   reason?: string;
   /** For a leaked key: where to revoke it (a link to the provider's key page, or the menu path). */
   rotate?: string;
+  /** For a leaked key: the provider's usage or activity log, to check whether someone else used it. */
+  usage?: string;
 }
 
 /** A grade for a group of categories (see GRADE_GROUPS), computed with the same rules as the overall grade. */

@@ -8,6 +8,7 @@
   "files": {
     "includes": [
       "src/**/*.ts",
+      "src/**/*.cts",
       "test/**/*.ts",
       "scripts/**/*.mjs",
       "*.json",
@@ -46,6 +47,19 @@
       }
     }
   },
+  "overrides": [
+    {
+      "includes": ["src/bin.cts"],
+      "javascript": { "formatter": { "trailingCommas": "none" } },
+      "linter": {
+        "rules": {
+          "suspicious": { "noVar": "off" },
+          "complexity": { "useArrowFunction": "off", "useOptionalChain": "off" },
+          "style": { "useTemplate": "off", "useNodejsImportProtocol": "off" }
+        }
+      }
+    }
+  ],
   "assist": {
     "enabled": true,
     "actions": {
