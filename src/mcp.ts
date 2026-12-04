@@ -1,10 +1,8 @@
-import { existsSync, statSync } from 'node:fs';
-import { resolve } from 'node:path';
 import { createInterface } from 'node:readline';
 import type { Readable, Writable } from 'node:stream';
 import { shortWhere } from './checks/common.js';
-import { DEFAULT_HISTORY_DEPTH } from './history.js';
-import { CHECKS, runDoctor } from './index.js';
+import { projectRoot, scan } from './core.js';
+import { CHECKS } from './index.js';
 import { runLiveScan } from './live.js';
 import { BYTE_LIMIT_NOTE, nestedReposNote } from './report.js';
 import type { Finding, ManualCheck, Report } from './types.js';
@@ -285,21 +283,22 @@ async function scanProject(args: Record<string, unknown>, cwd: string): Promise<
     includeBaseline: 'boolean',
   });
   if (problem) return toolError(problem);
-  const root = resolve(cwd, (args.path as string | undefined) ?? '.');
-  if (!existsSync(root) || !statSync(root).isDirectory()) return toolError(`Folder not found: ${root}`);
   const domain = (args.domain as string | undefined)
     ?.trim()
     .toLowerCase()
     .replace(/^https?:\/\//, '')
     .replace(/[/?#].*$/, '');
   let report: Report;
+  let root: string;
   try {
-    report = await runDoctor(root, {
+    root = projectRoot((args.path as string | undefined) ?? '.', cwd);
+    report = await scan({
+      root,
       offline: args.offline === true,
       domain: domain || undefined,
       only: args.only as string[] | undefined,
       skip: args.skip as string[] | undefined,
-      history: args.history === true ? { depth: DEFAULT_HISTORY_DEPTH } : undefined,
+      history: args.history === true,
     });
   } catch (err) {
     return toolError((err as Error).message);

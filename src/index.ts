@@ -1,4 +1,4 @@
-import { applyBaseline, fingerprint, loadBaseline } from './baseline.js';
+import { applyBaseline, assignRefs, fingerprint, lineContext, loadBaseline } from './baseline.js';
 import { accessCheck } from './checks/access.js';
 import { costsCheck } from './checks/costs.js';
 import { databaseCheck } from './checks/database.js';
@@ -140,6 +140,10 @@ export async function runDoctor(root: string, options: Options = {}): Promise<Re
   }
 
   for (const c of categories) for (const f of c.findings) f.fingerprint = fingerprint(ctx, f);
+  assignRefs(
+    categories.flatMap((c) => c.findings),
+    (f) => lineContext(ctx, f),
+  );
 
   const summary = overall(categories);
   const knownIds = new Set(CHECKS.flatMap((c) => c.ids));

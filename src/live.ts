@@ -1,3 +1,4 @@
+import { assignRefs } from './baseline.js';
 import { emptyOutput, notApplicable } from './checks/common.js';
 import { leakPlaybook, matchKeys, usageLink } from './checks/secrets.js';
 import { overall, scoreCategory, toGrade } from './grade.js';
@@ -677,6 +678,11 @@ export async function runLiveScan(input: string, options: LiveOptions = {}): Pro
     );
   }
 
+  // No lines in a live scan: a finding is told apart by its rule and the URL it is about.
+  assignRefs(
+    categories.flatMap((c) => c.findings),
+    () => '',
+  );
   // Text from the site (table names, paths) can hold terminal escape sequences; none reach any output.
   return sanitizeReport({
     tool: 'launch-doctor',
