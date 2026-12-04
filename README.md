@@ -42,7 +42,7 @@ Initialize configuration and GitHub Actions files:
 npx launch-doctor init
 ```
 
-Requires Node.js 22 or newer. That is the version range the automated tests cover (22 and 24). In a manual check it also ran on Node 18 and 20, but those versions are not tested on every change, so they are not officially supported.
+Requires Node.js 22 or newer (on an older version it says so, with how to update, and stops). That is the version range the automated tests cover (22 and 24). In a manual check it also ran on Node 18 and 20, but those versions are not tested on every change, so they are not officially supported.
 
 ## Example output
 
