@@ -142,6 +142,22 @@ The report shows two grades: **Security** (secrets, database, access control, pa
 
 Every option, the exit codes and the rarely used flags (`--history-depth`, `--config-from`, `--sarif` and others) are in [docs/cli.md](docs/cli.md).
 
+## Use it inside Claude Code / Cursor
+
+Launch Doctor is also an MCP server, so your AI coding tool can run the checks, read the findings and fix them with you. Set it up in your project folder:
+
+```bash
+claude mcp add launch-doctor -- npx -y "launch-doctor@^0.4.0" mcp
+```
+
+`npx launch-doctor init --mcp` prints that command and ready JSON for Cursor (`.cursor/mcp.json`) and Claude Desktop; it changes nothing. Then ask:
+
+- *"Scan this app with Launch Doctor."* It runs `scan_project`: the two grades and a short list of findings, each with an id.
+- *"Explain finding 2."* It runs `explain_finding`: why it matters, how to confirm it, how to fix it, and when it is a false alarm.
+- *"Fix the top issue, then rescan."* It gets the fix prompt with `fix_prompt`, makes the change, and runs `rescan` on that finding to check it is gone.
+
+The server only reads your project folder, writes nothing, never returns secret values (only the file, the line and a masked hint), and uses the network only when you ask it to check a live site with `scan_url`. The tools and their options: [docs/ai-tools.md](docs/ai-tools.md#mcp-server).
+
 ## Using with AI coding tools
 
 `LAUNCH_FIXES.md` starts with one prompt for all the critical problems, then has one prompt per problem with the file, the line and the risk in plain English. Paste them one at a time into Claude Code, Cursor, Windsurf, Lovable or Bolt, or copy one with `npx launch-doctor prompt <n> --copy`. `npx launch-doctor init --hooks` makes Claude Code and Cursor run the check after every edit, and `npx launch-doctor mcp` lets your AI tool run it itself. Details: [docs/ai-tools.md](docs/ai-tools.md).
