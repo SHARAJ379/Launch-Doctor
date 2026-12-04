@@ -21,7 +21,7 @@ import {
 import { shouldShowBanner } from './banner.js';
 import { DEFAULT_HISTORY_DEPTH } from './history.js';
 import { type HookKind, runHook } from './hook.js';
-import { setupHooks } from './hooks-setup.js';
+import { pinnedPackage, setupHooks, upgradeHooks } from './hooks-setup.js';
 import { CATEGORY_IDS, runDoctor } from './index.js';
 import { badgeUrl, GRADES_BRANCH, githubRepo, runInit } from './init.js';
 import { runLiveScan } from './live.js';
@@ -43,6 +43,8 @@ const HELP = `
     npx launch-doctor [folder] [options]
     npx launch-doctor init [folder]     Create .launchdoctorignore and a GitHub Actions workflow
     npx launch-doctor init --hooks      Set up hooks that check every AI edit and every commit
+    npx launch-doctor init --hooks --upgrade
+                                        Move those hooks onto this version (only the launch-doctor command changes)
     npx launch-doctor init --monitor    Add a GitHub Actions workflow that re-checks the project every week
     npx launch-doctor grades [folder]   Show the grades saved with --record
     npx launch-doctor prompt <n> [folder] [--copy]
@@ -244,13 +246,16 @@ function fail(message: string): never {
 function init(argv: string[]): void {
   const hooks = argv.includes('--hooks');
   const monitor = argv.includes('--monitor');
-  const rest = argv.filter((a) => a !== '--hooks' && a !== '--monitor');
+  const upgrade = argv.includes('--upgrade');
+  const rest = argv.filter((a) => a !== '--hooks' && a !== '--monitor' && a !== '--upgrade');
   const extra = rest.filter((a) => a.startsWith('-'));
-  if (extra.length) fail(`init only takes --hooks or --monitor (got ${extra.join(' ')})`);
+  if (extra.length) fail(`init only takes --hooks, --hooks --upgrade or --monitor (got ${extra.join(' ')})`);
   if (hooks && monitor) fail('Run "init --hooks" and "init --monitor" one at a time');
+  if (upgrade && !hooks) fail('--upgrade goes with --hooks: launch-doctor init --hooks --upgrade');
   if (rest.length > 1) fail('init takes at most one folder');
   const root = resolve(rest[0] ?? '.');
   if (!existsSync(root) || !statSync(root).isDirectory()) fail(`Folder not found: ${root}`);
+  if (hooks && upgrade) return upgradeHooksCommand(root);
   if (hooks) {
     const result = setupHooks(root);
     for (const f of result.created)
@@ -275,6 +280,28 @@ function init(argv: string[]): void {
         `    ![Launch Doctor grade](${badgeUrl(repo)})\n` +
         `  ${dim('To check your deployed site too, add a repository variable named LAUNCH_DOCTOR_URL.')}\n`,
     );
+  }
+}
+
+/** `init --hooks --upgrade`: show the lines that change, then write them. */
+function upgradeHooksCommand(root: string): void {
+  const result = upgradeHooks(root);
+  const out = (line: string) => process.stdout.write(`${line}\n`);
+  for (const c of result.changed) {
+    out(`  ${c.file}`);
+    for (const line of c.before) out(`    - ${line}`);
+    for (const line of c.after) out(`    + ${line}`);
+    out(`  upgraded  ${c.file} ${dim(`(only the launch-doctor command changed)`)}`);
+  }
+  for (const [f, spec] of result.current) out(`  up to date  ${f} ${dim(`(${spec})`)}`);
+  for (const f of result.unpinned) {
+    out(
+      `  not changed  ${f} ${dim('(a launch-doctor hook without a version, which always runs the newest release; to pin it, remove that hook and run "init --hooks")')}`,
+    );
+  }
+  for (const [f, why] of result.skipped) out(`  skipped  ${f} ${dim(`(${why})`)}`);
+  if (!result.changed.length && !result.current.length && !result.unpinned.length) {
+    out(`  ${dim(`No launch-doctor hooks found. Set them up with: npx "${pinnedPackage()}" init --hooks`)}`);
   }
 }
 
