@@ -49,7 +49,7 @@ Requires Node.js 22 or newer. That is the version range the automated tests cove
 This is the `--demo` report, shortened. On a real project the last line tells you where `LAUNCH_FIXES.md` was saved (the demo doesn't write it).
 
 ```
-  Launch Doctor v0.4.0
+  Launch Doctor v0.4.1
   Checked my-weekend-saas · 13 files · Vite, React, Supabase, Stripe, OpenAI
 
   Overall grade  F   Not ready to launch: fix 6 critical issues first
