@@ -949,3 +949,43 @@ test('an AI route that imports getServerSession but never calls it is reported',
   );
   assert.ok(!ids(called).includes('ai-endpoint-no-auth'), ids(called).join(', '));
 });
+
+test('a public secret variable named only in a comment is not a leak', async () => {
+  const report = await runDoctor(
+    makeProject({
+      'package.json': '{"name":"c","dependencies":{"vite":"7","react":"19"}}',
+      'src/ai.ts':
+        "// don't use VITE_OPENAI_API_KEY here: call /api/chat instead\n" +
+        '/* NEXT_PUBLIC_STRIPE_SECRET_KEY was removed */\n' +
+        'export const chat = (q: string) => fetch("/api/chat", { method: "POST", body: q });\n',
+      'app.py': '# REACT_APP_ANTHROPIC_API_KEY is not used any more\nprint("hi")\n',
+      '.env.example': '# VITE_OPENAI_API_KEY=\nVITE_SUPABASE_URL=https://x.supabase.co\n',
+    }),
+    opts,
+  );
+  assert.ok(!ids(report).includes('public-secret-variable'), ids(report).join(', '));
+});
+
+test('a public secret variable used in code is still reported when a comment names it too', async () => {
+  const report = await runDoctor(
+    makeProject({
+      'package.json': '{"name":"c","dependencies":{"vite":"7","react":"19"}}',
+      'src/ai.ts': '// VITE_OPENAI_API_KEY: see below\nexport const key = import.meta.env.VITE_OPENAI_API_KEY;\n',
+    }),
+    opts,
+  );
+  const f = report.categories.flatMap((c) => c.findings).find((x) => x.id === 'public-secret-variable');
+  assert.ok(f, ids(report).join(', '));
+  assert.equal(f.location?.line, 2, 'reported where it is used, not on the comment');
+});
+
+test('a real key value inside a comment is still reported', async () => {
+  const report = await runDoctor(
+    makeProject({
+      'package.json': '{"name":"c","dependencies":{"stripe":"18"}}',
+      'src/pay.ts': `// old key: ${fakeKey('sk_live_', 28)}\nexport const pay = () => null;\n`,
+    }),
+    opts,
+  );
+  assert.ok(ids(report).includes('stripe-live-key'), ids(report).join(', '));
+});

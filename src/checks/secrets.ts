@@ -615,7 +615,11 @@ export const secretsCheck: Check = {
     // 4. Secrets exposed through "public" env variable names
     const publicHits = new Map<string, Location>();
     // Big apps reference public variables thousands of times, so don't stop early.
-    for (const m of ctx.find(PUBLIC_VAR_RE, (f) => isCodeFile(f) || isEnvPath(f.path), 200_000)) {
+    // A name that only appears in a comment ("// never use VITE_..._KEY") exposes nothing, so comments are left
+    // out: findCode() blanks them in code files, and commented-out lines are skipped in .env files.
+    // Real key values are still found in comments, by the hard-coded key search above, which reads raw text.
+    for (const m of ctx.findCode(PUBLIC_VAR_RE, (f) => isCodeFile(f) || isEnvPath(f.path), 200_000)) {
+      if (isEnvPath(m.file.path) && /^\s*#/.test(lineTextAt(m.file.content, m.index))) continue;
       const full = m.match[0];
       if (!isSensitivePublicName(m.match[2]!) || publicHits.has(full)) continue;
       // A variable that is set to, or compared with, true / false / a number is a switch, not a secret.
