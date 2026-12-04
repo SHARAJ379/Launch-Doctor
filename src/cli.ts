@@ -4,10 +4,12 @@ import { isAbsolute, join, relative, resolve } from 'node:path';
 import { shouldShowBanner } from './banner.js';
 import { applyBaseline, BASELINE_FILE, loadBaseline, writeBaseline } from './baseline.js';
 import type { ChangeMode } from './changed.js';
+import { shortWhere } from './checks/common.js';
 import {
   CoreError,
   changedPaths,
   findFinding,
+  findingDetails,
   gradeHistory,
   projectRoot,
   promptNumber,
@@ -38,7 +40,7 @@ import { runLiveScan } from './live.js';
 import { runMcpServer } from './mcp.js';
 import { assertConfigRef } from './project.js';
 import { copyToClipboard, unsupportedLanguage } from './prompt.js';
-import { bold, dim, renderReport } from './report.js';
+import { bold, dim, renderReport, wrap } from './report.js';
 import { writeRegularFile } from './safe-fs.js';
 import { renderSarif } from './sarif.js';
 import { renderEmptyFolder, renderOtherLanguage, renderShortReport } from './short-report.js';
@@ -57,6 +59,8 @@ const HELP = `
                                         Move those hooks onto this version (only the launch-doctor command changes)
     npx launch-doctor init --monitor    Add a GitHub Actions workflow that re-checks the project every week
     npx launch-doctor grades [folder]   Show the grades saved with --record
+    npx launch-doctor explain <n> [folder]
+                                        What finding n means: why it matters, how to confirm and fix it
     npx launch-doctor prompt <n> [folder] [--copy]
                                         Print fix prompt n (the numbers in the report and LAUNCH_FIXES.md)
     npx launch-doctor scan <url>        Check your deployed site (exposed files, source maps, open Supabase tables, headers)
@@ -633,6 +637,45 @@ async function prompt(argv: string[]): Promise<void> {
   process.stdout.write(`Fix prompt ${n}: ${title}\n\n${finding!.fixPrompt}\n`);
 }
 
+/** `launch-doctor explain <n|id> [folder] [--demo]`: what one finding means, from the same core as the MCP tool. */
+async function explain(argv: string[]): Promise<void> {
+  const demo = argv.includes('--demo');
+  const rest = argv.filter((a) => a !== '--demo');
+  const extra = rest.filter((a) => a.startsWith('-'));
+  if (extra.length) fail(`explain only takes --demo (got ${extra.join(' ')})`);
+  const [key, folder, more] = rest;
+  if (!key || more)
+    fail('explain needs one finding: a number from the report or its id, for example: launch-doctor explain 1');
+  if (demo && folder) fail('--demo uses a built-in sample app, so leave out the folder');
+  const request = (root: string) => scanProject({ root, offline: true });
+  const report = demo ? await withDemo(request) : await request(core(() => projectRoot(folder ?? '.')));
+  const finding = findFinding(report, key!);
+  if (!finding) fail(`No finding ${key} in this project. Run launch-doctor first to see the numbers and ids.`);
+  const d = findingDetails(report, finding!);
+  const e = d.explanation;
+  const out = [
+    '',
+    `  ${bold(`${d.number}. ${d.title}`)}`,
+    `  ${dim(`${d.severity} · id ${d.ref} · rule ${d.rule}${d.file ? ` · ${shortWhere({ file: d.file, line: d.line })}` : ''}`)}`,
+    '',
+    ...wrap(d.why, 76, '  '),
+    ...(e
+      ? [
+          ['Why it matters', e.whyItMatters],
+          ['How to confirm', e.howToConfirm],
+          ['How to fix', e.howToFix],
+          ['False alarm?', e.falsePositiveHint],
+        ].flatMap(([label, text]) => ['', `  ${bold(label!)}`, ...wrap(text!, 76, '  ')])
+      : []),
+    ...(d.rotate ? ['', `  ${bold('Rotate the key first:')} ${d.rotate}`] : []),
+    ...(d.usage ? [`  ${bold('Check whether someone used it:')} ${d.usage}`] : []),
+    '',
+    `  ${dim(`The fix prompt: launch-doctor prompt ${d.number}${demo ? ' --demo' : folder ? ` ${folder}` : ''} --copy`)}`,
+    '',
+  ];
+  process.stdout.write(`${out.join('\n')}\n`);
+}
+
 async function main(): Promise<void> {
   if (process.argv[2] === 'init') return init(process.argv.slice(3));
   if (process.argv[2] === 'scan') return scan(process.argv.slice(3));
@@ -640,6 +683,7 @@ async function main(): Promise<void> {
   if (process.argv[2] === 'hook') return hook(process.argv.slice(3));
   if (process.argv[2] === 'grades') return grades(process.argv.slice(3));
   if (process.argv[2] === 'prompt') return prompt(process.argv.slice(3));
+  if (process.argv[2] === 'explain') return explain(process.argv.slice(3));
   const args = parseArgs(process.argv.slice(2));
   if (args.help) {
     process.stdout.write(HELP);

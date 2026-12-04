@@ -6,6 +6,7 @@ Part of the [Launch Doctor](../README.md) documentation.
 ```
 npx launch-doctor [folder] [options]
 npx launch-doctor init [folder] [--hooks [--upgrade] | --monitor]
+npx launch-doctor explain <n> [folder] [--demo]
 npx launch-doctor prompt <n> [folder] [--copy] [--demo]
 npx launch-doctor grades [folder] [--json]
 npx launch-doctor scan <url> [options]
@@ -45,6 +46,7 @@ npx launch-doctor hook <claude|cursor>
 | `init --hooks` | `.` | Set up the Claude Code, Cursor and git pre-commit hooks (merges into existing files, never overwrites) |
 | `init --hooks --upgrade` | `.` | Move the hooks `init --hooks` installed onto this version. Only the launch-doctor command changes; the lines are shown before they are written. Hooks installed without a version, and other hooks, are left alone |
 | `init --monitor` | `.` | Create `.github/workflows/launch-doctor-monitor.yml`, which re-checks the project every week (see [Scheduled monitoring](ci.md#scheduled-monitoring)). Never overwrites |
+| `explain <n> [folder]` | `.` | What finding n (a number from the report, or its id) means: why it matters, how to confirm it, how to fix it and when it is a false alarm. `--demo` for the sample app |
 | `prompt <n> [folder]` | `.` | Print fix prompt n: the numbers in the report and in `LAUNCH_FIXES.md`. Add `--copy` to put it on the clipboard, `--demo` for the sample app |
 | `grades [folder]` | `.` | Show the grades saved with `--record`, newest first (`--json` for the raw list) |
 | `hook <claude|cursor>` | | What the Claude Code and Cursor hooks run. Reads the tool's JSON from stdin; you don't run it yourself |

@@ -80,8 +80,12 @@ Then ask: *"Run Launch Doctor on this project and fix the critical findings one 
 
 | Tool | What it does |
 |---|---|
-| `scan_project` | Checks a folder (default: the one the assistant works in). Returns the grade, every finding with its file, line, explanation and fix prompt, and the checklist of things to verify by hand. Options: `path`, `only`, `skip`, `offline`, `domain`, `history`, `includeBaseline`. |
-| `scan_url` | Checks a deployed site from the outside, like `launch-doctor scan <url>`. Options: `url`, `skipDatabase`. |
+| `scan_project` | Checks a folder (default: the one the server started in). Returns the Security and Launch readiness grades, the counts, a short list of findings (at most 25, critical first, each with an id, rule, file and line), coverage notes and the checklist titles. No fix prompts here: ask for them one at a time. Options: `path`, `only`, `skip`, `history`, `includeBaseline` (`offline` is accepted and ignored). |
+| `explain_finding` | One finding by id (or number): why it matters, how to confirm it by hand, how to fix it, when it is a false alarm, and for a leaked key where to rotate it. Options: `id`, `path`. |
+| `fix_prompt` | The fix prompt for one finding. Options: `id`, `path`. |
+| `rescan` | Checks again after a fix: the files of the given finding ids, the given paths, or the files changed since the last commit, and says which ids are fixed. Options: `ids`, `paths`, `path`. |
+| `grade_history` | The grades saved with `--record`, newest first. Options: `path`. |
+| `scan_url` | Checks a deployed site from the outside, like `launch-doctor scan <url>`. The only tool that uses the network. Options: `url`, `skipDatabase`. |
 | `list_checks` | Lists the categories and every finding id, for `only`, `skip` and `.launchdoctorignore`. |
 
-The tools only read: nothing is written to your project, and results also come back as structured data for clients that use it. The server speaks MCP over stdio (protocol versions 2024-11-05 to 2025-11-25) and has no dependencies.
+The tools only read, and only inside the folder the server started in (a `path` outside it is refused): nothing is written to your project. Secret values are never returned, only the file, the line and a masked hint such as `sk_live_…exe9`. Every result has a short text summary, capped at 12,000 characters, and the same information as structured data for clients that use it. A typical loop: `scan_project`, then for the top finding `fix_prompt`, apply it, and `rescan` with its id. The server speaks MCP over stdio (protocol versions 2024-11-05 to 2025-11-25) and has no dependencies.
