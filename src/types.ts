@@ -146,6 +146,10 @@ export interface Report {
   nestedRepos?: string[];
   /** What the file walk read and left out. Absent for a live site scan. */
   coverage?: ScanCoverage;
+  /** Set with the probe option: for each path asked about, whether the scan read it ("missing" = it is not there). */
+  probed?: { path: string; status: 'read' | 'missing' | 'not-read'; reason?: string }[];
+  /** Set with the reportSilenced option: refs of findings that an ignore file or comment hid (at most 2,000). */
+  silenced?: string[];
   /**
    * Set when only some files were reported on (--changed, --staged and the hooks). The grade then
    * covers those files only, not the whole project.
@@ -199,4 +203,11 @@ export interface Options {
    * during a long scan and to stop a cancelled scan at the next category. It changes nothing that is found or graded.
    */
   checkpoint?: () => Promise<void> | void;
+  /**
+   * Project-relative paths to report on: was each read by the scan, and if not, why (Report.probed). At most 20.
+   * Used by the MCP tool verify_fix, so a finding that is gone because its file was never read is not called fixed.
+   */
+  probe?: string[];
+  /** Also list the refs of findings that .launchdoctorignore or a launch-doctor-ignore comment silenced (Report.silenced). */
+  reportSilenced?: boolean;
 }

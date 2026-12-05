@@ -47,6 +47,8 @@ export interface IssuedFinding {
   line?: number;
   /** The hash of the matched line's text (the last part of the fingerprint): the same code in another file matches. */
   code?: string;
+  /** What the finding is about (Finding.subjects), so a finding whose id changed can still be recognised. */
+  subjects?: string[];
   generation: number;
 }
 
@@ -99,6 +101,7 @@ export class Ledger {
           ...(f.location?.file ? { file: f.location.file } : {}),
           ...(f.location?.line ? { line: f.location.line } : {}),
           ...(code ? { code } : {}),
+          ...(f.subjects?.length ? { subjects: f.subjects.slice(0, 50) } : {}),
           generation,
         });
       }
