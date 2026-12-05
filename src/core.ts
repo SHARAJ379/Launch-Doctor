@@ -48,6 +48,7 @@ export {
   closeText,
   describeCall,
   errorNext,
+  gradePathNext,
   isNextStep,
   type Left,
   leftOf,

@@ -253,15 +253,14 @@ test('fix_plan: the first tasks of a real project, in order, paged, and the same
   );
   assert.match(text(first), /1\. \[needs a human\] Rotate the leaked Stripe live secret key/);
   assert.match(text(first), /2\. \[code change\].*\n {3}findings: [0-9a-f]{8} · after task 1/);
-  // The one next step: the first task of the plan. The leaked key must be rotated by a person, so there is no tool to call,
-  // and the sentence says to go on with the code change that follows once they confirm.
+  // The one next step: the first task of the plan. The leaked key must be rotated by a person, so the step is that task
+  // and grade_path, which ends the flow and hands the task to the user.
   assert.equal(d.next.task, d.tasks[0].id);
-  assert.equal(d.next.tool, undefined);
+  assert.equal(d.next.tool, 'grade_path');
   assert.match(
     d.next.say,
-    /^Task p[0-9a-f]{7} \(Rotate the leaked Stripe live secret key.*\) needs a person, not you: tell the user \(/,
+    /^Task p[0-9a-f]{7} \(Rotate the leaked Stripe live secret key.*\) needs a person, not you: do not do it and do not call it done\. Call grade_path now for the grade;/,
   );
-  assert.ok(d.next.say.endsWith(`do task ${d.tasks[1].id}: call fix_prompt with id "${d.tasks[1].refs[0]}".`));
   assert.equal(text(first).split('\n').at(-1), `Next: ${d.next.say}`);
   assert.equal(Object.keys(d).at(-1), 'next');
   assert.ok(!text(first).includes(KEY));

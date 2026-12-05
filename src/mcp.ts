@@ -35,17 +35,7 @@ import { CHECKS } from './index.js';
 import { CancelledError, checkpoint, ledgerFor, type Snapshot, sharedScan } from './ledger.js';
 import { runLiveScan } from './live.js';
 import { getPrompt, PROMPTS, PromptError, SERVER_INSTRUCTIONS } from './mcp-prompts.js';
-import {
-  closeText,
-  errorNext,
-  isNextStep,
-  leftOf,
-  type NextStep,
-  nextFor,
-  planNext,
-  tidy,
-  verifyNext,
-} from './next-step.js';
+import { closeText, errorNext, isNextStep, type NextStep, nextFor, planNext, tidy, verifyNext } from './next-step.js';
 import { nestedReposNote } from './report.js';
 import { stripControl } from './sanitize.js';
 import type { Finding, Report } from './types.js';
@@ -825,8 +815,8 @@ async function coverageTool(args: Record<string, unknown>, cwd: string, ctx: Too
         ]
       : []),
   ];
-  // The last tool of a check: it leads back to fix_plan only while there is a code change left to make.
-  const next = nextFor('coverage', args, {}, leftOf(fixPlan(report)));
+  // It leads back to fix_plan only while there is a code change left to make; otherwise it leads to grade_path, the end.
+  const next = nextFor('coverage', args, {}, fixPlan(report));
   return result(lines.join('\n'), { scan: { id: snapshot.id, at: snapshot.at }, ...c, next });
 }
 
@@ -909,7 +899,8 @@ async function gradePathTool(args: Record<string, unknown>, cwd: string, ctx: To
     '',
     ...path.notes.map((n) => `Note: ${n}`),
   ];
-  const next = nextFor('grade_path', args, {}, leftOf(fixPlan(report)));
+  // The end of the flow: with no code change left its step has no tool, and tells the user the grade and what is theirs.
+  const next = nextFor('grade_path', args, { grade: path.current?.grade, score: path.current?.score }, fixPlan(report));
   return result(lines.join('\n'), {
     ...(snapshot ? { scan: { id: snapshot.id, at: snapshot.at } } : {}),
     ...path,
@@ -969,7 +960,7 @@ async function compareTool(args: Record<string, unknown>, cwd: string, ctx: Tool
     lines.push(...out.notes.map((n) => `Note: ${n}`));
   }
   const snapshot = ledgerFor(root).latest;
-  const next = nextFor('compare', args, { status: out.status }, leftOf(fixPlan(report)));
+  const next = nextFor('compare', args, { status: out.status }, fixPlan(report));
   return result(lines.join('\n'), {
     ...(snapshot ? { scan: { id: snapshot.id, at: snapshot.at } } : {}),
     ...out,

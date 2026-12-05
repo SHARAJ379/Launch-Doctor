@@ -1,13 +1,18 @@
 import assert from 'node:assert/strict';
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { test } from 'node:test';
 import { checkArgs } from '../src/args.js';
 import { type FixPlan, fixPlan, type Left, leftOf, type PlanTask, type TaskKind } from '../src/core.js';
+import { entryFor, recordGrade } from '../src/grades.js';
+import { runDoctor } from '../src/index.js';
 import { resetLedgers } from '../src/ledger.js';
 import { callTool, capStructured, capText, MAX_TEXT, mcpTools, NEXT_ROOM } from '../src/mcp.js';
 import {
   closeText,
   describeCall,
   errorNext,
+  gradePathNext,
   type NextStep,
   nextFor,
   planNext,
@@ -39,6 +44,31 @@ const plain = () =>
     'index.html': '<title>Vite + React</title>',
   });
 const clean = () => makeProject({ 'package.json': '{"name":"clean-app"}' });
+
+const MIGRATION = 'supabase/migrations/20260101000000_init.sql';
+const OPEN_POLICY = [
+  'create table public.notes (',
+  '  id bigint generated always as identity primary key,',
+  '  user_id uuid references auth.users,',
+  '  body text',
+  ');',
+  'alter table public.notes enable row level security;',
+  'create policy "Anyone can edit notes" on public.notes for all using (true);',
+  '',
+].join('\n');
+const OWN_POLICY = OPEN_POLICY.replace(
+  'using (true);',
+  'using (auth.uid() = user_id) with check (auth.uid() = user_id);',
+);
+/** A project whose first task is a critical change a client can really make (a table anyone can edit), then a key that only a person can rotate. */
+const walker = () =>
+  makeProject({
+    'package.json':
+      '{"name":"walk-app","dependencies":{"react":"^19","vite":"^7","stripe":"^18","@supabase/supabase-js":"^2"}}',
+    [MIGRATION]: OPEN_POLICY,
+    'src/pay.ts': `export const k = "${KEY}";\n`,
+    'index.html': '<title>Vite + React</title>',
+  });
 
 /** The step must be a real call: a tool this server offers, with arguments that tool accepts. */
 function assertCallable(next: NextStep, where: string): void {
@@ -130,46 +160,87 @@ test('planNext: a code change names the task and the tool; an empty plan goes on
   );
 });
 
-test('planNext: a task for a person stops the work, and the sentence says what to do once they confirm', () => {
-  // A task for a person stays in the plan after they have done it (no scan can see a rotated key), so the sentence must
-  // carry the work on: without it, a client that follows each Next step would stop at that task for ever.
+test('planNext: a task for a person is named with grade_path, which ends the flow, and the sentence says not to do it', () => {
   const one = planNext(planWith(['needs a human', 'code change']));
-  assert.deepEqual([one.task, one.tool, one.arguments], ['p0000001', undefined, undefined]);
+  assert.deepEqual([one.task, one.tool, one.arguments], ['p0000001', 'grade_path', {}]);
   assert.equal(
     one.say,
-    'Task p0000001 (Task number 1) needs a person, not you: tell the user (Do thing 1.), and ask them to confirm; do not call it done. When they confirm, do task p0000002: call fix_prompt with id "00000002".',
+    'Task p0000001 (Task number 1) needs a person, not you: do not do it and do not call it done. Call grade_path now for the grade; its step tells you to stop and hand the tasks for a person to the user.',
   );
-
   const withPath = planNext(planWith(['needs a human', 'code change']), 'app');
-  assert.match(
-    withPath.say,
-    /When they confirm, do task p0000002: call fix_prompt with id "00000002" and the same path\.$/,
-  );
+  assert.deepEqual(withPath.arguments, { path: 'app' });
+  assert.match(withPath.say, /Call grade_path with the same path now for the grade; its step tells you to stop/);
 
-  // Two or three tasks for a person at the front: the first is named, the rest are counted, and the work goes on with the first code change.
-  const two = planNext(planWith(['needs a human', 'needs a human', 'code change']));
-  assert.match(two.say, /\(Do thing 1\.\) and the 1 other task for a person after it, and ask them to confirm;/);
-  assert.match(two.say, /When they confirm, do task p0000003: call fix_prompt with id "00000003"\.$/);
-  const three = planNext(planWith(['needs a human', 'needs a human', 'needs a human', 'code change', 'code change']));
-  assert.match(three.say, /and the 2 other tasks for a person after it/);
-  assert.match(three.say, /do task p0000004: call fix_prompt with id "00000004"\.$/);
+  // However many tasks for a person come first, and whatever follows them, the step is the same: the first task, then grade_path.
+  for (const kinds of [
+    ['needs a human'],
+    ['needs a human', 'needs a human'],
+    ['needs a human', 'code change', 'needs a human'],
+    ['needs a human', 'needs a human', 'needs a human', 'code change', 'code change'],
+  ] as TaskKind[][]) {
+    const next = planNext(planWith(kinds));
+    assert.deepEqual([next.task, next.tool], ['p0000001', 'grade_path'], kinds.join(', '));
+    assert.doesNotMatch(next.say, /fix_prompt|verify_fix/, 'no code change is named behind a task for a person');
+  }
+});
 
-  // Nothing but tasks for a person: nothing is left for an AI tool, so the summary comes after they confirm.
-  const only = planNext(planWith(['needs a human', 'needs a human']));
-  assert.equal(only.tool, undefined);
-  assert.match(
-    only.say,
-    /and the 1 other task for a person after it, and ask them to confirm; do not call it done\. Then call grade_path for your summary\.$/,
+test('gradePathNext: with no code change left it has no tool, and tells the user the grade and what is theirs', () => {
+  const grade = { grade: 'F', score: 39 };
+  // One task for a person, and a code change that waits for it: the sentence ends with that change, by task and finding id.
+  const one = gradePathNext(planWith(['needs a human', 'code change']), grade);
+  assert.deepEqual([one.tool, one.arguments, one.task], [undefined, undefined, 'p0000001']);
+  assert.equal(
+    one.say,
+    'Stop here. Tell the user the grade (F, 39/100), what you changed, and the task only they can do: Task number 1. Ask them to tell you when it is done; do not do it or call it done. When it is done, go on with task p0000002, finding 00000002 (Task number 2).',
+  );
+  // Several tasks: the first three are listed, the rest are counted, and the plural is right.
+  const many = gradePathNext(
+    planWith(['needs a human', 'needs a human', 'needs a human', 'needs a human', 'needs a human', 'code change']),
+    grade,
   );
   assert.match(
-    planNext(planWith(['needs a human']), 'app').say,
-    /Then call grade_path with the same path for your summary\.$/,
+    many.say,
+    /^Stop here\. Tell the user the grade \(F, 39\/100\), what you changed, and the 5 tasks only they can do: Task number 1; Task number 2; Task number 3; and 2 more\. Ask them to tell you when they are done; do not do them or call them done\. When they are done, go on with task p0000006, finding 00000006 \(Task number 6\)\.$/,
   );
+  // Nothing after the tasks for a person: nothing waits for them, so nothing is promised.
+  const only = gradePathNext(planWith(['needs a human', 'needs a human']), grade);
+  assert.equal(only.task, 'p0000001');
+  assert.match(only.say, /the 2 tasks only they can do: Task number 1; Task number 2\. Ask them .* call them done\.$/);
+  // Nothing left at all.
+  const none = gradePathNext(planWith([]), grade);
+  assert.deepEqual([none.tool, none.task], [undefined, undefined]);
+  assert.equal(
+    none.say,
+    'Stop here. Tell the user the grade (F, 39/100), what you changed, and that nothing is left to fix.',
+  );
+  // No grade to quote (a group of checks that does not apply), and no plan at all.
+  assert.match(gradePathNext(planWith([]), {}).say, /^Stop here\. Tell the user the grade, what you changed/);
+  assert.equal(gradePathNext(undefined, grade).tool, undefined);
+  assert.match(
+    gradePathNext(undefined, grade).say,
+    /^Stop here\. Tell the user the grade \(F, 39\/100\) and what holds it down\.$/,
+  );
+  // The end of the flow names no tool at all, in its data or in its sentence.
+  for (const step of [one, many, only, none, gradePathNext(planWith([]), {}), gradePathNext(undefined, grade)]) {
+    assert.doesNotMatch(
+      step.say,
+      /\b(scan_project|explain_finding|fix_prompt|rescan|grade_history|scan_url|list_checks|list_findings|fix_plan|coverage|verify_fix|grade_path|compare)\b/,
+    );
+    assert.ok(step.say.length <= SAY_MAX && !step.say.includes('\n'));
+    assert.equal(tidy(step).say, step.say);
+  }
 
-  // A code change behind the first task for a person is not the next step; the one after the people is.
-  const behind = planNext(planWith(['needs a human', 'code change', 'needs a human']));
-  assert.match(behind.say, /do task p0000002: /);
-  assert.doesNotMatch(behind.say, /other task/);
+  // Asked early, while a code change is first, it is not the end: the step is that change, as after a finding that is fixed.
+  const early = gradePathNext(planWith(['code change', 'needs a human']), grade, 'app');
+  assert.deepEqual(
+    [early.tool, early.task, early.arguments],
+    ['fix_prompt', 'p0000001', { id: '00000001', path: 'app' }],
+  );
+  assert.match(
+    early.say,
+    /^Code changes are still waiting for you\. Do task p0000001 \(Task number 1\) now: call fix_prompt/,
+  );
+  assertCallable(early, 'early');
 });
 
 test('planNext: text from the project never makes a sentence too long to keep its ending', () => {
@@ -197,6 +268,39 @@ test('planNext: text from the project never makes a sentence too long to keep it
       assert.equal(tidy(next).say, next.say);
     }
   }
+
+  // The end of the flow lists tasks from the project too: long titles, twelve tasks for a person and the longest grade
+  // still leave the sentence whole, with its ending, and room to spare.
+  const worst = planWith([...Array<TaskKind>(12).fill('needs a human'), 'code change']);
+  for (const t of worst.tasks) {
+    t.title = `T${'x'.repeat(500)}`;
+    t.refs = ['abcdef01'];
+  }
+  const end = gradePathNext(worst, { grade: 'F', score: 100 });
+  assert.ok(end.say.length <= SAY_MAX - 10, `${end.say.length} characters`);
+  assert.equal(tidy(end).say, end.say, 'tidy cuts nothing');
+  assert.match(end.say, /and 9 more\. Ask them to tell you when they are done; do not do them or call them done\./);
+  assert.match(
+    end.say,
+    /When they are done, go on with task p00000013, finding abcdef01 \(Tx+\.\.\.\)\.$/,
+    'the ending is whole',
+  );
+});
+
+test('a title is cut for a sentence without leaving a bracket open', () => {
+  const key = planWith(['needs a human', 'code change']);
+  key.tasks[0]!.title = 'Rotate the leaked Stripe live secret key (sk_live_…s6Jd)';
+  key.tasks[1]!.title = 'Move the Stripe live secret key (sk_live_…s6Jd) out of the code';
+  const end = gradePathNext(key, { grade: 'F', score: 39 });
+  assert.match(end.say, /only they can do: Rotate the leaked Stripe live secret key\.\.\. Ask them/);
+  assert.match(end.say, /go on with task p0000002, finding 00000002 \(Move the Stripe live secret key\.\.\.\)\.$/);
+  // The title of a task for a person in planNext (70 characters) keeps a bracket that closes, and drops one that would not.
+  assert.match(
+    planNext(key).say,
+    /^Task p0000001 \(Rotate the leaked Stripe live secret key \(sk_live_…s6Jd\)\) needs a person/,
+  );
+  key.tasks[0]!.title = `${'x'.repeat(60)} (sk_live_…s6Jd)`;
+  assert.match(planNext(key).say, new RegExp(`^Task p0000001 \\(${'x'.repeat(60)}\\.\\.\\.\\) needs a person`));
 });
 
 test('verifyNext: fixed moves on, not fixed goes back to the same finding, a fix that broke something goes to what it broke', () => {
@@ -213,10 +317,11 @@ test('verifyNext: fixed moves on, not fixed goes back to the same finding, a fix
   assert.equal(done.tool, 'grade_path');
   assert.match(done.say, /^That finding is fixed\. There is nothing left to fix\. Call grade_path, then tell the user/);
   const toPerson = verifyNext(verifyAnswer('fixed'), ref, planWith(['needs a human', 'code change']), 'app');
-  assert.equal(toPerson.tool, undefined);
-  assert.equal(toPerson.task, 'p0000001');
-  assert.match(toPerson.say, /^That finding is fixed\. Task p0000001 \(Task number 1\) needs a person, not you: /);
-  assert.match(toPerson.say, /do task p0000002: call fix_prompt with id "00000002" and the same path\.$/);
+  assert.deepEqual([toPerson.tool, toPerson.task, toPerson.arguments], ['grade_path', 'p0000001', { path: 'app' }]);
+  assert.match(
+    toPerson.say,
+    /^That finding is fixed\. Task p0000001 \(Task number 1\) needs a person, not you: do not do it and do not call it done\. Call grade_path with the same path now for the grade;/,
+  );
 
   const still = verifyNext(verifyAnswer('still_present', { now: { ref } }), ref, plan);
   assert.deepEqual([still.task, still.tool, still.arguments], [task.id, 'fix_prompt', { id: ref }]);
@@ -274,7 +379,11 @@ test('verifyNext: fixed moves on, not fixed goes back to the same finding, a fix
 
 test('nextFor: the step after each of the other tools, from its own result', () => {
   type Want = { tool?: string; arguments?: Record<string, unknown>; say?: RegExp };
-  const cases: [string, Record<string, unknown>, Record<string, unknown>, Left | undefined, Want][] = [
+  // What is left for an AI coding tool is the first task of the plan: a code change, a task for a person, or nothing.
+  const CODE = planWith(['code change']);
+  const PERSON = planWith(['needs a human', 'code change']);
+  const NONE = planWith([]);
+  const cases: [string, Record<string, unknown>, Record<string, unknown>, FixPlan | undefined, Want][] = [
     [
       'scan_project',
       {},
@@ -371,46 +480,85 @@ test('nextFor: the step after each of the other tools, from its own result', () 
     ],
     ['list_findings', {}, { total: 4 }, undefined, { tool: 'fix_plan' }],
     ['list_findings', {}, { total: 0 }, undefined, { tool: 'coverage', say: /^No findings match\./ }],
-    ['coverage', {}, {}, 'code', { tool: 'fix_plan', say: /^Tell the user what the scan could not check/ }],
-    ['coverage', {}, {}, 'none', { tool: undefined, say: /checklist they must do by hand\. That ends this check\.$/ }],
+    ['coverage', {}, {}, CODE, { tool: 'fix_plan', say: /^Tell the user what the scan could not check/ }],
     [
       'coverage',
       {},
       {},
-      'person',
-      { tool: undefined, say: /by hand, and that the tasks for a person are still open\. That ends this check\.$/ },
+      NONE,
+      {
+        tool: 'grade_path',
+        arguments: {},
+        say: /checklist they must do by hand, then call grade_path for the grade and what is left\.$/,
+      },
     ],
-    ['grade_path', {}, {}, 'code', { tool: 'fix_plan', say: /^Code changes are still waiting: call fix_plan/ }],
-    ['grade_path', {}, {}, 'person', { tool: 'coverage', say: /^Tell the user the grade and what holds it down/ }],
-    ['grade_path', {}, {}, 'none', { tool: 'coverage' }],
-    ['compare', { since: 'session' }, { status: 'compared' }, 'code', { tool: 'fix_plan' }],
+    ['coverage', {}, {}, PERSON, { tool: 'grade_path' }],
+    [
+      'grade_path',
+      {},
+      { grade: 'F', score: 39 },
+      CODE,
+      { tool: 'fix_prompt', say: /^Code changes are still waiting for you\. Do task p0000001/ },
+    ],
+    [
+      'grade_path',
+      {},
+      { grade: 'F', score: 39 },
+      PERSON,
+      {
+        tool: undefined,
+        say: /^Stop here\. Tell the user the grade \(F, 39\/100\), what you changed, and the task only they can do: /,
+      },
+    ],
+    [
+      'grade_path',
+      {},
+      { grade: 'A', score: 98 },
+      NONE,
+      {
+        tool: undefined,
+        say: /^Stop here\. Tell the user the grade \(A, 98\/100\), what you changed, and that nothing is left to fix\.$/,
+      },
+    ],
+    [
+      'grade_path',
+      {},
+      {},
+      undefined,
+      { tool: undefined, say: /^Stop here\. Tell the user the grade and what holds it down\.$/ },
+    ],
+    ['compare', { since: 'session' }, { status: 'compared' }, CODE, { tool: 'fix_plan' }],
     [
       'compare',
       { since: 'session' },
       { status: 'compared' },
-      'none',
-      { tool: undefined, say: /^Tell the user what changed and the grade now\./ },
+      NONE,
+      {
+        tool: 'grade_path',
+        arguments: {},
+        say: /^Tell the user what changed, then call grade_path for the grade and what is left\.$/,
+      },
     ],
-    ['compare', { since: 'session' }, { status: 'compared' }, 'person', { tool: undefined }],
+    ['compare', { since: 'session' }, { status: 'compared' }, PERSON, { tool: 'grade_path' }],
     [
       'compare',
       { since: 'session' },
       { status: 'nothing_to_compare' },
-      'code',
+      CODE,
       { tool: 'compare', arguments: { since: 'session' }, say: /^This scan is now the starting point\./ },
     ],
     [
       'compare',
       { since: 'recorded' },
       { status: 'nothing_recorded' },
-      'code',
+      CODE,
       { tool: 'compare', arguments: { since: 'session' }, say: /^Nothing is recorded for this project\./ },
     ],
     ['some_future_tool', {}, {}, undefined, { tool: 'scan_project' }],
   ];
-  for (const [tool, params, result, left, want] of cases) {
-    const label = `${tool} ${JSON.stringify(result)} ${left ?? ''}`;
-    const next = nextFor(tool, params, result, left);
+  for (const [tool, params, result, plan, want] of cases) {
+    const label = `${tool} ${JSON.stringify(result)} ${plan ? leftOf(plan) : ''}`;
+    const next = nextFor(tool, params, result, plan);
     assert.equal(next.tool, want.tool, label);
     if (want.arguments) assert.deepEqual(next.arguments, want.arguments, label);
     if (want.say) assert.match(next.say, want.say, label);
@@ -434,20 +582,23 @@ test('what is left for an AI tool is the first task of the plan', () => {
 });
 
 test('the folder the caller used is carried into the next call, and the sentence says "the same path"', () => {
-  for (const [tool, result, left] of [
+  const [code, person, none] = [planWith(['code change']), planWith(['needs a human', 'code change']), planWith([])];
+  for (const [tool, result, plan] of [
     ['scan_project', { total: 2 }, undefined],
     ['explain_finding', { ref: '3f9a1c2b' }, undefined],
     ['fix_prompt', { id: '3f9a1c2b' }, undefined],
     ['grade_history', { entries: [{}] }, undefined],
     ['list_findings', { total: 2 }, undefined],
-    ['coverage', {}, 'code'],
-    ['grade_path', {}, 'code'],
-    ['grade_path', {}, 'none'],
-    ['compare', { status: 'compared' }, 'code'],
+    ['coverage', {}, code],
+    ['coverage', {}, none],
+    ['grade_path', {}, code],
+    ['compare', { status: 'compared' }, code],
+    ['compare', { status: 'compared' }, person],
   ] as const) {
-    const next = nextFor(tool, { path: 'apps/web' }, result, left);
-    assert.equal(next.arguments?.path, 'apps/web', `${tool} ${left ?? ''}`);
-    assert.match(next.say, /the same path/, `${tool} ${left ?? ''}`);
+    const label = `${tool} ${plan ? leftOf(plan) : ''}`;
+    const next = nextFor(tool, { path: 'apps/web' }, result, plan);
+    assert.equal(next.arguments?.path, 'apps/web', label);
+    assert.match(next.say, /the same path/, label);
     assert.doesNotMatch(next.say, /apps\/web/, 'the folder itself is not repeated in the sentence');
     assertCallable(next, tool);
   }
@@ -458,21 +609,23 @@ test('the folder the caller used is carried into the next call, and the sentence
   );
 });
 
-test('the steps never go round in a circle without work in between', () => {
-  // With no code change left, follow the tool of every step from every tool that can end a flow: each chain ends.
-  const plans: Record<Left, FixPlan> = {
-    code: planWith(['code change']),
+test('with no code change left, every chain of steps ends at grade_path, and it has no tool', () => {
+  // Follow the tool of each step from every tool that can start or end a flow: the chain ends, goes through no tool
+  // twice with nothing changed, and its last step is the one of grade_path.
+  const plans: Record<Exclude<Left, 'code'>, FixPlan> = {
     person: planWith(['needs a human', 'code change']),
     none: planWith([]),
   };
+  const grade = { grade: 'F', score: 39 };
   for (const left of ['person', 'none'] as const) {
+    const plan = plans[left];
     const from = (tool: string): NextStep => {
       switch (tool) {
         case 'fix_plan':
         case 'verify_fix':
-          return planNext(plans[left]);
+          return planNext(plan);
         default:
-          return nextFor(tool, {}, { status: 'compared', total: 0 }, left);
+          return nextFor(tool, {}, { status: 'compared', total: 0, ...grade }, plan);
       }
     };
     for (const start of [
@@ -491,8 +644,54 @@ test('the steps never go round in a circle without work in between', () => {
         new Set(chain).size === chain.length,
         `${left}: ${chain.join(' > ')} goes through a tool twice with nothing changed`,
       );
+      assert.equal(chain.at(-1), 'grade_path', `${left}: ${chain.join(' > ')} ends at grade_path`);
+      assert.equal(from('grade_path').tool, undefined, 'and the step of grade_path has no tool');
     }
   }
+});
+
+test('with every kind of small plan, a client that makes the code changes and follows each step ends at grade_path and stops', () => {
+  // All plans of up to six tasks, each a code change or a task for a person. The client does what each step says: it
+  // fixes a code change (the finding is gone from the next plan) and can do nothing about a task for a person (it stays
+  // in the plan, because no scan can see that a key was rotated). The step after "fixed" comes from the plan that is left.
+  const grade = { grade: 'F', score: 39 };
+  let plans = 0;
+  for (let size = 0; size <= 6; size++) {
+    for (let bits = 0; bits < 2 ** size; bits++) {
+      const kinds = Array.from(
+        { length: size },
+        (_, i): TaskKind => ((bits >> i) & 1 ? 'needs a human' : 'code change'),
+      );
+      let plan = planWith(kinds);
+      const calls: string[] = [];
+      let step = planNext(plan);
+      for (let i = 0; step.tool && i < 40; i++) {
+        calls.push(step.tool);
+        if (step.tool === 'fix_prompt') {
+          // The change is made, then verify_fix says it is fixed: the first task leaves the plan.
+          plan = { ...plan, tasks: plan.tasks.slice(1) };
+          step = verifyNext(verifyAnswer('fixed'), '00000000', plan);
+          calls.push('verify_fix');
+        } else {
+          step = nextFor(step.tool, {}, grade, plan);
+        }
+      }
+      const where = `${kinds.join(', ') || 'no tasks'}: ${calls.join(' > ')}`;
+      assert.equal(step.tool, undefined, `${where} ends`);
+      assert.equal(calls.at(-1), 'grade_path', `${where} ends at grade_path`);
+      assert.equal(
+        calls.filter((c) => c === 'fix_prompt').length,
+        kinds.indexOf('needs a human') === -1 ? size : kinds.indexOf('needs a human'),
+        where,
+      );
+      assert.ok(
+        plan.tasks.length === 0 || plan.tasks[0]!.kind === 'needs a human',
+        `${where}: it stopped with a code change first`,
+      );
+      plans++;
+    }
+  }
+  assert.equal(plans, 127);
 });
 
 test('the closing line: one line after a blank line, tidy, and never pushed out by a long text', () => {
@@ -613,7 +812,7 @@ test('following the Next step each time walks the loop, and a client that skips 
   assert.equal(data(r).id, target, 'back at the finding that was not fixed');
 });
 
-test('at a task for a person the plan stops, and says to go on with the code change that follows once they confirm', async () => {
+test('at a task for a person the plan names grade_path, and grade_path stops and hands the tasks to the user', async () => {
   resetLedgers();
   const dir = leaky();
   const plan = data(await callTool('fix_plan', { limit: 2 }, dir));
@@ -621,27 +820,47 @@ test('at a task for a person the plan stops, and says to go on with the code cha
   assert.equal(rotate.kind, 'needs a human');
   assert.equal(move.kind, 'code change');
   assert.deepEqual(move.dependsOn, [rotate.id]);
+  // The step is that task and grade_path: nothing is left for an AI tool until the person has acted.
   assert.equal(plan.next.task, rotate.id);
-  assert.equal(plan.next.tool, undefined, 'the step is for the user: there is no tool to call');
-  assert.equal(plan.next.arguments, undefined);
-  assert.match(plan.next.say, /needs a person, not you: tell the user \(Revoke the leaked Stripe live secret key/);
-  assert.ok(
-    plan.next.say.endsWith(`When they confirm, do task ${move.id}: call fix_prompt with id "${move.refs[0]}".`),
+  assert.equal(plan.next.tool, 'grade_path');
+  assert.deepEqual(plan.next.arguments, {});
+  assert.match(
     plan.next.say,
+    /^Task p[0-9a-f]{7} \(Rotate the leaked Stripe live secret key.*\) needs a person, not you: do not do it and do not call it done\. Call grade_path now for the grade;/,
   );
-  // The call it ends with is one this server accepts, and it is for the change that comes after the person's task.
+  // The call works, and its step ends the flow: no tool, the grade, the tasks for a person, and the change that waits for them.
+  const end = await callTool('grade_path', plan.next.arguments, dir);
+  assert.notEqual(end.isError, true, text(end));
+  const step = data(end).next;
+  assert.equal(step.tool, undefined);
+  assert.equal(step.arguments, undefined);
+  assert.equal(step.task, rotate.id);
+  assert.match(
+    step.say,
+    /^Stop here\. Tell the user the grade \(F, \d+\/100\), what you changed, and (the task|the \d+ tasks) only they can do: Rotate the leaked Stripe live secret key/,
+  );
+  assert.ok(
+    step.say.includes(`go on with task ${move.id}, finding ${move.refs[0]} (Move the Stripe live secret key`),
+    step.say,
+  );
+  assert.doesNotMatch(
+    step.say,
+    /\b(scan_project|explain_finding|fix_prompt|rescan|grade_history|scan_url|list_checks|list_findings|fix_plan|coverage|verify_fix|grade_path|compare)\b/,
+    'the end of the flow names no tool',
+  );
+  assert.equal(lastLine(end), `Next: ${step.say}`);
+  // What it says to do after the user has answered works: the change is asked for by its finding id. The key is in both
+  // tasks (a person rotates it, then it is moved out of the code); a step that calls fix_prompt is about the code change.
   const prompt = await callTool('fix_prompt', { id: move.refs[0] }, dir);
   assert.notEqual(prompt.isError, true, text(prompt));
   assert.equal(data(prompt).next.tool, 'verify_fix');
-  // The key is in both tasks (a person rotates it, then it is moved out of the code); a step that calls fix_prompt is
-  // about the code change, not about the task for the person.
   assert.deepEqual(move.refs, rotate.refs);
   const checked = data(await callTool('verify_fix', { ref: move.refs[0] }, dir));
   assert.equal(checked.status, 'still_present');
   assert.deepEqual([checked.next.task, checked.next.tool], [move.id, 'fix_prompt']);
 });
 
-test('a plan with nothing for an AI tool ends at the summary: grade_path, then coverage, then the user', async () => {
+test('a plan with nothing for an AI tool goes to grade_path, which stops and lists the tasks for a person', async () => {
   resetLedgers();
   const dir = clean();
   const ctx = {
@@ -656,34 +875,117 @@ test('a plan with nothing for an AI tool ends at the summary: grade_path, then c
     plan.tasks.map((t: { kind: string }) => t.kind),
     ['needs a human', 'needs a human'],
   );
-  assert.equal(plan.next.tool, undefined);
-  assert.match(
-    plan.next.say,
-    /and the 1 other task for a person after it, and ask them to confirm; do not call it done\. Then call grade_path for your summary\.$/,
-  );
+  assert.deepEqual([plan.next.task, plan.next.tool], [plan.tasks[0].id, 'grade_path']);
 
   const grade = data(await callTool('grade_path', {}, dir, ctx));
-  assert.deepEqual([grade.next.tool, grade.next.arguments], ['coverage', {}]);
-  const coverage = await callTool('coverage', {}, dir, ctx);
-  assert.equal(data(coverage).next.tool, undefined);
-  assert.match(data(coverage).next.say, /the tasks for a person are still open\. That ends this check\.$/);
+  assert.equal(grade.next.tool, undefined);
+  assert.equal(grade.next.task, plan.tasks[0].id);
+  assert.match(
+    grade.next.say,
+    /the 2 tasks only they can do: .+; .+\. Ask them to tell you when they are done; do not do them or call them done\.$/,
+  );
+  // coverage and compare lead to grade_path as well: a task for a person is not a reason to go back to the plan.
+  assert.equal(data(await callTool('coverage', {}, dir, ctx)).next.tool, 'grade_path');
   const compare = data(await callTool('compare', { since: 'session' }, dir, ctx));
-  assert.equal(compare.next.tool, undefined, 'a task for a person is not a reason to go back to the plan');
+  assert.equal(compare.next.tool, 'grade_path');
 });
 
-test('a clean project ends at coverage, and a plan with nothing in it at grade_path then coverage', async () => {
+test('a clean project goes from scan_project to coverage to grade_path and stops, and an empty plan goes to grade_path', async () => {
   resetLedgers();
   const dir = clean();
   const ctx = { scan: async () => syntheticReport({}) };
   const scanned = data(await callTool('scan_project', {}, dir, ctx));
   assert.equal(scanned.next.tool, 'coverage');
   const coverage = data(await callTool('coverage', {}, dir, ctx));
-  assert.equal(coverage.next.tool, undefined, 'coverage does not lead back to fix_plan when there is nothing to plan');
-  assert.match(coverage.next.say, /That ends this check\.$/);
+  assert.equal(
+    coverage.next.tool,
+    'grade_path',
+    'coverage does not lead back to fix_plan when there is nothing to plan',
+  );
+  assert.match(coverage.next.say, /for the grade and what is left\.$/);
   const plan = data(await callTool('fix_plan', {}, dir, ctx));
   assert.equal(plan.next.tool, 'grade_path');
   const grade = data(await callTool('grade_path', {}, dir, ctx));
-  assert.equal(grade.next.tool, 'coverage');
+  assert.equal(grade.next.tool, undefined);
+  assert.match(
+    grade.next.say,
+    /^Stop here\. Tell the user the grade \([A-F], \d+\/100\), what you changed, and that nothing is left to fix\.$/,
+  );
+});
+
+test('a client that follows each step from any tool, and makes the change it is asked for, always reaches grade_path and stops', async () => {
+  // A real project whose first task is a critical change a client can really make (an open table policy), and then a key
+  // only a person can rotate. The client edits the file when a step asks for the change, before it calls verify_fix.
+  // scan_url is left out: it needs a network, and its steps are about a deployed site, not about this project.
+  const starts: {
+    tool: string;
+    args: (id: string) => Record<string, unknown>;
+    needsId?: boolean;
+    recorded?: boolean;
+  }[] = [
+    { tool: 'scan_project', args: () => ({}) },
+    { tool: 'explain_finding', args: (id) => ({ id }), needsId: true },
+    { tool: 'fix_prompt', args: (id) => ({ id }), needsId: true },
+    { tool: 'rescan', args: () => ({ paths: [MIGRATION] }) },
+    { tool: 'grade_history', args: () => ({}) },
+    { tool: 'grade_history', args: () => ({}), recorded: true },
+    { tool: 'list_checks', args: () => ({}) },
+    { tool: 'list_findings', args: () => ({ limit: 1 }) },
+    { tool: 'fix_plan', args: () => ({}) },
+    { tool: 'coverage', args: () => ({}) },
+    { tool: 'verify_fix', args: (id) => ({ ref: id }), needsId: true },
+    { tool: 'grade_path', args: () => ({}) },
+    { tool: 'compare', args: () => ({ since: 'session' }) },
+    { tool: 'compare', args: () => ({ since: 'recorded' }) },
+  ];
+  assert.deepEqual(
+    [...new Set(starts.map((s) => s.tool))].sort(),
+    mcpTools()
+      .map((t) => t.name)
+      .filter((name) => name !== 'scan_url')
+      .sort(),
+    'every tool but scan_url is a place to start',
+  );
+  for (const start of starts) {
+    resetLedgers();
+    const dir = walker();
+    let id = '';
+    if (start.needsId) {
+      const scanned = data(await callTool('scan_project', {}, dir));
+      id = scanned.findings.find((f: { rule: string }) => f.rule === 'supabase-open-policy').id;
+    }
+    if (start.recorded) recordGrade(dir, entryFor(await runDoctor(dir, { offline: true, useGit: false })));
+    const calls: string[] = [];
+    let step: { tool?: string; arguments?: Record<string, unknown> } = { tool: start.tool, arguments: start.args(id) };
+    let last: Data | undefined;
+    while (step.tool && calls.length < 30) {
+      // The change that the step before asked for is made, then it is checked.
+      if (step.tool === 'verify_fix' && calls.at(-1) === 'fix_prompt') writeFileSync(join(dir, MIGRATION), OWN_POLICY);
+      const r = await callTool(step.tool, step.arguments ?? {}, dir);
+      assert.notEqual(r.isError, true, `${calls.join(' > ')} > ${step.tool}: ${text(r)}`);
+      calls.push(step.tool);
+      last = data(r);
+      step = last.next;
+    }
+    const where = `${start.tool}${start.recorded ? ' (recorded)' : ''} ${JSON.stringify(start.args(id))}: ${calls.join(' > ')}`;
+    assert.ok(calls.length < 30, `${where} does not end`);
+    assert.equal(calls.at(-1), 'grade_path', `${where} ends at grade_path`);
+    assert.equal(last?.next.tool, undefined, `${where}: the step of grade_path has no tool`);
+    assert.ok(calls.filter((c) => c === 'verify_fix').length <= 2, `${where}: the change is checked, not looped on`);
+    assert.match(
+      last?.next.say,
+      /^Stop here\. Tell the user the grade \(F, \d+\/100\), what you changed, and the \d+ tasks only they can do: /,
+      where,
+    );
+    assert.match(
+      last?.next.say,
+      /go on with task p[0-9a-f]{7}, finding [0-9a-f]{8} \(/,
+      `${where}: the change that waits for them is named`,
+    );
+    // The task it hands to the user is the first task of the plan that is left: the key.
+    const left = data(await callTool('fix_plan', { limit: 1 }, dir)).tasks[0];
+    assert.deepEqual([left.kind, last?.next.task], ['needs a human', left.id], where);
+  }
 });
 
 test('when the data is too big to send, the text alone still ends with the Next line, inside the cap', async () => {

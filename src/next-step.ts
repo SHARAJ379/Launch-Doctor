@@ -10,8 +10,11 @@ import type { VerifyResult } from './verify.js';
  * a fixed step from the shape of their own result.
  * Pure functions: the same result always gives the same step. See docs/mcp-tools.md, section 13.
  *
- * The steps never lead round in a circle without work in between: a step for a person has no tool, and the steps at the
- * end of the flow (grade_path, then coverage) lead back to fix_plan only while there is a code change to make.
+ * The flow ends at grade_path. When no code change is left for an AI coding tool, or the first task of the plan needs a
+ * person, every step leads there, and its own step has no tool: it says to stop and tell the user the grade and the
+ * tasks that are left for them. So a client that follows each step always arrives there and stops, and the steps never
+ * lead round in a circle without work in between. The two other steps with no tool are the ones for the user alone: an
+ * error, and a check that could not look at a finding.
  */
 
 export interface NextStep {
@@ -19,7 +22,7 @@ export interface NextStep {
   say: string;
   /**
    * The tool that completes the step: call it once the work the sentence names (if any) is done. Absent when the step is
-   * for a person (a task that needs one) or when nothing is left to do.
+   * for the user: the end of the flow (grade_path), an error, or a check that could not look at a finding.
    */
   tool?: string;
   /** The arguments to call that tool with. */
@@ -35,7 +38,9 @@ export type Left = 'code' | 'person' | 'none';
 export const SAY_MAX = 480;
 /** Room for the parts that come from the project in the sentences of planNext, so that the end of a sentence is never cut. */
 const TITLE_MAX = 70;
-const STEP_MAX = 120;
+/** The same for the tasks that gradePathNext lists: three titles and one more fit in a sentence with its ending. */
+const LIST_TITLE_MAX = 45;
+const LIST_MAX = 3;
 
 const isRef = (s: unknown): s is string => typeof s === 'string' && /^[0-9a-f]{8}$/.test(s);
 
@@ -44,6 +49,16 @@ const oneLine = (text: string, max: number): string => {
   const flat = text.split(/\s+/).filter(Boolean).join(' ');
   return flat.length > max ? `${flat.slice(0, max - 3)}...` : flat;
 };
+
+/** A title cut to `max` characters with "...", and never with a "(" left open at the end (the key suffix of a title can be cut off). */
+function shortTitle(text: string, max: number): string {
+  const flat = oneLine(text, Number.MAX_SAFE_INTEGER);
+  if (flat.length <= max) return flat;
+  let cut = flat.slice(0, max - 3);
+  const open = cut.lastIndexOf('(');
+  if (open > 0 && !cut.includes(')', open)) cut = cut.slice(0, open);
+  return `${cut.trimEnd()}...`;
+}
 
 /** The longest value written out in a sentence. A longer one is left to the arguments of the step: a cut value is never shown. */
 const VALUE_MAX = 100;
@@ -103,10 +118,9 @@ export function leftOf(plan: FixPlan): Left {
 }
 
 /**
- * The next step of a fix plan: its first task. A change for an AI coding tool is made and then checked. A task for a
- * person stops the work: the client tells the user and asks them to confirm, and the sentence says what to do once
- * they have (the first code change after the tasks for a person), because a task for a person is still in the plan
- * after they have done it: no scan can see that a key was rotated.
+ * The next step of a fix plan: its first task. A change for an AI coding tool is made and then checked. When there is
+ * none left, or the first task needs a person (so the work stops there), the step is grade_path: the client gets the
+ * grade, and the step after that one says to stop and hand the tasks for a person to the user (gradePathNext).
  */
 export function planNext(plan: FixPlan, path?: string): NextStep {
   const first = plan.tasks[0];
@@ -118,21 +132,14 @@ export function planNext(plan: FixPlan, path?: string): NextStep {
       say: `There is nothing left to fix. Call ${describeCall('grade_path', args)}, then tell the user the grade now, what you changed and what is left.`,
     };
   }
-  const title = oneLine(first.title, TITLE_MAX);
+  const title = shortTitle(first.title, TITLE_MAX);
   if (first.kind === 'needs a human') {
-    const firstOther = plan.tasks.findIndex((t) => t.kind !== 'needs a human');
-    const people = firstOther === -1 ? plan.tasks.length : firstOther;
-    const after = firstOther === -1 ? undefined : plan.tasks[firstOther];
-    const afterRef = after?.refs.find(isRef);
-    const more = people > 1 ? ` and the ${people - 1} other task${people > 2 ? 's' : ''} for a person after it` : '';
-    const then =
-      after && afterRef
-        ? `When they confirm, do task ${after.id}: call ${describeCall('fix_prompt', withPath(path, { id: afterRef }))}.`
-        : `Then call ${describeCall('grade_path', withPath(path))} for your summary.`;
-    const step = oneLine(first.steps[0] ?? first.title, STEP_MAX);
+    const args = withPath(path);
     return {
       task: first.id,
-      say: `Task ${first.id} (${title}) needs a person, not you: tell the user (${step})${more}, and ask them to confirm; do not call it done. ${then}`,
+      tool: 'grade_path',
+      arguments: args,
+      say: `Task ${first.id} (${title}) needs a person, not you: do not do it and do not call it done. Call ${describeCall('grade_path', args)} now for the grade; its step tells you to stop and hand the tasks for a person to the user.`,
     };
   }
   const args = withPath(path, { id: first.refs.find(isRef) ?? first.refs[0] ?? '' });
@@ -192,6 +199,51 @@ export function verifyNext(v: VerifyResult, ref: string, plan: FixPlan, path?: s
   }
 }
 
+/**
+ * The step of grade_path, the end of the flow. With no code change left for an AI coding tool (the plan is empty, or its
+ * first task needs a person) it has no tool, so a client that follows each step stops here: the sentence says to tell the
+ * user the grade reached and the tasks only they can do, and to ask them to confirm. A task for a person stays in the plan
+ * after they have done it (no scan can see that a key was rotated), so the sentence ends with the code change that waits
+ * for them, by task id and finding id and with no tool: it is for after the user has answered. When a code change is
+ * first (grade_path was called early), the step is that change, the same as after a finding that is fixed.
+ */
+export function gradePathNext(
+  plan: FixPlan | undefined,
+  grade: { grade?: unknown; score?: unknown } = {},
+  path?: string,
+): NextStep {
+  const reached =
+    typeof grade.grade === 'string'
+      ? `the grade (${grade.grade}${typeof grade.score === 'number' ? `, ${grade.score}/100` : ''})`
+      : 'the grade';
+  if (!plan) return { say: `Stop here. Tell the user ${reached} and what holds it down.` };
+  if (plan.tasks[0]?.kind === 'code change') {
+    const next = planNext(plan, path);
+    return { ...next, say: `Code changes are still waiting for you. ${next.say}` };
+  }
+  const people = plan.tasks.filter((t) => t.kind === 'needs a human');
+  const first = people[0];
+  if (!first) return { say: `Stop here. Tell the user ${reached}, what you changed, and that nothing is left to fix.` };
+  const n = people.length;
+  const one = n === 1;
+  const list = people
+    .slice(0, LIST_MAX)
+    .map((t) => shortTitle(t.title, LIST_TITLE_MAX))
+    .join('; ');
+  // A title that was cut ends with "...", and that is not followed by one more full stop.
+  const items = `${list}${n > LIST_MAX ? `; and ${n - LIST_MAX} more` : ''}`;
+  const code = plan.tasks.find((t) => t.kind === 'code change');
+  const codeRef = code?.refs.find(isRef);
+  const go =
+    code && codeRef
+      ? ` When ${one ? 'it is' : 'they are'} done, go on with task ${code.id}, finding ${codeRef} (${shortTitle(code.title, LIST_TITLE_MAX)}).`
+      : '';
+  return {
+    task: first.id,
+    say: `Stop here. Tell the user ${reached}, what you changed, and ${one ? 'the task' : `the ${n} tasks`} only they can do: ${items}${items.endsWith('.') ? '' : '.'} Ask them to tell you when ${one ? 'it is' : 'they are'} done; do not do ${one ? 'it' : 'them'} or call ${one ? 'it' : 'them'} done.${go}`,
+  };
+}
+
 const number = (value: unknown): number => (typeof value === 'number' ? value : 0);
 
 interface Call {
@@ -203,16 +255,18 @@ interface Call {
 
 /**
  * The next step for every tool except fix_plan and verify_fix, from its arguments and its own structured result.
- * `left` is what is left for an AI coding tool, for the three tools that end the flow (coverage, grade_path, compare):
- * only a code change to make leads back to fix_plan; otherwise the step is to tell the user, so the steps never go round.
+ * `plan` is the fix plan of the project, for the three tools that end a flow (coverage, compare and grade_path): only a
+ * code change to make leads back to fix_plan; otherwise coverage and compare lead to grade_path, and grade_path ends the
+ * flow (gradePathNext), so the steps never go round.
  */
 export function nextFor(
   tool: string,
   params: Record<string, unknown>,
   data: Record<string, unknown>,
-  left: Left = 'none',
+  plan?: FixPlan,
 ): NextStep {
   const path = pathOf(params);
+  const left: Left = plan ? leftOf(plan) : 'none';
   const call = (name: string, args: Record<string, unknown> = {}): Call => {
     const full = withPath(path, args);
     return { tool: name, arguments: full, text: describeCall(name, full) };
@@ -313,24 +367,14 @@ export function nextFor(
           `Tell the user what the scan could not check and the checklist they must do by hand, then call ${c.text} to fix what was found.`,
         );
       }
-      return {
-        say: `Tell the user what the scan could not check and the checklist they must do by hand${left === 'person' ? ', and that the tasks for a person are still open' : ''}. That ends this check.`,
-      };
-    }
-    case 'grade_path': {
-      if (left === 'code') {
-        const c = call('fix_plan');
-        return to(
-          c,
-          `Code changes are still waiting: call ${c.text} to do them in order, and check each one with verify_fix.`,
-        );
-      }
-      const c = call('coverage');
+      const c = call('grade_path');
       return to(
         c,
-        `Tell the user the grade and what holds it down, then call ${c.text} to say what this scan could not check.`,
+        `Tell the user what the scan could not check and the checklist they must do by hand, then call ${c.text} for the grade and what is left.`,
       );
     }
+    case 'grade_path':
+      return gradePathNext(plan, { grade: data.grade, score: data.score }, path);
     case 'compare': {
       if (data.status === 'nothing_to_compare') {
         const c = call('compare', { since: 'session' });
@@ -347,7 +391,8 @@ export function nextFor(
         const c = call('fix_plan');
         return to(c, `Tell the user what changed, then call ${c.text} to see what is left to fix.`);
       }
-      return { say: 'Tell the user what changed and the grade now. There is no code change left for you to make.' };
+      const c = call('grade_path');
+      return to(c, `Tell the user what changed, then call ${c.text} for the grade and what is left.`);
     }
     default: {
       const c = call('scan_project');
