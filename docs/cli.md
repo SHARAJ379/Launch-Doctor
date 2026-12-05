@@ -57,7 +57,7 @@ npx launch-doctor hook <claude|cursor>
 | `mcp [folder]` | `.` | Start an MCP server so AI coding tools can run checks themselves (see [MCP server](ai-tools.md#mcp-server)) |
 | `--no-db` | off | With `scan`, don't test Supabase tables with the public key found in the page |
 
-`--` ends the options, so a folder whose name starts with `-` can be given as `npx launch-doctor -- -my-app`. `--fail-on` only changes the exit code together with `--ci`; without it, a note on stderr says it was ignored. When the folder has no `package.json` (or similar) of its own but holds several projects, as a home folder or the Desktop does, the short report ends with a note naming them, because the grade mixes them; `--json` is unchanged.
+`--` ends the options, so a folder whose name starts with `-` can be given as `npx launch-doctor -- -my-app`. `--fail-on` only changes the exit code together with `--ci`; without it, a note on stderr says it was ignored. When the folder has no `package.json` (or similar) of its own but holds several projects, as a home folder or the Desktop does, the short report ends with a note naming them, because the grade mixes them. It is not shown for a workspace root (`pnpm-workspace.yaml`, `workspaces` in `package.json`, `turbo.json`, `nx.json` or `lerna.json`). `--json` is unchanged.
 
 Category ids for `--only` and `--skip`: `secrets`, `database`, `access`, `payments`, `costs`, `email`, `monitoring`, `legal`, `first-impressions`. Skipped categories show as "skipped" and don't count toward the grade.
 

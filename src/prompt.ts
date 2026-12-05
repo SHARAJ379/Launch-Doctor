@@ -2,6 +2,7 @@ import { spawnSync } from 'node:child_process';
 import { type Dirent, existsSync, readdirSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { orderedFindings } from './fixes.js';
+import { readRegularFile } from './safe-fs.js';
 import type { Finding, Report } from './types.js';
 
 /** Fix prompt n (1-based, in LAUNCH_FIXES.md order), or null when there is no such prompt. */
@@ -114,13 +115,31 @@ const NOT_PROJECTS = new Set([
   'Applications',
 ]);
 
+/** Files that make a folder a workspace root (a monorepo), where checking its projects together is the point. */
+const WORKSPACE_FILES = ['pnpm-workspace.yaml', 'turbo.json', 'nx.json', 'lerna.json'];
+
+/** Does `root` configure a monorepo: one of the files above, or "workspaces" in its package.json? */
+function hasWorkspaceConfig(root: string): boolean {
+  if (WORKSPACE_FILES.some((f) => existsSync(join(root, f)))) return true;
+  // The project may not be yours, so package.json is read like every file of a project: a regular file, not a huge one.
+  const text = readRegularFile(join(root, 'package.json'), 1024 * 1024);
+  if (text === null) return false;
+  try {
+    const workspaces = (JSON.parse(text) as { workspaces?: unknown }).workspaces;
+    return Array.isArray(workspaces) || (typeof workspaces === 'object' && workspaces !== null);
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Folders below `root` (three levels at most) that hold a project of their own, when `root` itself has no project
  * file. Run in a home folder or on the Desktop, a scan mixes them all into one grade. Null when `root` is a project,
- * or when fewer than two are found. Only folder names are read, at most 2,000 folders.
+ * or a workspace root (a monorepo, see hasWorkspaceConfig), or when fewer than two are found. Only folder names are
+ * read, at most 2,000 folders.
  */
 export function separateProjects(root: string): string[] | null {
-  if (SUPPORTED.some((f) => existsSync(join(root, f)))) return null;
+  if (hasWorkspaceConfig(root) || SUPPORTED.some((f) => existsSync(join(root, f)))) return null;
   const found: string[] = [];
   let visited = 0;
   const visit = (rel: string, depth: number): void => {

@@ -94,3 +94,25 @@ test('a folder that only holds other projects (a home folder, the Desktop) says 
   const json = run([home, '--offline', '--json']);
   assert.doesNotMatch(json.stdout, /projects are inside it/);
 });
+
+test('the home-folder note is not shown in a workspace root (pnpm, turbo, nx, lerna, package.json workspaces)', () => {
+  const projects = {
+    'packages/web/package.json': '{"name":"web","dependencies":{"next":"15.0.0"}}',
+    'packages/web/app/page.tsx': 'export default function Page() { return <main>web</main>; }',
+    'packages/api/package.json': '{"name":"api","dependencies":{"express":"4.21.0"}}',
+    'packages/api/server.js': "const app = require('express')(); app.post('/api/x', (req, res) => res.json({}));",
+  };
+  const noted = (root: string) => /2 projects are inside it/.test(run([root, '--offline', '--no-file']).stdout);
+  // The control: without a workspace config the note is shown, so the cases below prove something.
+  assert.equal(noted(makeProject(projects)), true);
+  const configs: Record<string, string> = {
+    'pnpm-workspace.yaml': "packages: ['packages/*']",
+    'turbo.json': '{"tasks":{}}',
+    'nx.json': '{}',
+    'lerna.json': '{"packages":["packages/*"]}',
+    'package.json': '{"name":"root","private":true,"workspaces":["packages/*"]}',
+  };
+  for (const [file, text] of Object.entries(configs)) {
+    assert.equal(noted(makeProject({ ...projects, [file]: text })), false, `${file} should hide the note`);
+  }
+});
