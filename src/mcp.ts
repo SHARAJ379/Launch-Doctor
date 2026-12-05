@@ -34,6 +34,7 @@ import { describeEntry } from './grades.js';
 import { CHECKS } from './index.js';
 import { CancelledError, checkpoint, ledgerFor, type Snapshot, sharedScan } from './ledger.js';
 import { runLiveScan } from './live.js';
+import { getPrompt, PROMPTS, PromptError, SERVER_INSTRUCTIONS } from './mcp-prompts.js';
 import { nestedReposNote } from './report.js';
 import { stripControl } from './sanitize.js';
 import type { Finding, Report } from './types.js';
@@ -1017,12 +1018,9 @@ function negotiate(params: Record<string, unknown>) {
   const protocolVersion = typeof asked === 'string' && PROTOCOL_VERSIONS.includes(asked) ? asked : DEFAULT_PROTOCOL;
   return {
     protocolVersion,
-    capabilities: { tools: { listChanged: false } },
+    capabilities: { tools: { listChanged: false }, prompts: { listChanged: false } },
     serverInfo: { name: 'launch-doctor', title: 'Launch Doctor', version: version() },
-    instructions:
-      'Use scan_project before a launch or a big release to find leaked keys, open databases, unverified payment webhooks, unprotected AI endpoints and missing legal pages. ' +
-      'It lists findings with ids. For each one (critical first): explain_finding if unsure, fix_prompt for the change, apply it, then rescan with that id. ' +
-      'Use scan_url on the deployed site after deploying (the only tool that uses the network).',
+    instructions: SERVER_INSTRUCTIONS,
   };
 }
 
@@ -1041,6 +1039,15 @@ async function dispatch(
       return { tools: mcpTools() };
     case 'tools/call':
       return callTool(params.name, params.arguments, cwd, { signal });
+    case 'prompts/list':
+      return { prompts: PROMPTS };
+    case 'prompts/get':
+      try {
+        return getPrompt(params.name, params.arguments);
+      } catch (err) {
+        if (err instanceof PromptError) throw new RpcError(-32602, err.message);
+        throw err;
+      }
     default:
       return UNKNOWN_METHOD;
   }
