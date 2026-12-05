@@ -39,7 +39,7 @@ import { badgeUrl, ensureGitignore, GRADES_BRANCH, githubRepo, mcpSetupText, run
 import { runLiveScan } from './live.js';
 import { runMcpServer } from './mcp.js';
 import { assertConfigRef } from './project.js';
-import { copyToClipboard, unsupportedLanguage } from './prompt.js';
+import { copyToClipboard, separateProjects, separateProjectsNote, unsupportedLanguage } from './prompt.js';
 import { bold, dim, renderReport, wrap } from './report.js';
 import { REPORT_FILE, renderReportMd } from './report-md.js';
 import { writeInside, writeRegularFile } from './safe-fs.js';
@@ -98,6 +98,7 @@ const HELP = `
     --no-banner           Don't print the ASCII banner (it only shows in an interactive terminal)
     -h, --help            Show this help
     -v, --version         Show the version
+    --                    End of the options: what follows is the folder, even if its name starts with "-"
 
   ${bold('Live site')}
     npx launch-doctor scan <url> --no-db   Run "launch-doctor scan --help" for the options
@@ -129,6 +130,8 @@ interface Args {
   offline: boolean;
   ci: boolean;
   failOn: Severity;
+  /** --fail-on was given (it only changes anything with --ci). */
+  failOnSet: boolean;
   only?: string[];
   skip?: string[];
   sarif?: string;
@@ -160,6 +163,7 @@ function parseArgs(argv: string[]): Args {
     offline: false,
     ci: false,
     failOn: 'critical',
+    failOnSet: false,
     prComment: false,
     updateBaseline: false,
     baseline: true,
@@ -173,6 +177,7 @@ function parseArgs(argv: string[]): Args {
     help: false,
     version: false,
   };
+  let optionsEnded = false;
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i]!;
     const value = () => {
@@ -180,6 +185,13 @@ function parseArgs(argv: string[]): Args {
       if (!v || v.startsWith('--')) fail(`${a} needs a value`);
       return v!;
     };
+    // After "--" everything is the folder, even a name that starts with "-".
+    if (optionsEnded || a === '--') {
+      if (!optionsEnded) optionsEnded = true;
+      else if (!args.path) args.path = a;
+      else fail(`Unexpected argument ${a}`);
+      continue;
+    }
     if (a === '-h' || a === '--help') args.help = true;
     else if (a === '-v' || a === '--version') args.version = true;
     else if (a === '--json') args.json = true;
@@ -203,9 +215,10 @@ function parseArgs(argv: string[]): Args {
     else if (a.startsWith('--history-depth=')) args.historyDepth = depthArg(a.slice(16));
     else if (a === '--domain') args.domain = cleanDomain(value());
     else if (a.startsWith('--domain=')) args.domain = cleanDomain(a.slice(9));
-    else if (a === '--fail-on') args.failOn = severityArg(value());
-    else if (a.startsWith('--fail-on=')) args.failOn = severityArg(a.slice(10));
-    else if (a === '--only') args.only = categoriesArg(a, value());
+    else if (a === '--fail-on' || a.startsWith('--fail-on=')) {
+      args.failOn = severityArg(a === '--fail-on' ? value() : a.slice(10));
+      args.failOnSet = true;
+    } else if (a === '--only') args.only = categoriesArg(a, value());
     else if (a.startsWith('--only=')) args.only = categoriesArg('--only', a.slice(7));
     else if (a === '--skip') args.skip = categoriesArg(a, value());
     else if (a.startsWith('--skip=')) args.skip = categoriesArg('--skip', a.slice(7));
@@ -219,6 +232,11 @@ function parseArgs(argv: string[]): Args {
   }
   // Machine-readable and CI runs shouldn't leave files behind unless asked to.
   if ((args.json || args.ci) && !args.out) args.writeFile = false;
+  if (args.failOnSet && !args.ci) {
+    process.stderr.write(
+      'launch-doctor: --fail-on only changes the exit code together with --ci, so it was ignored.\n',
+    );
+  }
   return args;
 }
 
@@ -617,6 +635,11 @@ const PROMPT_HELP = `
     -h, --help            Show this help
 `;
 
+/** For prompt and explain in a folder with nothing to check: usually the wrong folder, not a clean app. */
+function noProjectFiles(root: string): string {
+  return `No project files were found in ${root}. Run this inside your app's folder (the one with package.json, requirements.txt or similar), or try npx launch-doctor --demo`;
+}
+
 /** `launch-doctor prompt <n> [folder] [--copy]`: print (or copy) one fix prompt. */
 async function prompt(argv: string[]): Promise<void> {
   let n: string | undefined;
@@ -654,6 +677,7 @@ async function prompt(argv: string[]): Promise<void> {
 
   const request = (root: string) => scanProject({ root, offline: demo || offline, domain });
   const report = demo ? await withDemo(request) : await request(core(() => projectRoot(folder ?? '.')));
+  if (report.filesScanned === 0) fail(noProjectFiles(report.root));
   const total = report.counts.critical + report.counts.warning + report.counts.baseline;
   const finding = findFinding(report, n!);
   if (!finding) {
@@ -681,16 +705,30 @@ async function prompt(argv: string[]): Promise<void> {
 
 /** `launch-doctor explain <n|id> [folder] [--demo]`: what one finding means, from the same core as the MCP tool. */
 async function explain(argv: string[]): Promise<void> {
-  const demo = argv.includes('--demo');
-  const rest = argv.filter((a) => a !== '--demo');
-  const extra = rest.filter((a) => a.startsWith('-'));
-  if (extra.length) fail(`explain only takes --demo (got ${extra.join(' ')})`);
+  let demo = false;
+  let offline = false;
+  let domain: string | undefined;
+  const rest: string[] = [];
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i]!;
+    if (a === '--demo') demo = true;
+    else if (a === '--offline') offline = true;
+    else if (a === '--domain') {
+      const v = argv[++i];
+      if (!v || v.startsWith('--')) fail('--domain needs a value');
+      domain = cleanDomain(v!);
+    } else if (a.startsWith('--domain=')) domain = cleanDomain(a.slice(9));
+    else if (a.startsWith('-')) fail(`explain only takes --demo, --offline and --domain (got ${a})`);
+    else rest.push(a);
+  }
   const [key, folder, more] = rest;
   if (!key || more)
     fail('explain needs one finding: a number from the report or its id, for example: launch-doctor explain 1');
   if (demo && folder) fail('--demo uses a built-in sample app, so leave out the folder');
-  const request = (root: string) => scanProject({ root, offline: true });
+  // The same scan as the report and `prompt` (with the email DNS check unless --offline), so n is the same finding.
+  const request = (root: string) => scanProject({ root, offline: demo || offline, domain });
   const report = demo ? await withDemo(request) : await request(core(() => projectRoot(folder ?? '.')));
+  if (report.filesScanned === 0) fail(noProjectFiles(report.root));
   const finding = findFinding(report, key!);
   if (!finding) fail(`No finding ${key} in this project. Run launch-doctor first to see the numbers and ids.`);
   const d = findingDetails(report, finding!);
@@ -712,7 +750,7 @@ async function explain(argv: string[]): Promise<void> {
     ...(d.rotate ? ['', `  ${bold('Rotate the key first:')} ${d.rotate}`] : []),
     ...(d.usage ? [`  ${bold('Check whether someone used it:')} ${d.usage}`] : []),
     '',
-    `  ${dim(`The fix prompt: launch-doctor prompt ${d.number}${demo ? ' --demo' : folder ? ` ${folder}` : ''} --copy`)}`,
+    `  ${dim(`The fix prompt: npx launch-doctor prompt ${d.number}${demo ? ' --demo' : folder ? ` ${shellArg(folder)}` : ''} --copy`)}`,
     '',
   ];
   process.stdout.write(`${out.join('\n')}\n`);
@@ -944,6 +982,9 @@ async function main(): Promise<void> {
         ? renderShortReport(report, { fixFile, reportFile, lastRecorded, banner: showBanner, target, demo: args.demo })
         : renderReport(report, { fixFile, lastRecorded, banner: showBanner }),
     );
+    // Run in the wrong folder (a home folder, the Desktop), the scan mixes several projects into one grade.
+    const projects = short && !args.demo ? separateProjects(root) : null;
+    if (projects) process.stdout.write(separateProjectsNote(root, projects));
   }
   if (recorded) (args.json ? process.stderr : process.stdout).write(`  ${dim(recorded)}\n\n`);
 
