@@ -66,3 +66,60 @@ export function syntheticReport(spec: Spec): Report {
     generatedAt: '2026-12-05T00:00:00.000Z',
   };
 }
+
+export interface FindingSpec {
+  category: string;
+  id: string;
+  severity?: Severity;
+  file?: string;
+  line?: number;
+  subjects?: string[];
+  baseline?: boolean;
+}
+
+/** A report with exactly these findings (refs and fingerprints are made up and unique), graded by the real functions. */
+export function reportFromFindings(specs: FindingSpec[]): Report {
+  const byCategory = new Map<string, Finding[]>();
+  specs.forEach((s, i) => {
+    const hash = createHash('sha256')
+      .update(`spec:${i}:${s.id}:${s.file ?? ''}`)
+      .digest('hex');
+    const finding: Finding = {
+      id: s.id,
+      severity: s.severity ?? 'warning',
+      title: `${s.id} finding ${i}`,
+      why: 'A made-up finding.',
+      fixPrompt: 'A made-up fix.',
+      ...(s.file ? { location: { file: s.file, ...(s.line ? { line: s.line } : {}) } } : {}),
+      ref: hash.slice(0, 8),
+      fingerprint: `${s.id}|${s.file ?? ''}|${hash.slice(8, 24)}`,
+      ...(s.subjects ? { subjects: s.subjects } : {}),
+      ...(s.baseline ? { baseline: true } : {}),
+    };
+    byCategory.set(s.category, [...(byCategory.get(s.category) ?? []), finding]);
+  });
+  const categories: CategoryResult[] = CHECKS.map((check) => {
+    const out = { applicable: true, findings: byCategory.get(check.id) ?? [], passed: [], manual: [] };
+    const score = scoreCategory(out);
+    return { ...out, id: check.id, name: check.name, weight: check.weight, score, grade: toGrade(score) };
+  });
+  const summary = overall(categories);
+  return {
+    tool: 'launch-doctor',
+    version: '0.0.0-test',
+    root: '/synthetic',
+    projectName: 'synthetic',
+    stack: [],
+    filesScanned: 1,
+    truncated: false,
+    ignored: 0,
+    unknownIgnoreIds: [],
+    ...summary,
+    grades: {
+      security: groupGrade(categories, GRADE_GROUPS.security),
+      launch: groupGrade(categories, GRADE_GROUPS.launch),
+    },
+    categories,
+    generatedAt: '2026-12-05T00:00:00.000Z',
+  };
+}
