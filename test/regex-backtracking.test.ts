@@ -74,3 +74,24 @@ test('inputs that made a regex backtrack scan in seconds, not minutes', () => {
   assert.equal(r.status, 0, r.stderr);
   assert.ok(ms < LIMIT_MS, `the scan took ${ms} ms`);
 });
+
+test('long values in env files scan in seconds, not minutes', () => {
+  // A sender address with no "@" (the email check) and a secret-sounding value with a long run of spaces (the comment
+  // trimmer): each took quadratic time, so a crafted env file of a few hundred KB kept a scan running for minutes.
+  const BIG = 500_000;
+  const dir = makeProject({
+    'package.json': JSON.stringify({ name: 'env-fuzz', dependencies: { resend: '4', next: '15' } }),
+    '.env.example': `EMAIL_FROM=${'a'.repeat(BIG)}\n`,
+    '.env': `API_KEY=a${' '.repeat(BIG)}b\n`,
+  });
+  const started = Date.now();
+  const r = spawnSync(process.execPath, [cli, dir, '--offline', '--no-file', '--json'], {
+    encoding: 'utf8',
+    timeout: LIMIT_MS * 2,
+    maxBuffer: 64 * 1024 * 1024,
+  });
+  const ms = Date.now() - started;
+  assert.equal(r.error, undefined, `the scan was killed after ${ms} ms (a regex is backtracking again)`);
+  assert.equal(r.status, 0, r.stderr);
+  assert.ok(ms < LIMIT_MS, `the scan took ${ms} ms`);
+});
