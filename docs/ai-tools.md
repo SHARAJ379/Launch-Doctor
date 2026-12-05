@@ -63,7 +63,13 @@ Run a full `npx launch-doctor` before you launch, and keep `--ci` on pull reques
 **Claude Code:**
 
 ```bash
-claude mcp add launch-doctor -- npx -y launch-doctor mcp
+claude mcp add launch-doctor -- npx -y "launch-doctor@^0.4.0" mcp
+```
+
+On native Windows (PowerShell or cmd, not WSL), Claude Code needs `cmd /c` to start `npx`, and the version is written without the `^`, which cmd drops:
+
+```powershell
+claude mcp add launch-doctor -- cmd /c npx -y launch-doctor@0.4 mcp
 ```
 
 **Cursor** (`.cursor/mcp.json`) and other tools that use the same format:
@@ -71,10 +77,12 @@ claude mcp add launch-doctor -- npx -y launch-doctor mcp
 ```json
 {
   "mcpServers": {
-    "launch-doctor": { "command": "npx", "args": ["-y", "launch-doctor", "mcp"] }
+    "launch-doctor": { "command": "npx", "args": ["-y", "launch-doctor@^0.4.0", "mcp"] }
   }
 }
 ```
+
+`npx launch-doctor init --mcp` prints these for your folder and system.
 
 Then ask: *"Run Launch Doctor on this project and fix the critical findings one at a time."*
 
@@ -88,4 +96,4 @@ Then ask: *"Run Launch Doctor on this project and fix the critical findings one 
 | `scan_url` | Checks a deployed site from the outside, like `launch-doctor scan <url>`. The only tool that uses the network. Options: `url`, `skipDatabase`. |
 | `list_checks` | Lists the categories and every finding id, for `only`, `skip` and `.launchdoctorignore`. |
 
-The tools only read, and only inside the folder the server started in (a `path` outside it is refused): nothing is written to your project. Secret values are never returned, only the file, the line and a masked hint such as `sk_live_…exe9`. Every result has a short text summary, capped at 12,000 characters, and the same information as structured data for clients that use it. A typical loop: `scan_project`, then for the top finding `fix_prompt`, apply it, and `rescan` with its id. The server speaks MCP over stdio (protocol versions 2024-11-05 to 2025-11-25) and has no dependencies.
+The tools only read, and only inside the folder the server started in (a `path` outside it is refused, and so is a link inside it that leads outside it): nothing is written to your project. They never make DNS lookups, so when the CLI's email DNS check finds a problem, the CLI lists one more finding than the MCP tools and its numbers after that one differ; the ids are the same. Secret values are never returned, only the file, the line and a masked hint such as `sk_live_…exe9`. Every result has a short text summary, capped at 12,000 characters, and the same information as structured data for clients that use it. A typical loop: `scan_project`, then for the top finding `fix_prompt`, apply it, and `rescan` with its id. The server speaks MCP over stdio (protocol versions 2024-11-05 to 2025-11-25) and has no dependencies.

@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { pinnedPackage } from '../src/hooks-setup.js';
 import { callTool, handleMessage, mcpTools, PROTOCOL_VERSIONS } from '../src/mcp.js';
 import { makeProject } from './helpers.js';
 
@@ -238,7 +239,7 @@ test('MCP: --help explains setup and other options are refused', () => {
     });
     child.on('close', (code) => {
       assert.equal(code, 0);
-      assert.match(out, /claude mcp add launch-doctor -- npx -y launch-doctor mcp/);
+      assert.ok(out.includes(`claude mcp add launch-doctor -- npx -y "${pinnedPackage()}" mcp`), out);
       assert.match(out, /scan_project/);
       resolve();
     });

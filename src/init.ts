@@ -200,10 +200,18 @@ export function ensureGitignore(root: string): 'created' | 'updated' | 'present'
 }
 
 /**
- * `init --mcp`: the exact commands and snippets to connect Launch Doctor to Claude Code, Cursor and Claude Desktop.
- * Nothing is written: the user pastes them where they want.
+ * The package spec for a command that cmd.exe will read: "launch-doctor@^0.4.0" becomes "launch-doctor@0.4", the same
+ * range (0.4.x) without the "^", which cmd.exe treats as an escape character and silently drops when it isn't quoted.
  */
-export function mcpSetupText(root: string, pkg: string): string {
+export function windowsPackage(pkg: string): string {
+  return pkg.replace(/@\^(\d+)\.(\d+)\.0$/, (_, major, minor) => (major === '0' ? `@0.${minor}` : `@${major}`));
+}
+
+/**
+ * `init --mcp`: the exact commands and snippets to connect Launch Doctor to Claude Code, Cursor and Claude Desktop.
+ * Nothing is written: the user pastes them where they want. On Windows, Claude Code needs `cmd /c` to start npx.
+ */
+export function mcpSetupText(root: string, pkg: string, platform: NodeJS.Platform = process.platform): string {
   const desktopArgs = ['-y', pkg, 'mcp', root];
   const projectArgs = ['-y', pkg, 'mcp'];
   const json = (args: string[]) =>
@@ -215,7 +223,12 @@ export function mcpSetupText(root: string, pkg: string): string {
     '',
     '  Claude Code (run in this project folder):',
     '',
-    `    claude mcp add launch-doctor -- npx -y "${pkg}" mcp`,
+    platform === 'win32'
+      ? `    claude mcp add launch-doctor -- cmd /c npx -y ${windowsPackage(pkg)} mcp`
+      : `    claude mcp add launch-doctor -- npx -y "${pkg}" mcp`,
+    ...(platform === 'win32'
+      ? ['', '  (On Windows, Claude Code starts npx through cmd /c. The version range has no "^", which cmd drops.)']
+      : []),
     '',
     '  Cursor: add this to .cursor/mcp.json in this project:',
     '',

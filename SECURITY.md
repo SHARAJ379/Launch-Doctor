@@ -31,7 +31,7 @@ Launch Doctor reads projects that may not be yours or may not be trustworthy, so
   - **Folder scan:** DNS lookups (NS and TXT records) for the email sending domain. `--offline` turns them off.
   - **`scan <url>`:** `GET` requests to the address you give, to the JavaScript files and source maps that page loads (which may be on another domain, such as a CDN), and to the Supabase project the page uses, with the public anon key found in the page. `--no-db` skips the Supabase requests. A scan that starts on a public site never sends a request to a private or local network address (see below).
   - **`--pr-comment` (and the GitHub Action):** calls to the GitHub API with the workflow's token, to read the pull request's changed files and post finding titles, explanations, fix prompts and file paths as comments.
-  - **MCP server:** the same requests as the CLI, made by its `scan_project` and `scan_url` tools. `scan_url` only scans public sites.
+  - **MCP server:** only `scan_url` uses the network, with the requests of `scan <url>`, and only for public sites. The project tools (`scan_project`, `rescan` and the others) make no requests at all, not even the email DNS lookups.
 
   `--demo` makes no network requests.
 - **Writing outside the expected places.** Files written anywhere other than `LAUNCH_FIXES.md`, the `--out` / `--sarif` targets, `.launchdoctor-baseline.json`, `.launchdoctor/grades.json` and `.launchdoctor/badge.svg` (with `--record`), the files created by `init` (with `init --monitor`: `.github/workflows/launch-doctor-monitor.yml`) (with `init --hooks`: `.claude/settings.json`, `.cursor/hooks.json` and the git `pre-commit` hook, which are merged into rather than replaced), or the `GITHUB_STEP_SUMMARY` and `GITHUB_OUTPUT` files. This includes path traversal through crafted file names.
@@ -49,7 +49,7 @@ What Launch Doctor does to stay safe on a hostile project, and where the limits 
   - With the CLI, you can still scan a private address you type yourself (your dev server on `localhost:3000`); that scan may then load what the page points to on your network.
   - The MCP `scan_url` tool only accepts public sites, because an AI tool chooses the address there and a prompt injection could choose it for you.
   - **DNS rebinding:** each request connects only to the addresses that were checked for it. The name is looked up once per request (and once per redirect hop), and the connection is made with that answer instead of a second lookup, so a DNS server that answers the check with a public address and the connection with a private one gets nowhere. The host name is still used for the `Host` header and for HTTPS (the server name and the certificate check). Before 0.4.1, `fetch` looked the name up again when it connected, so this was a known gap.
-- **MCP `scan_project` outside the working folder.** The tool scans any folder path it is given, not only the folder the MCP server was started in. This is on purpose: the server runs as you, and your AI tool can already read those files. It only reads, and keys in its results are masked.
+- **MCP tools stay in their folder.** Every MCP tool reads only inside the folder the server was started in (or the folder given to `launch-doctor mcp`). A `path` outside it is refused, and so is a link inside it (a symlink, or a junction on Windows) that leads outside it: the real paths are compared, not only the text. Before 0.4.4 such a link was followed. The tools only read, and keys in their results are masked.
 
 These are **not** security bugs (please open a normal issue instead):
 
