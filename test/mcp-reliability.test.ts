@@ -24,6 +24,12 @@ const leaky = () =>
 const text = (r: { content: { text: string }[] }) => r.content[0]!.text;
 const scanBody = { name: 'scan_project', arguments: {} };
 
+/** Every tool that takes a path, and valid values for the arguments it needs besides, so no tool is left out of a test. */
+const pathTools = () => mcpTools().filter((t) => 'path' in t.inputSchema.properties);
+const NEEDED: Record<string, unknown> = { id: 'deadbeef', ref: 'abcd1234', since: 'session' };
+const requiredFor = (tool: { inputSchema: { required?: readonly string[] } }) =>
+  Object.fromEntries((tool.inputSchema.required ?? []).map((k) => [k, NEEDED[k] ?? 'x']));
+
 /** Valid values for the required arguments, so a test of one wrong argument reaches that check. */
 const REQUIRED_OK: Record<string, unknown> = {
   id: 'abcd1234',
@@ -116,15 +122,10 @@ test('a folder deleted between calls is a "Folder not found" error, and the serv
   const dir = makeProject({ 'app/package.json': '{"name":"gone"}', 'app/index.html': '<title>x</title>' });
   assert.notEqual((await callTool('scan_project', { path: 'app' }, dir)).isError, true);
   rmSync(join(dir, 'app'), { recursive: true });
-  for (const [name, args] of [
-    ['scan_project', { path: 'app' }],
-    ['grade_history', { path: 'app' }],
-    ['rescan', { path: 'app', paths: ['index.html'] }],
-    ['explain_finding', { path: 'app', id: 'deadbeef' }],
-  ] as const) {
-    const r = await callTool(name, args, dir);
-    assert.equal(r.isError, true, name);
-    assert.match(text(r), /^Folder not found: /, name);
+  for (const tool of pathTools()) {
+    const r = await callTool(tool.name, { path: 'app', ...requiredFor(tool) }, dir);
+    assert.equal(r.isError, true, tool.name);
+    assert.match(text(r), /^Folder not found: /, tool.name);
   }
   assert.notEqual((await callTool('list_checks', {}, dir)).isError, true);
 });
@@ -307,12 +308,16 @@ test('Windows-style paths are accepted inside the folder and refused outside it'
 }, async () => {
   const dir = makeProject({ 'sub/dir/package.json': '{"name":"w"}', 'sub/dir/index.html': '<title>w</title>' });
   for (const path of ['sub\\dir', '.\\sub\\dir', 'sub/dir', 'sub\\..\\sub\\dir', 'SUB\\DIR', 'sub\\dir\\']) {
-    const r = await callTool('grade_history', { path }, dir);
-    assert.notEqual(r.isError, true, `${path}: ${text(r)}`);
+    for (const tool of pathTools()) {
+      const r = await callTool(tool.name, { path, ...requiredFor(tool) }, dir);
+      assert.doesNotMatch(text(r), /outside the project folder|Folder not found/, `${tool.name} ${path}: ${text(r)}`);
+    }
   }
   for (const path of ['..\\x', '..', 'C:\\Windows', '\\\\server\\share\\x', 'sub\\..\\..\\x', 'C:/Windows/System32']) {
-    const r = await callTool('grade_history', { path }, dir);
-    assert.equal(r.isError, true, path);
-    assert.match(text(r), /outside the project folder|Folder not found/, path);
+    for (const tool of pathTools()) {
+      const r = await callTool(tool.name, { path, ...requiredFor(tool) }, dir);
+      assert.equal(r.isError, true, `${tool.name} ${path}`);
+      assert.match(text(r), /outside the project folder|Folder not found/, `${tool.name} ${path}`);
+    }
   }
 });
