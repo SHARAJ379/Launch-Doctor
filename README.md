@@ -153,6 +153,8 @@ Launch Doctor is also an MCP server, so your AI coding tool can run the checks, 
 claude mcp add launch-doctor -- npx -y "launch-doctor@^0.4.0" mcp
 ```
 
+On native Windows (PowerShell or cmd), use `claude mcp add launch-doctor -- cmd /c npx -y launch-doctor@0.4 mcp` instead: Claude Code needs `cmd /c` there to start `npx`.
+
 `npx launch-doctor init --mcp` prints that command and ready JSON for Cursor (`.cursor/mcp.json`) and Claude Desktop; it changes nothing. Then ask:
 
 - *"Scan this app with Launch Doctor."* It runs `scan_project`: the two grades and a short list of findings, each with an id.

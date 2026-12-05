@@ -14,7 +14,10 @@ import { devNull } from 'node:os';
  * - every filter driver the configuration names gets an empty clean, smudge and process command (git runs
  *   nothing for an empty one), wherever the attributes that select it come from (.gitattributes,
  *   .git/info/attributes or core.attributesFile);
- * - log and diff calls also pass --no-textconv and --no-ext-diff (see SAFE_DIFF).
+ * - log and diff calls also pass --no-textconv and --no-ext-diff (see SAFE_DIFF);
+ * - and --ignore-submodules=all: otherwise `git diff` runs `git status` inside each checked-out submodule, where the
+ *   submodule's own config (.git/modules/<name>/config, which a zip of the project can hold) applies, and its filter
+ *   drivers are ones this repository's config doesn't name, so they can't be emptied here.
  *
  * When a driver name can't be overridden on the command line, git is treated as unavailable.
  */
@@ -25,8 +28,8 @@ const FIXED = ['--no-pager', '-c', 'core.fsmonitor=false', '-c', 'log.showSignat
 /** Hooks are looked up in the null device, so none can run (git status-like commands run post-index-change). */
 const NO_HOOKS = ['-c', `core.hooksPath=${devNull}`];
 
-/** Flags for every command that prints a diff or compares files (log -p, diff). */
-export const SAFE_DIFF = ['--no-textconv', '--no-ext-diff'];
+/** Flags for every command that prints a diff or compares files (log -p, diff). See the notes above. */
+export const SAFE_DIFF = ['--no-textconv', '--no-ext-diff', '--ignore-submodules=all'];
 
 /** No git command we run should take this long; a hang (a FIFO for a config file, for example) is cut off. */
 export const GIT_TIMEOUT_MS = 60_000;

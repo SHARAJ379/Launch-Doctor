@@ -8,7 +8,7 @@ import { createDemoProject } from '../src/demo.js';
 import { orderedFindings } from '../src/fixes.js';
 import { pinnedPackage } from '../src/hooks-setup.js';
 import { runDoctor } from '../src/index.js';
-import { ensureGitignore, mcpSetupText } from '../src/init.js';
+import { ensureGitignore, mcpSetupText, windowsPackage } from '../src/init.js';
 import { REPORT_FILE, renderReportMd } from '../src/report-md.js';
 import { fakeKey, makeProject } from './helpers.js';
 
@@ -92,7 +92,12 @@ test('init --mcp prints the setup and writes nothing', () => {
   const dir = makeProject({ 'package.json': '{}' });
   const res = run(['init', dir, '--mcp']);
   assert.equal(res.status, 0, res.stderr);
-  assert.ok(res.stdout.includes(`claude mcp add launch-doctor -- npx -y "${pinnedPackage()}" mcp`));
+  // On Windows, Claude Code starts npx through cmd /c, with a version range cmd.exe can't mangle.
+  const claude =
+    process.platform === 'win32'
+      ? `claude mcp add launch-doctor -- cmd /c npx -y ${windowsPackage(pinnedPackage())} mcp`
+      : `claude mcp add launch-doctor -- npx -y "${pinnedPackage()}" mcp`;
+  assert.ok(res.stdout.includes(claude), res.stdout);
   assert.match(res.stdout, /\.cursor\/mcp\.json/);
   assert.match(res.stdout, /claude_desktop_config\.json/);
   assert.ok(res.stdout.includes(JSON.stringify(dir).slice(1, -1)), 'the Claude Desktop snippet names the folder');

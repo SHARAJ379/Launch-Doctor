@@ -10,7 +10,7 @@ npx launch-doctor explain <n> [folder] [--demo]
 npx launch-doctor prompt <n> [folder] [--copy] [--demo]
 npx launch-doctor grades [folder] [--json]
 npx launch-doctor scan <url> [options]
-npx launch-doctor mcp
+npx launch-doctor mcp [folder]
 npx launch-doctor hook <claude|cursor>
 ```
 

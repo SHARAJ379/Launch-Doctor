@@ -530,7 +530,9 @@ export function holdsRealSecret(content: string): boolean {
   for (const line of content.split(/\r?\n/)) {
     const kv = /^\s*(?:export\s+)?([A-Za-z_]\w*)\s*=\s*(.*)$/.exec(line);
     if (!kv || !SECRETISH_NAME.test(kv[1]!)) continue;
-    const value = kv[2]!.replace(/\s+#.*$/, '');
+    // Cut a trailing "  # comment" with a linear search: /\s+#.*$/ took quadratic time on a long run of spaces.
+    const comment = kv[2]!.search(/\s#/);
+    const value = comment < 0 ? kv[2]! : kv[2]!.slice(0, comment);
     if (envValueLooksReal(value)) return true;
   }
   return false;

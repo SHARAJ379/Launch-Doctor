@@ -1,7 +1,7 @@
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { CONFIG_FILE_MAX_BYTES } from './project.js';
-import { entryKind, readRegularFile, writeRegularFile } from './safe-fs.js';
+import { entryKind, pathInside, readRegularFile, writeRegularFile } from './safe-fs.js';
 import { version } from './version.js';
 
 /** The same workflow as the README's "CI integration" example. */
@@ -166,13 +166,13 @@ export function runInit(root: string, { monitor = false } = {}): InitResult {
       ];
   const result: InitResult = { created: [], skipped: [] };
   for (const [rel, content] of files) {
-    const full = join(root, rel);
-    if (existsSync(full)) {
+    // A link or a special file in the file's place counts as already there: it is never written through.
+    if (entryKind(join(root, rel)) !== 'missing') {
       result.skipped.push(rel);
       continue;
     }
-    mkdirSync(dirname(full), { recursive: true });
-    writeFileSync(full, content, { flag: 'wx' });
+    // pathInside makes the folders, and refuses one that is a link (a .github pointing to another folder).
+    writeFileSync(pathInside(root, rel), content, { flag: 'wx' });
     result.created.push(rel);
   }
   return result;
@@ -200,10 +200,18 @@ export function ensureGitignore(root: string): 'created' | 'updated' | 'present'
 }
 
 /**
- * `init --mcp`: the exact commands and snippets to connect Launch Doctor to Claude Code, Cursor and Claude Desktop.
- * Nothing is written: the user pastes them where they want.
+ * The package spec for a command that cmd.exe will read: "launch-doctor@^0.4.0" becomes "launch-doctor@0.4", the same
+ * range (0.4.x) without the "^", which cmd.exe treats as an escape character and silently drops when it isn't quoted.
  */
-export function mcpSetupText(root: string, pkg: string): string {
+export function windowsPackage(pkg: string): string {
+  return pkg.replace(/@\^(\d+)\.(\d+)\.0$/, (_, major, minor) => (major === '0' ? `@0.${minor}` : `@${major}`));
+}
+
+/**
+ * `init --mcp`: the exact commands and snippets to connect Launch Doctor to Claude Code, Cursor and Claude Desktop.
+ * Nothing is written: the user pastes them where they want. On Windows, Claude Code needs `cmd /c` to start npx.
+ */
+export function mcpSetupText(root: string, pkg: string, platform: NodeJS.Platform = process.platform): string {
   const desktopArgs = ['-y', pkg, 'mcp', root];
   const projectArgs = ['-y', pkg, 'mcp'];
   const json = (args: string[]) =>
@@ -215,7 +223,12 @@ export function mcpSetupText(root: string, pkg: string): string {
     '',
     '  Claude Code (run in this project folder):',
     '',
-    `    claude mcp add launch-doctor -- npx -y "${pkg}" mcp`,
+    platform === 'win32'
+      ? `    claude mcp add launch-doctor -- cmd /c npx -y ${windowsPackage(pkg)} mcp`
+      : `    claude mcp add launch-doctor -- npx -y "${pkg}" mcp`,
+    ...(platform === 'win32'
+      ? ['', '  (On Windows, Claude Code starts npx through cmd /c. The version range has no "^", which cmd drops.)']
+      : []),
     '',
     '  Cursor: add this to .cursor/mcp.json in this project:',
     '',

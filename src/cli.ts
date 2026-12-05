@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-import { appendFileSync, existsSync, mkdirSync, statSync } from 'node:fs';
-import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
+import { appendFileSync, existsSync, statSync } from 'node:fs';
+import { isAbsolute, join, relative, resolve } from 'node:path';
 import { shouldShowBanner } from './banner.js';
 import { applyBaseline, BASELINE_FILE, loadBaseline, writeBaseline } from './baseline.js';
 import type { ChangeMode } from './changed.js';
@@ -35,14 +35,14 @@ import { DEFAULT_HISTORY_DEPTH } from './history.js';
 import { type HookKind, runHook } from './hook.js';
 import { pinnedPackage, setupHooks, upgradeHooks } from './hooks-setup.js';
 import { CATEGORY_IDS } from './index.js';
-import { badgeUrl, ensureGitignore, GRADES_BRANCH, githubRepo, mcpSetupText, runInit } from './init.js';
+import { badgeUrl, ensureGitignore, GRADES_BRANCH, githubRepo, mcpSetupText, runInit, windowsPackage } from './init.js';
 import { runLiveScan } from './live.js';
 import { runMcpServer } from './mcp.js';
 import { assertConfigRef } from './project.js';
 import { copyToClipboard, unsupportedLanguage } from './prompt.js';
 import { bold, dim, renderReport, wrap } from './report.js';
 import { REPORT_FILE, renderReportMd } from './report-md.js';
-import { writeRegularFile } from './safe-fs.js';
+import { writeInside, writeRegularFile } from './safe-fs.js';
 import { renderSarif } from './sarif.js';
 import { renderEmptyFolder, renderOtherLanguage, renderShortReport } from './short-report.js';
 import { renderStepSummary } from './summary.js';
@@ -400,14 +400,20 @@ const MCP_HELP = `
     npx launch-doctor init --mcp     Print the exact setup commands and JSON for your tools
 
   ${bold('Tools it offers')}
-    scan_project   Check a project folder: grade, findings with fix prompts, and the checklist
-    scan_url       Check a deployed site from the outside
-    list_checks    List the categories and finding ids
+    scan_project      Check a project folder: the grades and a short list of findings, each with an id
+    explain_finding   What one finding means, how to confirm it and how to fix it
+    fix_prompt        The fix prompt for one finding
+    rescan            Check again after a fix, and say which findings are gone
+    grade_history     The grades saved with --record
+    scan_url          Check a deployed site from the outside (the only tool that uses the network)
+    list_checks       List the categories and finding ids
 
   ${bold('Set it up')}
-    Claude Code    claude mcp add launch-doctor -- npx -y launch-doctor mcp
+    Claude Code    claude mcp add launch-doctor -- npx -y "${pinnedPackage()}" mcp
+    On Windows     claude mcp add launch-doctor -- cmd /c npx -y ${windowsPackage(pinnedPackage())} mcp
     Cursor         add to .cursor/mcp.json:
-                   { "mcpServers": { "launch-doctor": { "command": "npx", "args": ["-y", "launch-doctor", "mcp"] } } }
+                   { "mcpServers": { "launch-doctor": { "command": "npx", "args": ["-y", "${pinnedPackage()}", "mcp"] } } }
+    "launch-doctor init --mcp" prints the exact setup for this folder.
 `;
 
 async function mcp(argv: string[]): Promise<void> {
@@ -713,7 +719,14 @@ async function explain(argv: string[]): Promise<void> {
 }
 
 async function main(): Promise<void> {
-  if (process.argv[2] === 'init') return init(process.argv.slice(3));
+  if (process.argv[2] === 'init') {
+    // A file init can't write (a read-only folder, a file where a folder should be) is explained, not a crash.
+    try {
+      return init(process.argv.slice(3));
+    } catch (err) {
+      fail(`init couldn't write its files: ${(err as Error).message}`);
+    }
+  }
   if (process.argv[2] === 'scan') return scan(process.argv.slice(3));
   if (process.argv[2] === 'mcp') return mcp(process.argv.slice(3));
   if (process.argv[2] === 'hook') return hook(process.argv.slice(3));
@@ -868,8 +881,8 @@ async function main(): Promise<void> {
   if (args.report) {
     const path = join(root, REPORT_FILE);
     try {
-      mkdirSync(dirname(path), { recursive: true });
-      writeRegularFile(path, renderReportMd(report, { target: args.path ? ` ${shellArg(args.path)}` : '' }));
+      // Never through a .launchdoctor that is a link to another folder: writeInside refuses one.
+      writeInside(root, REPORT_FILE, renderReportMd(report, { target: args.path ? ` ${shellArg(args.path)}` : '' }));
       const rel = relative(process.cwd(), path);
       reportFile = rel && !rel.startsWith('..') ? rel.replace(/\\/g, '/') : path;
     } catch (err) {
