@@ -555,6 +555,7 @@ function hardcodedFinding(ctx: ProjectContext, p: KeyPattern, m: Match): Finding
       ? shipped
       : `Anyone who can see your code (GitHub, collaborators, AI tools) can copy this key (${shown}) and use your account. Keys belong in environment variables.`,
     location: at(m),
+    subjects: [p.id === 'private-key' ? `key:private-key@${m.file.path}` : `key:${shown}`],
     display: keyDisplay(
       p,
       !client
@@ -721,6 +722,7 @@ export const secretsCheck: Check = {
             ? 'Anything starting with EXPO_PUBLIC_ is built into your app, so anyone who installs it can read it. That prefix is only for values that are safe to be public.'
             : `Anything starting with ${prefix} gets copied into your website's JavaScript, so every visitor can read it. That prefix is only for values that are safe to be public.`,
         location: loc,
+        subjects: [`env:${name}`],
         display: publicVariableDisplay(name, prefix === 'EXPO_PUBLIC_'),
         fixPrompt:
           `My app has an environment variable called ${name} (see ${where(loc)}). Because it starts with ${prefix}, it is bundled into the browser code and anyone can read it. Please:\n` +

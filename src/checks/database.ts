@@ -175,6 +175,7 @@ export const databaseCheck: Check = {
         const more = missing.length > 6 ? ` and ${missing.length - 6} more` : '';
         out.findings.push({
           id: 'supabase-rls-missing',
+          subjects: missing.slice(0, 50).map((t) => `table:${t.name}`),
           severity: 'critical',
           title: `${plural(missing.length, 'Supabase table')} without Row Level Security: ${names.join(', ')}${more}`,
           display: {
@@ -198,6 +199,7 @@ export const databaseCheck: Check = {
       for (const p of policies.filter((x) => x.kind === 'open-write').slice(0, 3)) {
         out.findings.push({
           id: 'supabase-open-policy',
+          subjects: [`table:${p.table}`],
           severity: 'critical',
           title: `Supabase policy "${p.name}" lets anyone change the ${p.table} table`,
           display: {
@@ -214,6 +216,7 @@ export const databaseCheck: Check = {
       for (const p of policies.filter((x) => x.kind === 'signed-in-write').slice(0, 3)) {
         out.findings.push({
           id: 'supabase-signed-in-write-policy',
+          subjects: [`table:${p.table}`],
           severity: 'warning',
           title: `Supabase policy "${p.name}": any signed-in user can change every row in ${p.table}`,
           why: 'The policy is limited to signed-in users, but its rule is "true". Anyone who creates a free account can edit or delete other people\'s rows.',
@@ -226,6 +229,7 @@ export const databaseCheck: Check = {
       for (const p of policies.filter((x) => x.kind === 'signed-in-read').slice(0, 3)) {
         out.findings.push({
           id: 'supabase-signed-in-read-policy',
+          subjects: [`table:${p.table}`],
           severity: 'warning',
           title: `Supabase policy "${p.name}": any signed-in user can read every row in ${p.table}`,
           why:
