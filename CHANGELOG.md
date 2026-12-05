@@ -29,16 +29,16 @@ A security and usability release from the December 2026 audit ([docs/audits/2026
 
 ### Added
 
-- When the folder has no `package.json` (or similar) of its own but holds several projects, as a home folder or the Desktop does, the short report ends with a note naming them and how to check one, because the grade mixes them. `--json` is unchanged.
+- When the folder has no `package.json` (or similar) of its own but holds several projects, as a home folder or the Desktop does, the short report ends with a note naming them and how to check one, because the grade mixes them. It is not shown for a workspace root (`pnpm-workspace.yaml`, `workspaces` in `package.json`, `turbo.json`, `nx.json` or `lerna.json`). `--json` is unchanged.
 - On Windows, `init --mcp` prints `claude mcp add launch-doctor -- cmd /c npx -y launch-doctor@0.4 mcp`: a program that starts `npx` without a shell can't find it there. The README and `docs/ai-tools.md` show it. The version range is written without `^`, which cmd.exe drops.
 - `launch-doctor mcp --help` lists all seven tools and the pinned setup commands.
 - The December 2026 audit report, `docs/audits/2026-12-audit.md`, with its follow-ups.
 
 ### Changed
 
-- The "no colour without a terminal" test runs the CLI in a child process with `FORCE_COLOR`, `CLICOLOR_FORCE` and `NO_COLOR` removed, so it no longer fails on a machine that sets them. The suite now has 429 tests.
+- The "no colour without a terminal" test runs the CLI in a child process with `FORCE_COLOR`, `CLICOLOR_FORCE` and `NO_COLOR` removed, so it no longer fails on a machine that sets them. The suite now has 430 tests.
 - SECURITY.md describes what the MCP tools do (no network except `scan_url`, only inside their folder), every file Launch Doctor writes, and submodules. CONTRIBUTING.md notes that `npx launch-doctor` inside the repository cannot run the published package, and how to register the working copy's MCP server as `launch-doctor-dev`.
-- **README demo GIF** is now generated with [VHS](https://github.com/charmbracelet/vhs) from `docs/demo/demo.tape`: `npx launch-doctor --demo`, then `npx launch-doctor prompt 1 --demo`. A manual "Demo GIF" workflow regenerates it after a release and opens a pull request. The README loads it from an absolute GitHub URL, so it also shows on npm. VHS is not a package dependency. The old `assets/` tape and sample app are removed; `assets/demo.gif` stays until the next release, because the 0.4.3 README on npm still loads it.
+- **README demo GIF** is now generated with [VHS](https://github.com/charmbracelet/vhs) from `docs/demo/demo.tape`: `npx launch-doctor --demo`, then `npx launch-doctor prompt 1 --demo`. A manual "Demo GIF" workflow regenerates it after a release and opens a pull request. The README loads it from an absolute GitHub URL, so it also shows on npm. VHS is not a package dependency. The old `assets/` tape and sample app are removed; `assets/demo.gif` stays until the next release, because the 0.4.3 README on npm still loads it. The README now shows the new GIF, `docs/demo/demo.gif`, and the old `assets/demo.gif` is removed.
 - The README's "Example output" matches the current short report (the `--demo` intro line, and the `--report` Next line on real projects).
 
 
