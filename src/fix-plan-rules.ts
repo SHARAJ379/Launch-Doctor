@@ -175,7 +175,8 @@ export const FIX_RULES: Record<string, FixRule> = {
   'no-privacy-policy': human('legal-text', 'needs a decision'),
   'no-terms': human('legal-text', 'needs a decision'),
   'no-refund-policy': human('legal-text', 'needs a decision'),
-  'no-contact': human('legal-text', 'needs a decision'),
+  // A contact page or link is a small change for an AI coding tool (it asks the owner which address to show).
+  'no-contact': code('legal-text', 'about 5 min', 'project'),
   'no-account-deletion': code('account', 'about 30 min', 'project'),
   'cookie-consent': human('legal-text', 'needs a decision'),
 
@@ -189,7 +190,8 @@ export const FIX_RULES: Record<string, FixRule> = {
   'not-found-page': code('polish', 'about 5 min', 'project'),
   'robots-sitemap': code('polish', 'about 5 min', 'project'),
   'phone-test': human('checklist', 'about 5 min'),
-  'mobile-placeholder-app-id': code('polish', 'about 5 min', 'project'),
+  // An app's bundle ID is permanent once the app is published, so the owner decides it: an AI tool must not pick one.
+  'mobile-placeholder-app-id': human('polish', 'needs a decision'),
   'android-cleartext-traffic': code('polish', 'about 5 min', 'project'),
   'ios-arbitrary-loads': code('polish', 'about 5 min', 'project'),
 
