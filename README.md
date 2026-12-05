@@ -7,9 +7,9 @@
 [![Node](https://img.shields.io/badge/node-%3E%3D22-339933)](https://nodejs.org/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
-![Launch Doctor demo](assets/demo.gif)
+![Launch Doctor demo: npx launch-doctor --demo, then npx launch-doctor prompt 1 --demo](https://raw.githubusercontent.com/SHARAJ379/Launch-Doctor/main/docs/demo/demo.gif)
 
-*A sample app full of mistakes scores an F with six critical issues; a prepared app scores an A.*
+*`npx launch-doctor --demo` scans a sample app full of mistakes: six critical problems, Security F. `prompt 1` prints the fix prompt for the first one.*
 
 Launch Doctor scans your project for common problems that hurt apps after launch: leaked API keys, databases anyone can read, endpoints that let one user reach another user's data, payments that can be faked, emails that land in spam, AI endpoints that can run up your bill, missing legal pages, and leftover template defaults. It is built for developers who ship with AI coding tools (Claude Code, Cursor, Lovable, Bolt, Windsurf) and may not read every line of generated code. Every finding is explained in plain English and includes a prompt you can paste straight back into your AI assistant. It has no runtime dependencies, requires no account, sends no telemetry, and your code never leaves your machine.
 
@@ -38,9 +38,12 @@ The full list is in [What it cannot do](#what-it-cannot-do).
 
 ## Example output
 
-This is the `--demo` report. It shows the verdict, a Security grade and a Launch readiness grade, the three things to fix first, and what to do next. `--verbose` prints the full report with every category and every finding (`--ci`, `--changed`, `--staged`, `--pr-comment` and `scan <url>` always print the full report). On a real project, the Next lines also point to `LAUNCH_FIXES.md`, which starts with one prompt for all the critical problems. The banner only appears in an interactive terminal; in a pipe, in CI or with `--no-banner` the report starts at the "Launch Doctor" line.
+This is the short report `npx launch-doctor --demo` prints in an 80-column terminal. It shows the verdict, a Security grade and a Launch readiness grade, the three things to fix first, a one-line count of everything else, and what to do next. `--verbose` prints the full report with every category and every finding (`--ci`, `--changed`, `--staged`, `--pr-comment` and `scan <url>` always print the full report). On a real project, the Next lines also point to `LAUNCH_FIXES.md`, which starts with one prompt for all the critical problems, and to `--report`, which writes every finding explained to `.launchdoctor/report.md`. The banner only appears in an interactive terminal; in a pipe, in CI or with `--no-banner` the report starts at the "Launch Doctor" line (with `--demo`, after the "Demo:" line). In a wider terminal the header lists the whole stack instead of "+2".
 
 ```
+
+  Demo: scanning a sample app with the usual weekend-project mistakes…
+
   ██╗      █████╗ ██╗   ██╗███╗   ██╗ ██████╗██╗  ██╗
   ██║     ██╔══██╗██║   ██║████╗  ██║██╔════╝██║  ██║
   ██║     ███████║██║   ██║██╔██╗ ██║██║     ███████║
