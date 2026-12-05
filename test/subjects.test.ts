@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { runDoctor } from '../src/index.js';
+import { stripControl } from '../src/sanitize.js';
 import type { Finding } from '../src/types.js';
 import { makeProject } from './helpers.js';
 
@@ -106,8 +107,10 @@ test('subjects are print-safe "kind:key" strings, and rules that do not set them
   );
   const all = report.categories.flatMap((c) => c.findings);
   for (const f of all) {
-    for (const s of f.subjects ?? [])
-      assert.match(s, /^(?:key|env|table):[^\u0000-\u001f\u007f]{1,200}$/u, `${f.id}: ${s}`);
+    for (const s of f.subjects ?? []) {
+      assert.match(s, /^(?:key|env|table):.{1,200}$/u, `${f.id}: ${s}`);
+      assert.equal(stripControl(s), s, `${f.id}: control characters in a subject`);
+    }
   }
   assert.ok(
     all.some((f) => !f.subjects),
