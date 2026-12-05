@@ -23,6 +23,7 @@ export {
   MAX_LIMIT,
   normalizePrefix,
 } from './findings-list.js';
+export { type Effort, type FixPlan, type FixPlanOptions, fixPlan, type PlanTask, type TaskKind } from './fix-plan.js';
 
 /** A problem the caller should explain to the user (not a crash). */
 export class CoreError extends Error {

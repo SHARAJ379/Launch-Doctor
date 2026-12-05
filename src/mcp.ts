@@ -9,6 +9,7 @@ import {
   coverageNotes,
   findFinding,
   findingDetails,
+  fixPlan,
   gradeHistory,
   listFindings,
   normalizeRelative,
@@ -247,6 +248,33 @@ export function mcpTools(): ToolDef[] {
             description: 'Also list findings accepted in .launchdoctor-baseline.json (they count toward the grade).',
           },
           refresh: { type: 'boolean', description: 'Scan the project again instead of using the last scan.' },
+        },
+        additionalProperties: false,
+      },
+      annotations: READ_ONLY,
+    },
+    {
+      name: 'fix_plan',
+      title: 'Plan the fixes in order',
+      description:
+        'Use this to decide what to fix first. Groups the findings by root cause into tasks (the same key in several files is one task; Row Level Security off plus a policy on the same table is one task), puts them in the order they must be done (rotate a leaked key before removing it from the code; server-side checks before a browser-only check is relaxed), ' +
+        'and marks each task "code change" (an AI coding tool can do it) or "needs a human" (a dashboard setting, a key rotation, legal text), with an effort band and the finding ids it covers. ' +
+        'Scans the project again on every call. Do the tasks in order; at a "needs a human" task, stop and tell the user what to do. After a fix, check it with rescan.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          path: PATH_PROP,
+          limit: {
+            type: 'integer',
+            minimum: 1,
+            maximum: 30,
+            description: 'How many tasks to return. Default 10, at most 30.',
+          },
+          offset: { type: 'integer', minimum: 0, description: 'Skip this many tasks, to read the rest of the plan.' },
+          includeBaseline: {
+            type: 'boolean',
+            description: 'Also plan findings accepted in .launchdoctor-baseline.json (they count toward the grade).',
+          },
         },
         additionalProperties: false,
       },
@@ -569,6 +597,55 @@ async function listFindingsTool(args: Record<string, unknown>, cwd: string, ctx:
   });
 }
 
+async function fixPlanTool(args: Record<string, unknown>, cwd: string, ctx: ToolContext): Promise<ToolResult> {
+  const root = rootFor(args, cwd);
+  // The plan decides what to do next, so it never uses an old scan.
+  const report = await fullScan(root, {}, ctx);
+  if (report.filesScanned === 0) return toolError(`No project files found in ${root}.`);
+  const snapshot = ledgerFor(root).latest;
+  const plan = fixPlan(report, { includeBaseline: args.includeBaseline === true });
+  const limit = (args.limit as number | undefined) ?? 10;
+  const offset = (args.offset as number | undefined) ?? 0;
+  const page = plan.tasks.slice(offset, offset + limit);
+  const end = offset + page.length;
+  const orderOf = new Map(plan.tasks.map((t) => [t.id, t.order]));
+  const lines = [
+    `Fix plan for ${report.projectName}: grade ${report.grade}. ${plural(plan.tasks.length, 'task')}: ${plan.codeTasks} for an AI coding tool, ${plan.humanTasks} for a person.`,
+    ...(plan.notInPlan.baseline
+      ? [
+          `${plural(plan.notInPlan.baseline, 'finding')} accepted in .launchdoctor-baseline.json are not in the plan (they still count toward the grade).`,
+        ]
+      : []),
+    '',
+    ...(page.length
+      ? page.flatMap((t) => [
+          `${t.order}. [${t.kind}] ${t.title} · ${t.effort} · ${t.severity} · task ${t.id}`,
+          `   findings: ${t.refs.slice(0, 4).join(', ')}${t.refs.length > 4 || t.refsOmitted ? ', ...' : ''}${t.dependsOn.length ? ` · after task ${t.dependsOn.map((d) => orderOf.get(d)).join(', ')}` : ''}`,
+        ])
+      : ['Nothing to plan: no findings.']),
+    ...(end < plan.tasks.length
+      ? ['', `${plan.tasks.length - end} more tasks: call fix_plan with offset ${end}.`]
+      : []),
+    ...(page[0] ? ['', `First task: ${page[0].next}`] : []),
+    ...plan.notes.map((n) => `Note: ${n}`),
+  ];
+  return result(lines.join('\n'), {
+    ...(snapshot ? { scan: { id: snapshot.id, at: snapshot.at } } : {}),
+    grade: report.grade,
+    score: report.score,
+    counts: report.counts,
+    totalTasks: plan.tasks.length,
+    codeTasks: plan.codeTasks,
+    humanTasks: plan.humanTasks,
+    offset,
+    returned: page.length,
+    ...(end < plan.tasks.length ? { nextOffset: end } : {}),
+    tasks: page,
+    notInPlan: plan.notInPlan,
+    notes: plan.notes,
+  });
+}
+
 /**
  * What to tell the model about an error. A usage error (a folder that isn't there, an id that doesn't exist) is
  * shown as it is. A program error or a failed file operation is shown with a prefix, so it is clear that it isn't
@@ -613,6 +690,7 @@ export async function callTool(
     scan_url: () => scanUrl(params),
     list_checks: () => listChecks(),
     list_findings: () => listFindingsTool(params, cwd, ctx),
+    fix_plan: () => fixPlanTool(params, cwd, ctx),
   };
   try {
     return capStructured(await tools[def.name]!());
