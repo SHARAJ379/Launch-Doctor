@@ -10,7 +10,7 @@ You need Node.js 22 or newer (the test command uses `node --test` glob patterns,
 
 ```bash
 git clone https://github.com/SHARAJ379/Launch-Doctor.git
-cd launch-doctor
+cd Launch-Doctor
 npm install
 npm test                  # compiles TypeScript, then runs every test
 npm run doctor -- --demo  # run the CLI against the built-in sample app
@@ -26,6 +26,15 @@ npm run format            # Biome formatter (npm run format:check only reports)
 ```
 
 CI runs `format:check`, `lint` and `typecheck` on every pull request.
+
+**Inside this repository, `npx launch-doctor` cannot run the published package:** npx finds this folder's own `launch-doctor` and runs that (from `dist/`, as last built). To try the published release, run it from another folder. To use your working copy from Claude Code, register the MCP server under its own name, so it can't be mistaken for the published one, from the repository folder:
+
+```bash
+npm run build
+claude mcp add launch-doctor-dev -- node dist/src/bin.cjs mcp
+```
+
+The server runs what is in `dist/`, so run `npm run build` after each change and restart the server.
 
 ## Project layout
 
