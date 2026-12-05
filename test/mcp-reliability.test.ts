@@ -3,6 +3,9 @@ import { readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { scan } from '../src/core.js';
+import { writeBaseline } from '../src/baseline.js';
+import { entryFor, recordGrade } from '../src/grades.js';
+import { runDoctor } from '../src/index.js';
 import { MAX_ISSUED, resetLedgers } from '../src/ledger.js';
 import { callTool, capStructured, capText, MAX_STRUCTURED, mcpTools } from '../src/mcp.js';
 import { makeProject } from './helpers.js';
@@ -214,8 +217,12 @@ test('no tool writes anything into the project', async () => {
   const dir = leaky();
   const scanned = await callTool('scan_project', {}, dir);
   const id = (scanned.structuredContent!.findings as { id: string }[])[0]!.id;
+  // What the project itself recorded, so that compare and grade_history have something to read, and not to write.
+  const report = await runDoctor(dir, { offline: true, useGit: false });
+  writeBaseline(dir, report);
+  recordGrade(dir, entryFor(report));
   const before = tree(dir);
-  for (const [name, args] of [
+  const calls: [string, Record<string, unknown>][] = [
     ['scan_project', {}],
     ['scan_project', { history: true, includeBaseline: true }],
     ['explain_finding', { id }],
@@ -224,7 +231,26 @@ test('no tool writes anything into the project', async () => {
     ['rescan', { paths: ['src/pay.ts'] }],
     ['grade_history', {}],
     ['list_checks', {}],
-  ] as const) {
+    ['scan_url', { url: 'http://127.0.0.1:9' }],
+    ['list_findings', {}],
+    ['list_findings', { refresh: true, includeBaseline: true }],
+    ['fix_plan', {}],
+    ['fix_plan', { includeBaseline: true }],
+    ['coverage', { refresh: true }],
+    ['verify_fix', { ref: id }],
+    ['grade_path', {}],
+    ['grade_path', { scope: 'security' }],
+    ['compare', { since: 'session' }],
+    ['compare', { since: 'recorded' }],
+  ];
+  assert.deepEqual(
+    [...new Set(calls.map(([name]) => name))].sort(),
+    mcpTools()
+      .map((t) => t.name)
+      .sort(),
+    'every tool is tried',
+  );
+  for (const [name, args] of calls) {
     await callTool(name, args, dir);
     assert.deepEqual(tree(dir), before, `${name} changed the project folder`);
   }
