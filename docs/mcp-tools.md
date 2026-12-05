@@ -2,7 +2,7 @@
 
 Part of the [Launch Doctor](../README.md) documentation.
 
-**Status: built for 0.4.5. This page was written on 5 December 2026 as a plan, reviewed, and then implemented; it is kept as the design record.** Section 2 describes the seven tools of 0.4.4 as they were. Sections 3 to 7 describe the design that 0.4.5 implements, and the last section lists where the code differs from it. The behaviour of the released tools is described in [ai-tools.md](ai-tools.md#mcp-server).
+**Status: built for 0.4.5. This page was written on 5 December 2026 as a plan, reviewed, and then implemented; it is kept as the design record.** Section 2 describes the seven tools of 0.4.4 as they were. Sections 3 to 7 describe the design that 0.4.5 implements, and section 12 lists where the code differs from it. [Section 13](#13-changes-after-045-for-046) describes what was changed afterwards, for 0.4.6, after the real-client check: a `Next:` line and a `next` field in every result, and two rows of the rule table. The behaviour of the released tools is described in [ai-tools.md](ai-tools.md#mcp-server).
 
 The goal of 0.4.5 is to turn the MCP server from "scan, then fix one finding" into a fix workflow: a plan that groups findings by root cause and orders the work, a way to see what a fix would do to the grade, a check that a fix really worked, a comparison with earlier scans, a paged list, and an honest statement of what was and was not checked. The server stays read-only: the AI tool makes the changes with its own editing tools.
 
@@ -103,7 +103,7 @@ Plan: the walk counts as it goes and the report gets `Report.coverage?`: `pathsS
 
 | Cap | Value |
 |---|---|
-| Text of a result | 12,000 characters (unchanged) |
+| Text of a result | 12,000 characters (unchanged). From 0.4.6 the body is cut at 11,400, so that the closing `Next:` line of 13.2 (at most 488 characters) always fits inside the 12,000. |
 | `structuredContent` of a result | 60,000 characters of JSON. A helper trims the named lists of a result from the tail until it fits and sets `omitted` counts; a tool that is still too big gets a text note instead of data. A test checks the same cap for every tool, including the seven that exist. |
 | A list of findings or refs | per tool, below; always with the total and an `omitted` or `nextCursor` |
 | A title or step | 200 characters |
@@ -211,7 +211,8 @@ Result data:
 { scan: { id, at }, grade, counts,
   tasks: [ Task ], totalTasks, returned, offset, nextOffset?,
   codeTasks, humanTasks, notInPlan: { baseline },
-  notes: [ ... ] }
+  notes: [ ... ],
+  next: Step }              (0.4.6, see 13.2)
 
 Task = { id, order, title,
          kind: "code change" | "needs a human",
@@ -224,7 +225,7 @@ Task = { id, order, title,
          next: "what to call or say next" }
 ```
 
-The effort bands are bands, never minutes. A task that needs a human says what the human must do in `steps`; a code task points to `fix_prompt` with its first ref in `next`.
+The effort bands are bands, never minutes. A task that needs a human says what the human must do in `steps`; a code task points to `fix_prompt` with its first ref in its own `next` string. Since 0.4.6 the result also has one `next` of its own, the step after this result (13.2): the first task of the whole plan, whatever page was asked for.
 
 **The rule table.** The knowledge is data, like `src/explanations.ts`, in `src/fix-plan-rules.ts`: for every finding id, `family`, `kind`, `effort`, and how its findings group (`scope`). A test fails when an id in `CHECKS[].ids` has no entry. A finding whose id has none (a custom or future rule) becomes its own task with `kind: "code change"`, `effort: "needs a decision"` and a note, never an error. The checklist items that Launch Doctor cannot check from code (`backups`, `spending-limits`, `supabase-rls-dashboard` and the others in each category's `manual` list) are not findings and are not tasks; `coverage` lists them. A few representative rows (the full table is reviewed with the code):
 
@@ -311,7 +312,8 @@ A number is not accepted here: numbers change after every fix. Result data:
   now?: { file?, line?, ref? },
   newFindings: [ up to 10 of { id, severity, title, file?, line? } ], newFindingsOmitted, otherNewFindings,
   ran: { category, status },
-  grade: { before, after } }
+  grade: { before, after },
+  next: Step }              (0.4.6, see 13.2)
 ```
 
 `could_not_check` is a fifth answer, added so that "the rule did not run" is never reported as "fixed". It always carries a `reason`.
@@ -485,3 +487,79 @@ Each has a default, which is what the plan above assumes. Saying "go" without ch
 - **`verify_fix` for a finding that has no file** (a project-wide finding) does not ask which file was read, because there is none; the other two proofs (the check ran, the finding is not silenced) still apply.
 - **A scan made by `verify_fix`** never replaces the scan that the numbers of `explain_finding` and `fix_prompt` refer to, so the numbers a person was shown do not change under them.
 - **The tool descriptions are written to be told apart** (section 6): `rescan` says it can miss a problem that moved, and points to `verify_fix`.
+
+## 13. Changes after 0.4.5 (for 0.4.6)
+
+Made after the real-client check of section 8, in one small pull request. Nothing here changes what a scan finds, a finding id, a ref or a grade, and every tool is still read-only.
+
+### 13.1 Two rows of the rule table
+
+| Finding id | Was | Now | Why |
+|---|---|---|---|
+| `mobile-placeholder-app-id` | code change, about 5 min | needs a human, needs a decision | An app's bundle ID (`com.example.app`) is permanent once the app is published, so the owner chooses it, and an AI tool must not make one up. |
+| `no-contact` | needs a human, needs a decision | code change, about 5 min | A contact page or a link in the footer is a small change for an AI tool (it asks the owner which address to show). |
+
+`fix_plan` now puts `no-contact` among the code changes, ahead of a task for a person of the same severity, and `mobile-placeholder-app-id` among the tasks for a person. `grade_path` takes the effort of a finding from the same table to choose between findings that count the same toward a grade, so it now prefers `no-contact` to `mobile-placeholder-app-id` when either would do. The grades and scores it reports still come from `src/grade.ts` and do not change. `test/fix-plan.test.ts` pins both rows.
+
+### 13.2 A next step in every result
+
+**What the real-client check showed.** In the recorded session the client did not call `scan_project` first, fixed three tasks before checking any, did not call `fix_plan` again between tasks and did not call `grade_path` at the end, although the prompt said to. The session log also shows what the model was given: for every tool result, only the structured data (the JSON of `structuredContent`); the text summary never reached it (the first result of `fix_plan` it received starts with `{"scan":`, and no `First task:` line is in it). So a hint that exists only in the text is invisible to that client, and a prompt that is read once is far away from the place where the model decides what to call next. This is one client, one version (Claude Code 2.1.334): a client that shows the text gets the same step there.
+
+**What was added.**
+
+- Every tool result, success or error, ends with a blank line and one plain line that starts with `Next: `: one sentence on one line, at most 480 characters.
+- Every successful result has a `next` field, the last key of its `structuredContent`, with the same step:
+
+  ```text
+  next = { say: "the sentence; the same text as the closing line",
+           tool?: "the tool that completes the step",
+           arguments?: { the arguments for that tool },
+           task?: "the id of the fix_plan task this step is about" }
+  ```
+
+  `tool` is the call that completes the step: when the sentence names work first ("make the change"), do that, then make the call. There is no `tool` when the step is for the user (a task only a person can do) or when nothing is left to do. A `tool` with its `arguments` is always a call this server accepts; the tests check every step against the tool's own schema. The folder the caller used is carried into `arguments.path` and is written in the sentence as "the same path". A value longer than 100 characters (a long cursor or address) is not written in the sentence, which then says that the full value is in `next.arguments`: a cut value is never shown.
+- A result whose data was too big to send (3.5) has only the text, which still ends with the line.
+- An error result has the line and no data: `Next: Correct the call as the message above says, then call <tool> again. If you cannot, tell the user why.` An unknown tool name is still a JSON-RPC error, which has no result to put it in.
+- The server's `instructions` say that every result ends this way, and that a step with no tool is for the user.
+- The hints that were in the texts are gone, because the closing line replaces them: the `Next:` lines of `scan_project` (so also `rescan` and `scan_url`) and `list_findings`, the `More: call list_findings with cursor ...` line, the `First task:` line of `fix_plan`, the `Then call rescan ...` sentence of `fix_prompt` and the `The fix prompt for this finding` line of `explain_finding`. The cursor for the next page is in the closing line of `list_findings` and in `nextCursor`; each task of `fix_plan` keeps its own `next` string.
+- The body of the text is cut at 11,400 characters instead of 12,000, so the closing line (at most 488 characters with its two line breaks) always fits (3.5).
+
+**The step after each tool.** The wording is in `src/next-step.ts`, as pure functions that `src/core.ts` re-exports. `src/mcp.ts` closes every result in one place (`finish`, called by `callTool`); `fix_plan`, `verify_fix`, `coverage`, `grade_path` and `compare` hand it their own step, made from the plan of the scan they just ran.
+
+| After | The one next step |
+|---|---|
+| `scan_project`, `rescan`, `scan_url` | `scan_project` with findings: `fix_plan`; with none: `coverage`. `rescan`: `verify_fix` for the first id it fixed (or was asked about; `fix_plan` when it was given no ids), because it reports only on some files. `scan_url` with findings: fix them, deploy, then `scan_url` again; with none: nothing to do. |
+| `fix_plan` | the first task of the whole plan, whatever page was asked for (below) |
+| `explain_finding` | `fix_prompt` with the id |
+| `fix_prompt` | make the change, then `verify_fix` with the id |
+| `verify_fix` | below |
+| `list_findings` | the next page when there is one; else `fix_plan`; with no match: `coverage` |
+| `grade_path` | `fix_plan` while the first task of the plan is a code change; otherwise `coverage` |
+| `coverage` | `fix_plan` while the first task of the plan is a code change; otherwise no tool: tell the user what was not checked and the checklist ("That ends this check.") |
+| `compare` | `fix_plan` while the first task of the plan is a code change; otherwise no tool: tell the user what changed. With nothing to compare yet it says what to do to get something to compare. |
+| `grade_history` | `compare` with `since: "recorded"` when something is recorded; else `scan_project` |
+| `list_checks` | `scan_project` |
+
+**`fix_plan`: the first task of the plan.**
+
+- A code change: `{ task, tool: "fix_prompt", arguments: { id }, say }`, where `say` is "Do task p… (title) now: call fix_prompt with id "…", make the change with your own tools, then call verify_fix for each id of this task (…) before you start another task."
+- A task for a person: no tool, because the user is the one to act. `say` is "Task p… (title) needs a person, not you: tell the user (its first step), and ask them to confirm; do not call it done. When they confirm, do task p…: call fix_prompt with id "…"." Tasks for a person right behind it are counted ("and the 2 other tasks for a person after it"). The sentence has to say what comes after, because a task for a person is still in the plan once they have done it (no scan can see that a key was rotated): a client that was told "stop at the first task of the plan" every time it asked would never get past it. The task it names is the first code change after the tasks for a person; it depends on nothing but them. When nothing but tasks for a person is left, the sentence ends with "Then call grade_path for your summary."
+- An empty plan: `{ tool: "grade_path", say: "There is nothing left to fix. Call grade_path, then tell the user the grade now, what you changed and what is left." }`
+
+**`verify_fix`: after a check.** `fixed`: "That finding is fixed." and then the step of a plan made from the scan it has just run, so the client is told the next task without calling `fix_plan` between tasks (the plan is of that scan, so it is never out of date). `still_present` and `moved`: `fix_prompt` for the same finding (for `moved`, its new id), then `verify_fix` again. `fixed_but_new_findings`: `fix_prompt` for the first new finding, then `verify_fix`. `could_not_check`: no tool; "Do not count this finding as fixed: the check could not look at it (the reason). Tell the user why, and ask what to do." When one finding is in two tasks (a leaked key is rotated by a person and then removed from the code), `task` is the code change, because the step calls `fix_prompt`.
+
+**The steps do not go round in a circle.** When there is no code change left, the chains that the tests follow (from `fix_plan`, `verify_fix`, `grade_path`, `coverage`, `compare`, `scan_project` and `list_findings`) end without visiting a tool twice: an empty plan goes to `grade_path`, then to `coverage`, which ends the check, and a task for a person has no tool. The only loops are the ones that need work between the calls: `fix_prompt`, a change, `verify_fix`, and back to `fix_prompt` when the change did not fix it.
+
+**The text of a step comes from the project.** A task title and the first step of a task for a person are in the sentence. They are the strings `fix_plan` already returns (rule texts with a masked key or a file or table name from the project), cut to 70 and 120 characters and put on one line, so that the end of the sentence, which says what to do, is not cut off.
+
+### 13.3 Tests
+
+- `test/next-step.test.ts`: the sentences and arguments of every step (each checked against the tool's own schema); the folder carried and never written out; long text and a 3,000-character folder; no chain visits a tool twice when no code change is left; every one of the twelve tools that need no network ends with exactly one `Next:` line that is the last line, equals `next.say` and has `next` as the last key; the error lines; 5,000 findings (every result still ends with its line, inside the caps, in under 5 seconds); the loop walked for real with `callTool` (scan, plan, fix prompt, check, back to the same finding when nothing was changed); the stop at a task for a person, and that the call its sentence ends with works; the end of the flow for a plan with only tasks for a person and for a clean project.
+- `test/fix-plan.test.ts`: the two rows of 13.1, and the step of `fix_plan` for a real project with a leaked key. `test/list-findings.test.ts`: the cursor in the closing line and in `next.arguments`.
+
+### 13.4 What this does not do
+
+- **It is advice.** The server cannot make a client follow it, and the tools work the same if it is ignored.
+- **It has not been measured.** The real-client check of section 8 was not repeated with the new lines, so there is no evidence yet that a client is steered back more often. That is the same run again (Claude Code, one model, the demo app), and the one recorded run cannot say how large the effect is.
+- **The server cannot know that a person did their task.** A task for a person stays in the plan, and the step relies on the client taking the user's word and going on with the code change the sentence names.
+- **A task for a person at the front stops the client even when a code change that does not depend on it is further down**, because the step is to ask the user first (as the `fix-my-app` prompt does); the client can still read the rest of the plan.

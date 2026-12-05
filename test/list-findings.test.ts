@@ -150,7 +150,12 @@ test('list_findings: pages of a real scan, the last scan is reused, refresh scan
   assert.equal(data(one).findings[0].severity, 'critical');
   assert.equal(data(one).findings[0].file, 'src/pay.ts');
   assert.match(text(one), /^Findings 1 to 1 of \d+, critical first, from the scan of /);
-  assert.match(text(one), /More: call list_findings with cursor "/);
+  assert.match(
+    text(one).split('\n').at(-1)!,
+    /^Next: Call list_findings with limit 1 and cursor "[A-Za-z0-9_-]+" for the next page/,
+  );
+  assert.equal(data(one).next.tool, 'list_findings');
+  assert.deepEqual(data(one).next.arguments, { limit: 1, cursor: data(one).nextCursor });
 
   const two = await callTool('list_findings', { limit: 1, cursor: data(one).nextCursor }, dir, ctx);
   assert.equal(data(two).offset, 1);

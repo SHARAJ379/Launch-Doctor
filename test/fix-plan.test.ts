@@ -192,6 +192,42 @@ test('findings accepted in the baseline are left out, counted, and planned with 
   assert.equal(fixPlan(report, { includeBaseline: true }).tasks.length, 2);
 });
 
+test('a bundle ID is for the owner to decide, and a contact page is a quick change for an AI tool', () => {
+  assert.deepEqual(FIX_RULES['mobile-placeholder-app-id'], {
+    family: 'polish',
+    kind: 'needs a human',
+    effort: 'needs a decision',
+    scope: 'project',
+  });
+  assert.deepEqual(FIX_RULES['no-contact'], {
+    family: 'legal-text',
+    kind: 'code change',
+    effort: 'about 5 min',
+    scope: 'project',
+  });
+  const plan = fixPlan(
+    reportFromFindings([
+      { category: 'first-impressions', id: 'mobile-placeholder-app-id', file: 'app.json' },
+      { category: 'legal', id: 'no-contact' },
+    ]),
+  );
+  const byCause = Object.fromEntries(plan.tasks.map((t) => [t.rootCause, t]));
+  assert.deepEqual(
+    [byCause['polish: mobile-placeholder-app-id']?.kind, byCause['polish: mobile-placeholder-app-id']?.effort],
+    ['needs a human', 'needs a decision'],
+  );
+  assert.deepEqual(
+    [byCause['legal-text: no-contact']?.kind, byCause['legal-text: no-contact']?.effort],
+    ['code change', 'about 5 min'],
+  );
+  assert.deepEqual(
+    plan.tasks.map((t) => t.rootCause),
+    ['legal-text: no-contact', 'polish: mobile-placeholder-app-id'],
+    'the change an AI tool can make comes before the decision for the owner',
+  );
+  assert.deepEqual([plan.codeTasks, plan.humanTasks], [1, 1]);
+});
+
 test('fix_plan: the first tasks of a real project, in order, paged, and the same on every call', async () => {
   resetLedgers();
   const dir = makeProject({
@@ -217,7 +253,17 @@ test('fix_plan: the first tasks of a real project, in order, paged, and the same
   );
   assert.match(text(first), /1\. \[needs a human\] Rotate the leaked Stripe live secret key/);
   assert.match(text(first), /2\. \[code change\].*\n {3}findings: [0-9a-f]{8} · after task 1/);
-  assert.match(text(first), /First task: Tell the user to do this now/);
+  // The one next step: the first task of the plan. The leaked key must be rotated by a person, so there is no tool to call,
+  // and the sentence says to go on with the code change that follows once they confirm.
+  assert.equal(d.next.task, d.tasks[0].id);
+  assert.equal(d.next.tool, undefined);
+  assert.match(
+    d.next.say,
+    /^Task p[0-9a-f]{7} \(Rotate the leaked Stripe live secret key.*\) needs a person, not you: tell the user \(/,
+  );
+  assert.ok(d.next.say.endsWith(`do task ${d.tasks[1].id}: call fix_prompt with id "${d.tasks[1].refs[0]}".`));
+  assert.equal(text(first).split('\n').at(-1), `Next: ${d.next.say}`);
+  assert.equal(Object.keys(d).at(-1), 'next');
   assert.ok(!text(first).includes(KEY));
 
   const all = await callTool('fix_plan', { limit: 30 }, dir);

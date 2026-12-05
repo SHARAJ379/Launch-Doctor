@@ -74,6 +74,7 @@ export const SERVER_INSTRUCTIONS = [
   'Use scan_project before a launch or a big release to find leaked keys, open databases, unverified payment webhooks, unprotected AI endpoints and missing legal pages. It lists findings with ids.',
   'To fix them: call fix_plan, which groups the findings by root cause and puts the tasks in order, each marked "code change" (you can do it) or "needs a human" (a dashboard setting, a key rotation, legal text). Fix the first code task with fix_prompt and your own editing tools, check every finding of it with verify_fix, then call fix_plan again. At a "needs a human" task, stop and tell the user what to do. Do not edit .launchdoctorignore or the baseline to hide a finding.',
   'To judge a result: coverage says what was and was not checked, grade_path says what holds the grade down, list_findings pages through every finding, and compare shows what changed.',
+  'Every result ends with one line that starts with "Next:", and the last field of its data, next, has the same step: the tool to call and its arguments, and the task id when there is one. Do that step before anything else. When there is no tool, the step is for the user (a task only a person can do): stop and tell them.',
   'Use scan_url on the deployed site after deploying (the only tool that uses the network). Clients that offer prompts also have fix-my-app and launch-check.',
 ].join(' ');
 
