@@ -1,5 +1,5 @@
 import { realpathSync } from 'node:fs';
-import { isAbsolute, relative } from 'node:path';
+import { isAbsolute, relative, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
 import type { Readable, Writable } from 'node:stream';
 import { checkArgs, type ToolDef } from './args.js';
@@ -10,6 +10,7 @@ import {
   findFinding,
   findingDetails,
   gradeHistory,
+  listFindings,
   normalizeRelative,
   projectRoot,
   promptNumber,
@@ -19,7 +20,7 @@ import {
 import { orderedFindings } from './fixes.js';
 import { describeEntry } from './grades.js';
 import { CHECKS } from './index.js';
-import { CancelledError, checkpoint, ledgerFor, sharedScan } from './ledger.js';
+import { CancelledError, checkpoint, ledgerFor, type Snapshot, sharedScan } from './ledger.js';
 import { runLiveScan } from './live.js';
 import { nestedReposNote } from './report.js';
 import { stripControl } from './sanitize.js';
@@ -209,6 +210,46 @@ export function mcpTools(): ToolDef[] {
       description:
         'Lists the categories and every finding and checklist id, for the only and skip options and for .launchdoctorignore.',
       inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+      annotations: READ_ONLY,
+    },
+    {
+      name: 'list_findings',
+      title: 'List findings a page at a time',
+      description:
+        'Use this to see every finding when scan_project shows only the first 25, a page at a time. Returns ids, titles, file:line and severity only, critical first (the order of the fix prompts), with a cursor for the next page. ' +
+        'Filter by severity, category, or a file or folder. Reads the last scan of the folder (refresh: true scans again). To decide what to fix first, use fix_plan.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          path: PATH_PROP,
+          severity: { type: 'string', enum: ['critical', 'warning'], description: 'Only findings of this severity.' },
+          category: {
+            type: 'string',
+            enum: categories,
+            description: 'Only findings of this category (see list_checks).',
+          },
+          pathPrefix: {
+            type: 'string',
+            description: 'Only findings in this file or folder, relative to the project (whole path segments).',
+          },
+          limit: {
+            type: 'integer',
+            minimum: 1,
+            maximum: 50,
+            description: 'How many findings to return. Default 10, at most 50.',
+          },
+          cursor: {
+            type: 'string',
+            description: 'The nextCursor of the previous page, with the same filters. Not valid after a new scan.',
+          },
+          includeBaseline: {
+            type: 'boolean',
+            description: 'Also list findings accepted in .launchdoctor-baseline.json (they count toward the grade).',
+          },
+          refresh: { type: 'boolean', description: 'Scan the project again instead of using the last scan.' },
+        },
+        additionalProperties: false,
+      },
       annotations: READ_ONLY,
     },
   ];
@@ -464,6 +505,70 @@ function listChecks(): ToolResult {
   return result(text, { categories });
 }
 
+/** The newest full scan of the folder: the one the ledger holds, or a new one (with `refresh`, or when there is none). */
+async function snapshotFor(root: string, ctx: ToolContext, refresh: boolean): Promise<Snapshot> {
+  const have = ledgerFor(root).latest;
+  if (have && !refresh) return have;
+  await fullScan(root, {}, ctx);
+  return ledgerFor(root).latest as Snapshot;
+}
+
+/** A path prefix as the project sees it: an absolute path inside the folder becomes a relative one. */
+function prefixInside(root: string, prefix: string): string {
+  if (!isAbsolute(prefix)) return prefix;
+  const rel = relative(root, resolve(root, prefix));
+  if (rel === '') return '';
+  if (rel.startsWith('..') || isAbsolute(rel))
+    throw new CoreError('usage', `${short(prefix)} is outside the project folder`);
+  return rel;
+}
+
+async function listFindingsTool(args: Record<string, unknown>, cwd: string, ctx: ToolContext): Promise<ToolResult> {
+  const root = rootFor(args, cwd);
+  const snapshot = await snapshotFor(root, ctx, args.refresh === true);
+  if (snapshot.report.filesScanned === 0) return toolError(`No project files found in ${root}.`);
+  const filter = {
+    ...(args.severity ? { severity: args.severity as Finding['severity'] } : {}),
+    ...(args.category ? { category: args.category as string } : {}),
+    ...(args.pathPrefix !== undefined ? { pathPrefix: prefixInside(root, args.pathPrefix as string) } : {}),
+    includeBaseline: args.includeBaseline === true,
+  };
+  const page = listFindings(snapshot.report, snapshot.id, filter, {
+    limit: args.limit as number | undefined,
+    cursor: args.cursor as string | undefined,
+    ignoreCase: process.platform === 'win32',
+  });
+  const range = page.total ? `${page.offset + 1} to ${page.offset + page.returned} of ${page.total}` : 'none';
+  const lines = [
+    `Findings ${range}, critical first, from the scan of ${snapshot.at}.`,
+    ...(page.findings.length
+      ? page.findings.map(
+          (f) =>
+            `${f.id} [${f.severity}] ${f.title}${f.file ? ` (${shortWhere({ file: f.file, line: f.line })})` : ''}${f.baseline ? ' · in baseline' : ''}`,
+        )
+      : ['No findings match.']),
+    ...(page.nextCursor ? ['', `More: call list_findings with cursor "${page.nextCursor}" and the same filters.`] : []),
+    ...(page.hiddenBaseline
+      ? [
+          '',
+          `${plural(page.hiddenBaseline, 'finding')} accepted in .launchdoctor-baseline.json left out (set includeBaseline to list them; they still count toward the grade).`,
+        ]
+      : []),
+    '',
+    'Next: explain_finding or fix_prompt with an id.',
+  ];
+  return result(lines.join('\n'), {
+    scan: { id: snapshot.id, at: snapshot.at },
+    filters: filter,
+    total: page.total,
+    hiddenBaseline: page.hiddenBaseline,
+    offset: page.offset,
+    returned: page.returned,
+    findings: page.findings,
+    ...(page.nextCursor ? { nextCursor: page.nextCursor } : {}),
+  });
+}
+
 /**
  * What to tell the model about an error. A usage error (a folder that isn't there, an id that doesn't exist) is
  * shown as it is. A program error or a failed file operation is shown with a prefix, so it is clear that it isn't
@@ -507,6 +612,7 @@ export async function callTool(
     grade_history: () => gradesTool(params, cwd),
     scan_url: () => scanUrl(params),
     list_checks: () => listChecks(),
+    list_findings: () => listFindingsTool(params, cwd, ctx),
   };
   try {
     return capStructured(await tools[def.name]!());

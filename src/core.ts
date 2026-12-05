@@ -14,6 +14,16 @@ import { DEFAULT_HISTORY_DEPTH } from './history.js';
 import { runDoctor } from './index.js';
 import type { Finding, Options, Report } from './types.js';
 
+export {
+  DEFAULT_LIMIT,
+  type FindingsFilter,
+  FindingsListError,
+  type FindingsPage,
+  listFindings,
+  MAX_LIMIT,
+  normalizePrefix,
+} from './findings-list.js';
+
 /** A problem the caller should explain to the user (not a crash). */
 export class CoreError extends Error {
   constructor(
