@@ -11,7 +11,9 @@ import {
   findFinding,
   findingDetails,
   fixPlan,
+  type GradeScope,
   gradeHistory,
+  gradePath,
   listFindings,
   normalizeRelative,
   projectRoot,
@@ -323,6 +325,27 @@ export function mcpTools(): ToolDef[] {
           path: PATH_PROP,
         },
         required: ['ref'],
+        additionalProperties: false,
+      },
+      annotations: READ_ONLY,
+    },
+    {
+      name: 'grade_path',
+      title: 'What holds the grade down, and the cheapest way up',
+      description:
+        'Use this to see what is holding the grade down (a critical finding keeps it at F; any warning keeps it from reaching A) and the fewest findings to fix to reach each better grade, with the resulting score. ' +
+        'The grade is worked out by the same code that grades the scan, and every answer is checked against it. Findings accepted in the baseline are included, because they count toward the grade. ' +
+        'Scans the project again on every call. scope: overall (the default), security or launch.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          path: PATH_PROP,
+          scope: {
+            type: 'string',
+            enum: ['overall', 'security', 'launch'],
+            description: 'Which grade: the overall one (default), Security, or Launch readiness.',
+          },
+        },
         additionalProperties: false,
       },
       annotations: READ_ONLY,
@@ -814,6 +837,33 @@ async function verifyFixTool(args: Record<string, unknown>, cwd: string, ctx: To
   return result(lines.join('\n'), { ref, ...v });
 }
 
+async function gradePathTool(args: Record<string, unknown>, cwd: string, ctx: ToolContext): Promise<ToolResult> {
+  const root = rootFor(args, cwd);
+  // What it takes to reach a grade depends on the project as it is now, so it never uses an old scan.
+  const report = await fullScan(root, {}, ctx);
+  if (report.filesScanned === 0) return toolError(`No project files found in ${root}.`);
+  const scope = (args.scope as GradeScope | undefined) ?? 'overall';
+  const path = gradePath(report, scope);
+  const snapshot = ledgerFor(root).latest;
+  const lines = [
+    `Grade path (${scope}) for ${report.projectName}: ${path.current ? `${path.current.grade} (${path.current.score}/100)` : 'no grade, nothing in this group applies'}.`,
+    ...path.cappedBy.map(
+      (c) =>
+        `${c.binding ? 'Holding the grade down' : 'Also'}: ${plural(c.count, `${c.reason} finding`)}; the best grade while any is left is ${c.bestGradeWhileAny}.`,
+    ),
+    '',
+    ...(path.targets.length
+      ? path.targets.flatMap((t) => [
+          `To reach ${t.grade}: fix ${plural(t.fixes, 'finding')} (${t.includes.critical} critical, ${t.includes.warning} warning${t.includes.baseline ? `, ${t.includes.baseline} in the baseline` : ''}), giving ${t.resultingGrade} (${t.resultingScore}/100).`,
+          `   ids: ${t.refs.slice(0, 8).join(', ')}${t.refs.length > 8 || t.refsOmitted ? ', ...' : ''}`,
+        ])
+      : [path.current?.grade === 'A' ? 'Already an A.' : 'No better grade could be confirmed.']),
+    '',
+    ...path.notes.map((n) => `Note: ${n}`),
+  ];
+  return result(lines.join('\n'), { ...(snapshot ? { scan: { id: snapshot.id, at: snapshot.at } } : {}), ...path });
+}
+
 /**
  * What to tell the model about an error. A usage error (a folder that isn't there, an id that doesn't exist) is
  * shown as it is. A program error or a failed file operation is shown with a prefix, so it is clear that it isn't
@@ -861,6 +911,7 @@ export async function callTool(
     fix_plan: () => fixPlanTool(params, cwd, ctx),
     coverage: () => coverageTool(params, cwd, ctx),
     verify_fix: () => verifyFixTool(params, cwd, ctx),
+    grade_path: () => gradePathTool(params, cwd, ctx),
   };
   try {
     return capStructured(await tools[def.name]!());
