@@ -30,6 +30,14 @@ export interface Finding {
    */
   ref?: string;
   /**
+   * What this finding is about, as short print-safe strings of the form "kind:key": "key:sk_live_…exe9" (the masked
+   * hint the finding already shows; for a private key "key:private-key@<file>"), "env:VITE_OPENAI_API_KEY",
+   * "table:orders". Findings that share a subject have the same root cause, which is how the MCP fix plan groups
+   * them and how verify_fix recognises a finding that moved. Only text the finding already shows: never a secret and
+   * never a hash of one. Not part of the fingerprint or the ref. Set by the key rules and the Supabase rules only.
+   */
+  subjects?: string[];
+  /**
    * How the short terminal report shows this finding. Display only: ids, titles, fingerprints and
    * baselines never use it. Absent for most warnings, which then show their title and the start of `why`.
    */
