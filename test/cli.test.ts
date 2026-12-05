@@ -1,18 +1,20 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { hasGit, makeProject } from './helpers.js';
+import { cliEnv, hasGit, makeProject } from './helpers.js';
 
 const CLI = fileURLToPath(new URL('../src/cli.js', import.meta.url));
 
-function run(args: string[], cwd?: string) {
+/** Run the CLI without anything GitHub Actions adds to the environment; `env` is what a test adds on top. */
+function run(args: string[], cwd?: string, env: NodeJS.ProcessEnv = {}) {
   return spawnSync(process.execPath, [CLI, ...args], {
     cwd,
     encoding: 'utf8',
-    env: { ...process.env, NO_COLOR: '1', FORCE_COLOR: '0' },
+    env: cliEnv({ NO_COLOR: '1', FORCE_COLOR: '0', ...env }),
   });
 }
 
@@ -155,16 +157,18 @@ test('--only and --skip choose categories; skipped ones do not count toward the 
   assert.match(run(['--help']).stdout, /--only <ids>[\s\S]*first-impressions/);
 });
 
-test('writes a Markdown summary when GITHUB_STEP_SUMMARY is set', async () => {
-  const { mkdtempSync, writeFileSync } = await import('node:fs');
-  const { tmpdir } = await import('node:os');
-  const summary = join(mkdtempSync(join(tmpdir(), 'ld-summary-')), 'summary.md');
+test('writes a Markdown summary when GITHUB_STEP_SUMMARY is set', () => {
+  // Its own temp files for both variables: one scan writes the summary and the step outputs.
+  const dir = mkdtempSync(join(tmpdir(), 'ld-summary-'));
+  const summary = join(dir, 'summary.md');
+  const outputs = join(dir, 'outputs.txt');
   writeFileSync(summary, '# Earlier step\n');
-  const res = spawnSync(process.execPath, [CLI, leaky(), '--offline', '--no-file'], {
-    encoding: 'utf8',
-    env: { ...process.env, NO_COLOR: '1', GITHUB_STEP_SUMMARY: summary },
+  const res = run([leaky(), '--offline', '--no-file'], undefined, {
+    GITHUB_STEP_SUMMARY: summary,
+    GITHUB_OUTPUT: outputs,
   });
   assert.equal(res.status, 0, res.stderr);
+  assert.match(readFileSync(outputs, 'utf8'), /^grade=F$/m);
   const md = readFileSync(summary, 'utf8');
   assert.match(md, /^# Earlier step/, 'appends instead of overwriting');
   assert.match(md, /## Launch Doctor: grade F/);
@@ -175,10 +179,22 @@ test('writes a Markdown summary when GITHUB_STEP_SUMMARY is set', async () => {
   assert.match(md, /### Warnings/);
 });
 
-test('no summary file is written when GITHUB_STEP_SUMMARY is not set', () => {
+test('no summary or step outputs are written when GITHUB_STEP_SUMMARY and GITHUB_OUTPUT are not set', () => {
+  // A file that cannot be written is reported on stderr, so a run that says nothing made no attempt.
+  const missing = join(mkdtempSync(join(tmpdir(), 'ld-summary-')), 'no-such-folder', 'file');
+  const tried = run([leaky(), '--offline', '--no-file'], undefined, {
+    GITHUB_STEP_SUMMARY: missing,
+    GITHUB_OUTPUT: missing,
+  });
+  assert.match(tried.stderr, /Couldn't write the GitHub step summary/);
+  assert.match(tried.stderr, /Couldn't write the GitHub step outputs/);
+
+  const env = cliEnv();
+  assert.equal(env.GITHUB_STEP_SUMMARY, undefined, 'cliEnv() must not pass on the real job summary');
+  assert.equal(env.GITHUB_OUTPUT, undefined, 'cliEnv() must not pass on the real step outputs');
   const res = run([leaky(), '--offline', '--no-file']);
-  assert.equal(res.status, 0);
-  assert.equal(process.env.GITHUB_STEP_SUMMARY, undefined);
+  assert.equal(res.status, 0, res.stderr);
+  assert.doesNotMatch(res.stderr, /GitHub step/);
 });
 
 test('--sarif writes SARIF 2.1.0 with one rule per finding id and one result per finding', () => {
