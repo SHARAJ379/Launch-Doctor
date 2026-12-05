@@ -103,7 +103,7 @@ Plan: the walk counts as it goes and the report gets `Report.coverage?`: `pathsS
 
 | Cap | Value |
 |---|---|
-| Text of a result | 12,000 characters (unchanged). From 0.4.6 the body is cut at 11,400, so that the closing `Next:` line of 13.2 (at most 488 characters) always fits inside the 12,000. |
+| Text of a result | 12,000 characters (unchanged). From 0.4.6 the body is cut at 11,400, so that the closing `Next:` line of 13.2 (at most 488 characters) fits inside the 12,000; if the whole would ever be longer, the body is cut again, never the line. |
 | `structuredContent` of a result | 60,000 characters of JSON. A helper trims the named lists of a result from the tail until it fits and sets `omitted` counts; a tool that is still too big gets a text note instead of data. A test checks the same cap for every tool, including the seven that exist. |
 | A list of findings or refs | per tool, below; always with the total and an `omitted` or `nextCursor` |
 | A title or step | 200 characters |
@@ -522,7 +522,7 @@ Made after the real-client check of section 8, in one small pull request. Nothin
 - An error result has the line and no data: `Next: Correct the call as the message above says, then call <tool> again. If you cannot, tell the user why.` An unknown tool name is still a JSON-RPC error, which has no result to put it in.
 - The server's `instructions` say that every result ends this way, and that a step with no tool is for the user.
 - The hints that were in the texts are gone, because the closing line replaces them: the `Next:` lines of `scan_project` (so also `rescan` and `scan_url`) and `list_findings`, the `More: call list_findings with cursor ...` line, the `First task:` line of `fix_plan`, the `Then call rescan ...` sentence of `fix_prompt` and the `The fix prompt for this finding` line of `explain_finding`. The cursor for the next page is in the closing line of `list_findings` and in `nextCursor`; each task of `fix_plan` keeps its own `next` string.
-- The body of the text is cut at 11,400 characters instead of 12,000, so the closing line (at most 488 characters with its two line breaks) always fits (3.5).
+- The body of the text is cut at 11,400 characters instead of 12,000, so the closing line (at most 488 characters with its two line breaks) fits (3.5). A last check in `callTool` cuts the body, never the line, if the whole would still pass 12,000.
 
 **The step after each tool.** The wording is in `src/next-step.ts`, as pure functions that `src/core.ts` re-exports. `src/mcp.ts` closes every result in one place (`finish`, called by `callTool`); `fix_plan`, `verify_fix`, `coverage`, `grade_path` and `compare` hand it their own step, made from the plan of the scan they just ran.
 

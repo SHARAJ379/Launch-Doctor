@@ -54,6 +54,14 @@ test('verify_fix: fixed when the finding is gone, the check ran and the file was
   assert.match(text(r), new RegExp(`^verify_fix ${ref}: FIXED\\. `));
   assert.match(text(r), /Grade F -> [A-D]\./);
   assert.ok(!text(r).includes(KEY) && !JSON.stringify(d).includes(KEY));
+  // The next step: the first task of a plan made from the scan it has just run, and the call works.
+  assert.match(d.next.say, /^That finding is fixed\. Do task p[0-9a-f]{7} /);
+  assert.equal(d.next.tool, 'fix_prompt');
+  assert.equal(Object.keys(d).at(-1), 'next');
+  assert.equal(text(r).split('\n').at(-1), `Next: ${d.next.say}`);
+  const step = await callTool(d.next.tool, d.next.arguments, dir);
+  assert.notEqual(step.isError, true, text(step));
+  assert.equal(data(step).id, d.next.arguments.id);
 });
 
 test('verify_fix: still_present when nothing changed, and moved when the same line is somewhere else', async () => {
@@ -64,6 +72,8 @@ test('verify_fix: still_present when nothing changed, and moved when the same li
   assert.equal(same.status, 'still_present');
   assert.equal(same.now.ref, ref);
   assert.equal(same.now.line, 1);
+  assert.deepEqual([same.next.tool, same.next.arguments], ['fix_prompt', { id: ref }]);
+  assert.match(same.next.say, /^The finding is still there\. Call fix_prompt with id "[0-9a-f]{8}", change the code/);
 
   writeFileSync(join(dir, 'src/pay.ts'), `\n\n\nexport const k = "${KEY}";\n`);
   const lines = await verify(dir, ref);
@@ -71,6 +81,7 @@ test('verify_fix: still_present when nothing changed, and moved when the same li
   assert.equal(data(lines).now.line, 4);
   assert.match(text(lines), /MOVED, NOT FIXED/);
   assert.match(data(lines).reason, /now at line 4/);
+  assert.match(data(lines).next.say, /^The problem only moved, so it is not fixed\. Call fix_prompt with id /);
 
   writeFileSync(join(dir, 'src/pay.ts'), FIXED_PAY);
   writeFileSync(join(dir, 'src/other.ts'), `export const k = "${KEY}";\n`);
@@ -78,6 +89,16 @@ test('verify_fix: still_present when nothing changed, and moved when the same li
   assert.equal(file.status, 'moved', 'the same line in another file is not a fix');
   assert.equal(file.now.file, 'src/other.ts');
   assert.match(file.reason, /src\/other\.ts:1/);
+  // Moved to another file, the finding has a new id that only the scan of verify_fix has seen. The step names it, and
+  // both calls it leads to accept it: the fix prompt (found by a fresh scan) and the check (the ledger issued it).
+  assert.notEqual(file.now.ref, ref, 'a finding in another file has another id');
+  assert.deepEqual([file.next.tool, file.next.arguments], ['fix_prompt', { id: file.now.ref }]);
+  const prompt = await callTool(file.next.tool, file.next.arguments, dir);
+  assert.notEqual(prompt.isError, true, text(prompt));
+  assert.equal(data(prompt).id, file.now.ref);
+  const again = await verify(dir, file.now.ref);
+  assert.notEqual(again.isError, true, text(again));
+  assert.equal(data(again).status, 'still_present');
 });
 
 test('verify_fix: fixed_but_new_findings lists what appeared in the same file, and only counts what appeared elsewhere', async () => {
@@ -93,6 +114,19 @@ test('verify_fix: fixed_but_new_findings lists what appeared in the same file, a
   assert.equal(d.newFindings[0].file, 'src/pay.ts');
   assert.ok(d.otherNewFindings >= 1, 'the localhost address in another file is counted, not blamed');
   assert.ok(!JSON.stringify(d).includes(OTHER_KEY));
+  // The next step is the finding the fix caused. Its id is only in the scan of verify_fix; both calls accept it.
+  assert.equal(d.next.tool, 'fix_prompt');
+  assert.deepEqual(d.next.arguments, { id: d.newFindings[0].id });
+  assert.match(
+    d.next.say,
+    /^The finding is gone, but the change caused 1 new finding\. Call fix_prompt with id "[0-9a-f]{8}" and fix it/,
+  );
+  const prompt = await callTool(d.next.tool, d.next.arguments, dir);
+  assert.notEqual(prompt.isError, true, text(prompt));
+  assert.equal(data(prompt).id, d.newFindings[0].id);
+  const checked = await verify(dir, d.newFindings[0].id);
+  assert.notEqual(checked.isError, true, text(checked));
+  assert.equal(data(checked).status, 'still_present');
 
   writeFileSync(join(dir, 'src/pay.ts'), FIXED_PAY);
   writeFileSync(join(dir, 'src/x.ts'), 'export const api = 1;\n');
@@ -142,6 +176,10 @@ test('verify_fix: could_not_check, never fixed, when the rule did not look', asy
     assert.equal(data(r).status, 'could_not_check', c.name);
     assert.match(data(r).reason, c.reason, c.name);
     assert.match(text(r), /COULD NOT CHECK \(not proof of a fix\)/, c.name);
+    // No tool to call: it is not proof of a fix, so the step is to tell the user and ask.
+    assert.equal(data(r).next.tool, undefined, c.name);
+    assert.match(data(r).next.say, /^Do not count this finding as fixed: the check could not look at it \(/, c.name);
+    assert.match(data(r).next.say, /Tell the user why, and ask what to do\.$/, c.name);
   }
 });
 

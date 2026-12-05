@@ -4,9 +4,10 @@ import type { VerifyResult } from './verify.js';
 /**
  * The one next step. Every MCP tool result ends with one plain line, "Next: ...", that says what to do next, and carries
  * the same step as a `next` field (the last key of its structured data), so a client that skips steps is steered back.
- * Both are needed: Claude Code shows the model only the structured data of a tool result, never the text summary (the
- * recorded session in docs/audits/2026-12-mcp-real-client-check.md shows it). fix_plan and verify_fix give the richer
- * step, with the task and the tool to call; the other tools give a fixed step from the shape of their own result.
+ * Both are needed: in the recorded run of the real-client check (Claude Code 2.1.334; see the note at the end of
+ * docs/audits/2026-12-mcp-real-client-check.md) the model was given only the structured data of each result, never the
+ * text summary. fix_plan and verify_fix give the richer step, with the task and the tool to call; the other tools give
+ * a fixed step from the shape of their own result.
  * Pure functions: the same result always gives the same step. See docs/mcp-tools.md, section 13.
  *
  * The steps never lead round in a circle without work in between: a step for a person has no tool, and the steps at the
@@ -71,9 +72,15 @@ export function isNextStep(value: unknown): value is NextStep {
   return typeof value === 'object' && value !== null && typeof (value as NextStep).say === 'string';
 }
 
-/** The text of a result with the line "Next: ..." as its last line. */
-export function closeText(text: string, next: NextStep): string {
-  return `${text.trimEnd()}\n\nNext: ${tidy(next).say}`;
+/**
+ * The text of a result with the line "Next: ..." as its last line. When the whole would be longer than `max`, the body
+ * is cut, never the line.
+ */
+export function closeText(text: string, next: NextStep, max = Number.POSITIVE_INFINITY): string {
+  const line = `\n\nNext: ${tidy(next).say}`;
+  const body = text.trimEnd();
+  const room = max - line.length;
+  return body.length <= room ? `${body}${line}` : `${body.slice(0, Math.max(0, room - 3))}...${line}`;
 }
 
 /** What an error result tells the caller to do: correct the call as its message says, or tell the user why it cannot. */

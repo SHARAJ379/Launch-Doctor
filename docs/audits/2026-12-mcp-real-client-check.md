@@ -51,6 +51,10 @@ Part of the [Launch Doctor](../../README.md) documentation. Run on 5 December 20
 - **The client did not follow the prompt to the letter.** It did not call `scan_project` first (it called `fix_plan`, which scans), it did three tasks before checking them instead of checking each, it did not call `fix_plan` again between tasks, and it did not call `grade_path` at the end. None of this broke the flow, but the prompt is guidance for a model, not a script.
 - It does not show how other models, Cursor, Claude Desktop or an interactive session behave, how the flow does on a large project, or that the fixes the client wrote are correct beyond what Launch Doctor can check (the client itself said it had not run the migrations or tested the webhook).
 
+## Added later: what the model was given
+
+Added on 5 December 2026, for 0.4.6, from the saved `stream-json` log of the same session (the log is not kept in the repository). Every result of this server's tools that reached the model was the JSON of the tool's structured data: all 8 of them (1 `fix_plan`, 3 `fix_prompt`, 4 `verify_fix`) begin with `{`, the result of `fix_plan` begins `{"scan":`, and none contains a line of the text summary (no `First task:` line, no `Next:` line). So in this run, with this client version (Claude Code 2.1.334), a hint that was only in the text was never seen by the model. That is why 0.4.6 puts the same step in the structured data as well, as the `next` field ([mcp-tools.md, section 13](../mcp-tools.md#13-changes-after-045-for-046)). It is the same single run: it does not show what other versions of Claude Code, or other clients, give the model, and the check was not repeated with the `next` field.
+
 ## To repeat it
 
 1. `npm pack` in a checkout, and `npm install` the tarball in an empty folder.

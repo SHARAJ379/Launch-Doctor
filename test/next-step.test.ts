@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { checkArgs } from '../src/args.js';
 import { type FixPlan, fixPlan, type Left, leftOf, type PlanTask, type TaskKind } from '../src/core.js';
 import { resetLedgers } from '../src/ledger.js';
-import { callTool, capText, MAX_TEXT, mcpTools, NEXT_ROOM } from '../src/mcp.js';
+import { callTool, capStructured, capText, MAX_TEXT, mcpTools, NEXT_ROOM } from '../src/mcp.js';
 import {
   closeText,
   describeCall,
@@ -508,6 +508,14 @@ test('the closing line: one line after a blank line, tidy, and never pushed out 
   const closed = closeText(body, { say: 'y'.repeat(2000) });
   assert.ok(closed.length <= MAX_TEXT, `${closed.length} characters`);
   assert.match(closed.split('\n').at(-1)!, /^Next: y+\.\.\.$/);
+
+  // With a maximum, a body that is too long is cut and the line is kept whole; a body that fits is not touched.
+  const fitted = closeText('x'.repeat(20_000), { say: 'y'.repeat(470) }, MAX_TEXT);
+  assert.equal(fitted.length, MAX_TEXT);
+  assert.ok(fitted.endsWith(`x...\n\nNext: ${'y'.repeat(470)}`), 'the body is cut, the line is whole');
+  assert.equal(closeText('body', { say: 's' }, 100), 'body\n\nNext: s');
+  // The line takes 9 characters here ("\n\nNext: s"), so 21 are left for the body: 18 of it and "...".
+  assert.equal(closeText('x'.repeat(50), { say: 's' }, 30), `${'x'.repeat(18)}...\n\nNext: s`);
 });
 
 test('every tool result ends with one Next line, and the same step is the last key of its data', async () => {
@@ -688,9 +696,24 @@ test('when the data is too big to send, the text alone still ends with the Next 
   const r = await callTool('scan_project', {}, dir, { scan: async () => big });
   assert.notEqual(r.isError, true, text(r));
   assert.equal(r.structuredContent, undefined, 'the data was dropped for its size');
-  assert.match(text(r), /The structured data was too large to send/);
+  assert.match(
+    text(r),
+    /The structured data was too large to send[^\n]*\)\n\nNext: Call fix_plan to get the tasks in order/,
+  );
   assert.match(lastLine(r), /^Next: Call fix_plan to get the tasks in order/);
   assert.ok(text(r).length <= MAX_TEXT, `${text(r).length} characters`);
+
+  // The worst case: a body at its cut, the note, and a sentence of the longest size still fit together.
+  const body = capText('x'.repeat(50_000), MAX_TEXT - NEXT_ROOM);
+  const tooBig = capStructured({
+    content: [{ type: 'text', text: body }],
+    structuredContent: { huge: 'z'.repeat(70_000) },
+  });
+  assert.equal(tooBig.structuredContent, undefined);
+  assert.match(text(tooBig), /The structured data was too large to send/, 'the note is not cut off');
+  const closed = closeText(text(tooBig), { say: 'y'.repeat(2000) }, MAX_TEXT);
+  assert.ok(closed.length <= MAX_TEXT, `${closed.length} characters`);
+  assert.match(closed, /The structured data was too large to send[^\n]*\)\n\nNext: y+\.\.\.$/);
 });
 
 test('an error result ends with the Next line too, and carries no data', async () => {
@@ -711,6 +734,14 @@ test('an error result ends with the Next line too, and carries no data', async (
     lastLine(notObject),
     'Next: Correct the call as the message above says, then call fix_plan again. If you cannot, tell the user why.',
   );
+  // A name that is not a tool of this server is never echoed into the line.
+  const odd = await callTool('not_a_tool\u0007', [], dir);
+  assert.equal(odd.isError, true);
+  assert.equal(
+    lastLine(odd),
+    'Next: Correct the call as the message above says, then call the tool again. If you cannot, tell the user why.',
+  );
+  assert.ok(!text(odd).includes('not_a_tool'));
   const empty = await callTool('fix_plan', {}, makeProject({}));
   assert.match(text(empty), /^No project files found in .*\n\nNext: Correct the call/s);
   const refused = await callTool('scan_url', { url: 'http://127.0.0.1:9' }, dir);

@@ -430,11 +430,14 @@ function toolError(message: string): ToolResult {
  * A result whose structured data is too big to send keeps its text and loses the data, with a note saying so.
  * Text is capped by capText, so the whole result is bounded.
  */
+const TOO_BIG_NOTE = '\n(The structured data was too large to send. Ask for less, for example one finding at a time.)';
+
 export function capStructured(r: ToolResult): ToolResult {
   if (!r.structuredContent || JSON.stringify(r.structuredContent).length <= MAX_STRUCTURED) return r;
   const { structuredContent: _tooBig, ...rest } = r;
-  const text = `${r.content[0]?.text ?? ''}\n(The structured data was too large to send. Ask for less, for example one finding at a time.)`;
-  return { ...rest, content: [{ type: 'text', text: capText(text) }] };
+  // The body is cut first, so that neither this note nor the closing "Next:" line (NEXT_ROOM) is cut off.
+  const body = capText(r.content[0]?.text ?? '', MAX_TEXT - NEXT_ROOM - TOO_BIG_NOTE.length);
+  return { ...rest, content: [{ type: 'text', text: `${body}${TOO_BIG_NOTE}` }] };
 }
 
 /** One line per finding: no fix prompt and no long explanation, so the list stays small. */
@@ -1002,19 +1005,23 @@ function failure(tool: string, message: string): ToolResult {
 }
 
 function closeError(tool: string, r: ToolResult): ToolResult {
-  return { ...r, content: [{ type: 'text', text: closeText(r.content[0]?.text ?? '', errorNext(tool)) }] };
+  return { ...r, content: [{ type: 'text', text: closeText(r.content[0]?.text ?? '', errorNext(tool), MAX_TEXT) }] };
 }
 
 /**
  * Every tool result ends with one plain line, "Next: ...", and carries the same step as the last key of its structured
- * data, `next` (src/next-step.ts). Claude Code shows the model only the structured data, so the step has to be in both.
- * fix_plan and verify_fix make their own step; the other tools get one from the shape of their result.
+ * data, `next` (src/next-step.ts). In the recorded run of the real-client check the model was given only the structured
+ * data of each result, so the step has to be in both. fix_plan, verify_fix, coverage, grade_path and compare make their
+ * own step; the other tools get one from the shape of their result. The line is never cut: if the whole were longer
+ * than MAX_TEXT, the body is cut instead.
  */
 function finish(tool: string, params: Record<string, unknown>, raw: ToolResult, capped: ToolResult): ToolResult {
   if (raw.isError) return closeError(tool, raw);
   const data = raw.structuredContent ?? {};
   const next: NextStep = tidy(isNextStep(data.next) ? data.next : nextFor(tool, params, data));
-  const out: ToolResult = { content: [{ type: 'text', text: closeText(capped.content[0]?.text ?? '', next) }] };
+  const out: ToolResult = {
+    content: [{ type: 'text', text: closeText(capped.content[0]?.text ?? '', next, MAX_TEXT) }],
+  };
   if (capped.structuredContent) {
     const { next: _own, ...rest } = capped.structuredContent;
     out.structuredContent = { ...rest, next };
@@ -1033,8 +1040,11 @@ export async function callTool(
   ctx: ToolContext = {},
 ): Promise<ToolResult> {
   const a = args === undefined || args === null ? {} : args;
-  if (typeof a !== 'object' || Array.isArray(a))
-    return failure(typeof name === 'string' ? short(name, 40) : 'the tool', 'Arguments must be an object.');
+  if (typeof a !== 'object' || Array.isArray(a)) {
+    // The name is echoed in the closing line only when it is a tool of this server, never as the client wrote it.
+    const known = typeof name === 'string' && toolDefs().has(name) ? name : 'the tool';
+    return failure(known, 'Arguments must be an object.');
+  }
   const params = a as Record<string, unknown>;
   const def = typeof name === 'string' ? toolDefs().get(name) : undefined;
   if (!def) throw new RpcError(-32602, `Unknown tool: ${short(String(name), 60)}`);
