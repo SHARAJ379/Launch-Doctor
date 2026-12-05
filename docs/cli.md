@@ -6,7 +6,7 @@ Part of the [Launch Doctor](../README.md) documentation.
 ```
 npx launch-doctor [folder] [options]
 npx launch-doctor init [folder] [--hooks [--upgrade] | --monitor | --mcp]
-npx launch-doctor explain <n> [folder] [--demo]
+npx launch-doctor explain <n> [folder] [--demo] [--offline] [--domain <domain>]
 npx launch-doctor prompt <n> [folder] [--copy] [--demo]
 npx launch-doctor grades [folder] [--json]
 npx launch-doctor scan <url> [options]
@@ -41,6 +41,7 @@ npx launch-doctor hook <claude|cursor>
 | `--report` | off | Also write `.launchdoctor/report.md`: every finding explained (why it matters, how to confirm, how to fix, when it is a false alarm), each pointing to its fix prompt (`launch-doctor prompt N`) instead of copying it. No secret values are written. Not with `--demo`, `--changed` or `--staged` |
 | `--copy` | off | With `prompt <n>`, copy the fix prompt to the clipboard (with clip, pbcopy, wl-copy or xclip; without one, it prints the prompt and says so) |
 | `--no-banner` | off | Don't print the ASCII banner. It only shows on a full scan (a folder, `--demo` or `scan <url>`) in an interactive terminal at least 53 columns wide, and never with `--json`, `--ci`, `--sarif`, `--out`, `--changed`, `--staged` or `--pr-comment`, or when `CI` or `GITHUB_ACTIONS` is set |
+| `--` | | End of the options: what follows is the folder, even if its name starts with `-` |
 | `-h`, `--help` | | Show help |
 | `-v`, `--version` | | Show the version |
 | `init [folder]` | `.` | Create `.launchdoctorignore` and `.github/workflows/launch-doctor.yml` (never overwrites) |
@@ -48,13 +49,15 @@ npx launch-doctor hook <claude|cursor>
 | `init --hooks --upgrade` | `.` | Move the hooks `init --hooks` installed onto this version. Only the launch-doctor command changes; the lines are shown before they are written. Hooks installed without a version, and other hooks, are left alone |
 | `init --mcp` | `.` | Print the `claude mcp add` command and ready JSON for Cursor and Claude Desktop. Changes nothing |
 | `init --monitor` | `.` | Create `.github/workflows/launch-doctor-monitor.yml`, which re-checks the project every week (see [Scheduled monitoring](ci.md#scheduled-monitoring)). Never overwrites |
-| `explain <n> [folder]` | `.` | What finding n (a number from the report, or its id) means: why it matters, how to confirm it, how to fix it and when it is a false alarm. `--demo` for the sample app |
+| `explain <n> [folder]` | `.` | What finding n (a number from the report, or its id) means: why it matters, how to confirm it, how to fix it and when it is a false alarm. It scans exactly like the report and `prompt` do (so n is the same finding there; `--offline` and `--domain` work as for a scan). `--demo` for the sample app |
 | `prompt <n> [folder]` | `.` | Print fix prompt n: the numbers in the report and in `LAUNCH_FIXES.md`. Add `--copy` to put it on the clipboard, `--demo` for the sample app |
 | `grades [folder]` | `.` | Show the grades saved with `--record`, newest first (`--json` for the raw list) |
 | `hook <claude|cursor>` | | What the Claude Code and Cursor hooks run. Reads the tool's JSON from stdin; you don't run it yourself |
 | `scan <url>` | | Check your deployed site from the outside (see [Live site scan](live-scan.md)) |
 | `mcp [folder]` | `.` | Start an MCP server so AI coding tools can run checks themselves (see [MCP server](ai-tools.md#mcp-server)) |
 | `--no-db` | off | With `scan`, don't test Supabase tables with the public key found in the page |
+
+`--` ends the options, so a folder whose name starts with `-` can be given as `npx launch-doctor -- -my-app`. `--fail-on` only changes the exit code together with `--ci`; without it, a note on stderr says it was ignored. When the folder has no `package.json` (or similar) of its own but holds several projects, as a home folder or the Desktop does, the short report ends with a note naming them, because the grade mixes them; `--json` is unchanged.
 
 Category ids for `--only` and `--skip`: `secrets`, `database`, `access`, `payments`, `costs`, `email`, `monitoring`, `legal`, `first-impressions`. Skipped categories show as "skipped" and don't count toward the grade.
 

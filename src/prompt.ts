@@ -1,5 +1,6 @@
 import { spawnSync } from 'node:child_process';
-import { existsSync, readdirSync } from 'node:fs';
+import { type Dirent, existsSync, readdirSync } from 'node:fs';
+import { join, relative } from 'node:path';
 import { orderedFindings } from './fixes.js';
 import type { Finding, Report } from './types.js';
 
@@ -96,4 +97,64 @@ export function unsupportedLanguage(root: string, report: Report): { language: s
     if (marker) return { language, marker };
   }
   return null;
+}
+
+/** Folders that never hold a project of their own (or are too big to look through). */
+const NOT_PROJECTS = new Set([
+  'node_modules',
+  'dist',
+  'build',
+  'out',
+  'vendor',
+  'target',
+  'venv',
+  '__pycache__',
+  'AppData',
+  'Library',
+  'Applications',
+]);
+
+/**
+ * Folders below `root` (three levels at most) that hold a project of their own, when `root` itself has no project
+ * file. Run in a home folder or on the Desktop, a scan mixes them all into one grade. Null when `root` is a project,
+ * or when fewer than two are found. Only folder names are read, at most 2,000 folders.
+ */
+export function separateProjects(root: string): string[] | null {
+  if (SUPPORTED.some((f) => existsSync(join(root, f)))) return null;
+  const found: string[] = [];
+  let visited = 0;
+  const visit = (rel: string, depth: number): void => {
+    let entries: Dirent[];
+    try {
+      entries = readdirSync(join(root, rel), { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const e of entries) {
+      if (!e.isDirectory() || e.name.startsWith('.') || NOT_PROJECTS.has(e.name)) continue;
+      if (++visited > 2000 || found.length >= 20) return;
+      const child = rel ? `${rel}/${e.name}` : e.name;
+      if (SUPPORTED.some((f) => existsSync(join(root, child, f)))) found.push(child);
+      else if (depth < 2) visit(child, depth + 1);
+    }
+  };
+  visit('', 0);
+  return found.length >= 2 ? found.sort() : null;
+}
+
+/** The note under the report for separateProjects: what they are, and how to check one. */
+export function separateProjectsNote(root: string, projects: string[], cwd = process.cwd()): string {
+  const shown = projects.slice(0, 5);
+  const first = relative(cwd, join(root, projects[0]!)).replace(/\\/g, '/') || '.';
+  const folder = /^[\w./-]+$/.test(first) ? first : `"${first}"`;
+  return [
+    `  Note: this folder has no package.json (or similar) of its own, but ${projects.length} projects are inside it:`,
+    ...shown.map((p) => `    ${p}`),
+    ...(projects.length > shown.length ? [`    and ${projects.length - shown.length} more`] : []),
+    '  The grade above mixes them. To check one project, run Launch Doctor in its folder:',
+    `    cd ${folder}`,
+    '    npx launch-doctor',
+    '',
+    '',
+  ].join('\n');
 }
