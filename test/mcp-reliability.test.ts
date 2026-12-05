@@ -22,7 +22,12 @@ const text = (r: { content: { text: string }[] }) => r.content[0]!.text;
 const scanBody = { name: 'scan_project', arguments: {} };
 
 /** Valid values for the required arguments, so a test of one wrong argument reaches that check. */
-const REQUIRED_OK: Record<string, unknown> = { id: 'abcd1234', url: 'https://example.com', ref: 'abcd1234' };
+const REQUIRED_OK: Record<string, unknown> = {
+  id: 'abcd1234',
+  url: 'https://example.com',
+  ref: 'abcd1234',
+  since: 'session',
+};
 const WRONG_TYPE: Record<string, unknown> = { string: 123, boolean: 'yes', integer: 'many', array: 'not a list' };
 
 test('every tool answers bad arguments with a plain tool error, never a crash', async () => {

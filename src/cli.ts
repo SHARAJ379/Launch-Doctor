@@ -430,6 +430,7 @@ const MCP_HELP = `
     coverage          What the scan checked and could not see: categories, files, limits, blind spots
     verify_fix        Check that one fix worked: fixed, still there, moved, new problems, or could not check
     grade_path        What holds the grade down, and the fewest fixes that reach each better grade
+    compare           What changed since the first scan of the session, or since the last recorded grade
 
   ${bold('Set it up')}
     Claude Code    claude mcp add launch-doctor -- npx -y "${pinnedPackage()}" mcp

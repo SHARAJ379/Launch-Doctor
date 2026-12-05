@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { join } from 'node:path';
 import { CONFIG_FILE_MAX_BYTES, type ProjectContext, readAtRef } from './project.js';
 import { readRegularFile, writeRegularFile } from './safe-fs.js';
+import { stripControl } from './sanitize.js';
 import type { Finding, Report } from './types.js';
 
 export const BASELINE_FILE = '.launchdoctor-baseline.json';
@@ -79,6 +80,41 @@ export function loadBaseline(root: string, configFrom?: string): Set<string> | n
   try {
     const data = JSON.parse(raw) as Partial<BaselineFile>;
     return new Set((data.findings ?? []).map((e) => e.fingerprint).filter((f): f is string => typeof f === 'string'));
+  } catch {
+    return null;
+  }
+}
+
+/** One finding of the baseline file: its fingerprint, the rule id and the file. */
+export interface BaselineEntryInfo {
+  fingerprint: string;
+  id: string;
+  file?: string;
+}
+
+/**
+ * The entries of the project's baseline file (fingerprint, rule id and file), or null if there is none or it can't be
+ * read. The file is in a repository that may not be yours, so every field is checked, cut and cleaned. Read only.
+ */
+export function loadBaselineEntries(root: string): BaselineEntryInfo[] | null {
+  const raw = readRegularFile(join(root, BASELINE_FILE), CONFIG_FILE_MAX_BYTES);
+  if (raw === null) return null;
+  try {
+    const data = JSON.parse(raw) as { findings?: unknown };
+    if (!Array.isArray(data.findings)) return [];
+    const out: BaselineEntryInfo[] = [];
+    for (const e of data.findings.slice(0, 20_000)) {
+      if (!e || typeof e !== 'object') continue;
+      const { fingerprint, id, file } = e as Record<string, unknown>;
+      if (typeof fingerprint !== 'string' || typeof id !== 'string') continue;
+      if (fingerprint.length > 600 || id.length > 100) continue;
+      out.push({
+        fingerprint,
+        id: stripControl(id),
+        ...(typeof file === 'string' ? { file: stripControl(file).slice(0, 300) } : {}),
+      });
+    }
+    return out;
   } catch {
     return null;
   }
