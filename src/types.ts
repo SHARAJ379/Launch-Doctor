@@ -157,4 +157,9 @@ export interface Options {
   history?: { depth: number };
   /** Called before each category is checked, with its name (for a progress line). */
   onProgress?: (step: string) => void;
+  /**
+   * Awaited before the file walk and before each category. The MCP server uses it to let other messages through
+   * during a long scan and to stop a cancelled scan at the next category. It changes nothing that is found or graded.
+   */
+  checkpoint?: () => Promise<void> | void;
 }

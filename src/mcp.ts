@@ -2,6 +2,7 @@ import { realpathSync } from 'node:fs';
 import { isAbsolute, relative } from 'node:path';
 import { createInterface } from 'node:readline';
 import type { Readable, Writable } from 'node:stream';
+import { checkArgs, type ToolDef } from './args.js';
 import { shortWhere } from './checks/common.js';
 import {
   CoreError,
@@ -18,6 +19,7 @@ import {
 import { orderedFindings } from './fixes.js';
 import { describeEntry } from './grades.js';
 import { CHECKS } from './index.js';
+import { CancelledError, checkpoint, ledgerFor, sharedScan } from './ledger.js';
 import { runLiveScan } from './live.js';
 import { nestedReposNote } from './report.js';
 import { stripControl } from './sanitize.js';
@@ -42,10 +44,12 @@ const DEFAULT_PROTOCOL = '2025-06-18';
 export const MAX_LISTED = 25;
 /** The most text one tool result may hold, so a big app can't flood the model's context. */
 export const MAX_TEXT = 12_000;
+/** The most structured data (as JSON text) one tool result may hold. */
+export const MAX_STRUCTURED = 60_000;
 
 interface RpcMessage {
   jsonrpc?: unknown;
-  id?: string | number | null;
+  id?: unknown;
   method?: unknown;
   params?: unknown;
 }
@@ -54,6 +58,14 @@ interface ToolResult {
   content: { type: 'text'; text: string }[];
   structuredContent?: Record<string, unknown>;
   isError?: boolean;
+}
+
+/** What a tool call may be given besides its arguments. */
+export interface ToolContext {
+  /** Aborted when the client cancels the request. */
+  signal?: AbortSignal;
+  /** The scan function: replaced in tests (to count scans, or to hand back a made-up report). */
+  scan?: typeof scan;
 }
 
 class RpcError extends Error {
@@ -67,6 +79,9 @@ class RpcError extends Error {
 
 const UNKNOWN_METHOD = Symbol('unknown method');
 
+/** Text from a caller, cut and cleaned, for an error message. */
+const short = (text: string, max = 100): string => stripControl(text.length > max ? `${text.slice(0, max)}...` : text);
+
 const PATH_PROP = {
   type: 'string',
   description: 'Project folder inside the folder the server started in (the default). Paths outside it are refused.',
@@ -78,7 +93,7 @@ const ID_PROP = {
 const READ_ONLY = { readOnlyHint: true, idempotentHint: true, openWorldHint: false };
 
 /** The tools this server offers, with JSON Schemas for their arguments. */
-export function mcpTools() {
+export function mcpTools(): ToolDef[] {
   const categories = CHECKS.map((c) => c.id);
   return [
     {
@@ -199,6 +214,13 @@ export function mcpTools() {
   ];
 }
 
+let toolTable: Map<string, ToolDef> | undefined;
+/** The tool definitions by name (built once). */
+function toolDefs(): Map<string, ToolDef> {
+  toolTable ??= new Map(mcpTools().map((t) => [t.name, t]));
+  return toolTable;
+}
+
 // ---------- tool results ----------
 
 /** Text for the model: control characters removed, and cut at MAX_TEXT with a note. */
@@ -213,7 +235,18 @@ function result(text: string, data: Record<string, unknown>): ToolResult {
 }
 
 function toolError(message: string): ToolResult {
-  return { content: [{ type: 'text', text: stripControl(message) }], isError: true };
+  return { content: [{ type: 'text', text: stripControl(message).slice(0, 1000) }], isError: true };
+}
+
+/**
+ * A result whose structured data is too big to send keeps its text and loses the data, with a note saying so.
+ * Text is capped by capText, so the whole result is bounded.
+ */
+export function capStructured(r: ToolResult): ToolResult {
+  if (!r.structuredContent || JSON.stringify(r.structuredContent).length <= MAX_STRUCTURED) return r;
+  const { structuredContent: _tooBig, ...rest } = r;
+  const text = `${r.content[0]?.text ?? ''}\n(The structured data was too large to send. Ask for less, for example one finding at a time.)`;
+  return { ...rest, content: [{ type: 'text', text: capText(text) }] };
 }
 
 /** One line per finding: no fix prompt and no long explanation, so the list stays small. */
@@ -283,23 +316,6 @@ export function scanResult(report: Report, includeBaseline = false, extra: strin
   });
 }
 
-const isStringArray = (v: unknown): v is string[] => Array.isArray(v) && v.every((x) => typeof x === 'string');
-
-/** Checks the arguments by hand (no schema library), so a bad call gets a message the model can act on. */
-function badArgs(
-  args: Record<string, unknown>,
-  shape: Record<string, 'string' | 'boolean' | 'string[]'>,
-): string | null {
-  for (const key of Object.keys(args)) if (!(key in shape)) return `Unknown argument "${key}".`;
-  for (const [key, type] of Object.entries(shape)) {
-    const v = args[key];
-    if (v === undefined) continue;
-    const ok = type === 'string[]' ? isStringArray(v) : typeof v === type;
-    if (!ok) return `"${key}" must be ${type === 'string[]' ? 'a list of strings' : `a ${type}`}.`;
-  }
-  return null;
-}
-
 /** The project folder for a call: the server's folder, or a folder inside it. Never outside. */
 function rootFor(args: Record<string, unknown>, cwd: string): string {
   const base = projectRoot(cwd);
@@ -309,60 +325,56 @@ function rootFor(args: Record<string, unknown>, cwd: string): string {
   // normalizeRelative compares the paths as text. A link inside the folder (a symlink, or a junction on Windows)
   // could still lead outside it, so the real paths are compared too.
   const rel = relative(realpathSync.native(base), realpathSync.native(root));
-  if (rel.startsWith('..') || isAbsolute(rel)) throw new CoreError('usage', `${path} is outside the project folder`);
+  if (rel.startsWith('..') || isAbsolute(rel))
+    throw new CoreError('usage', `${short(path)} is outside the project folder`);
   return root;
 }
 
 /**
- * The last full scan of each folder, so explain_finding, fix_prompt and rescan can find an id without scanning again.
- * Only kept for this server process. An id or number that isn't in it gets a fresh scan; rescan doesn't change it, so
- * numbers keep meaning what the last scan_project said.
+ * A scan of a folder. Calls that ask for the same scan while one is running share it, and every finished scan goes
+ * into the folder's ledger (src/ledger.ts). Only a scan without `only` or `skip` becomes the one that the ids and
+ * numbers of explain_finding, fix_prompt and rescan refer to, so numbers keep meaning what the last scan_project said;
+ * `rescan` does not change it.
  */
-const lastScans = new Map<string, Report>();
-
-async function fullScan(root: string, args: Record<string, unknown> = {}): Promise<Report> {
-  const report = await scan({
-    root,
-    offline: true,
-    only: args.only as string[] | undefined,
-    skip: args.skip as string[] | undefined,
-    history: args.history === true,
-  });
-  if (!args.only && !args.skip) lastScans.set(root, report);
-  return report;
+async function fullScan(root: string, args: Record<string, unknown>, ctx: ToolContext): Promise<Report> {
+  const only = args.only as string[] | undefined;
+  const skip = args.skip as string[] | undefined;
+  const history = args.history === true;
+  const key = `${root}\n${JSON.stringify([only ?? null, skip ?? null, history])}`;
+  const run = ctx.scan ?? scan;
+  return sharedScan(
+    key,
+    async (signal) => {
+      const report = await run({ root, offline: true, only, skip, history, checkpoint: () => checkpoint(signal) });
+      const ledger = ledgerFor(root);
+      ledger.record(report, !only && !skip && !history);
+      if (!only && !skip) ledger.lastShown = report;
+      return report;
+    },
+    ctx.signal,
+  );
 }
 
 /** A finding by id or number: from the last scan if it is there, otherwise from a fresh one. */
-async function lookup(root: string, id: string): Promise<{ report: Report; finding: Finding }> {
-  for (const report of [lastScans.get(root), undefined]) {
-    const r = report ?? (await fullScan(root));
+async function lookup(root: string, id: string, ctx: ToolContext): Promise<{ report: Report; finding: Finding }> {
+  for (const report of [ledgerFor(root).lastShown, undefined]) {
+    const r = report ?? (await fullScan(root, {}, ctx));
     const finding = findFinding(r, id);
     if (finding) return { report: r, finding };
     if (!report) break;
   }
-  throw new CoreError('usage', `No finding with id ${id}. Run scan_project to get the current ids.`);
+  throw new CoreError('usage', `No finding with id ${short(id, 40)}. Run scan_project to get the current ids.`);
 }
 
-async function scanProject(args: Record<string, unknown>, cwd: string): Promise<ToolResult> {
-  const problem = badArgs(args, {
-    path: 'string',
-    only: 'string[]',
-    skip: 'string[]',
-    offline: 'boolean',
-    history: 'boolean',
-    includeBaseline: 'boolean',
-  });
-  if (problem) return toolError(problem);
+async function scanProject(args: Record<string, unknown>, cwd: string, ctx: ToolContext): Promise<ToolResult> {
   const root = rootFor(args, cwd);
-  const report = await fullScan(root, args);
+  const report = await fullScan(root, args, ctx);
   if (report.filesScanned === 0) return toolError(`No project files found in ${root}.`);
   return scanResult(report, args.includeBaseline === true);
 }
 
-async function explainFinding(args: Record<string, unknown>, cwd: string): Promise<ToolResult> {
-  const problem = badArgs(args, { id: 'string', path: 'string' });
-  if (problem) return toolError(problem);
-  const { report, finding } = await lookup(rootFor(args, cwd), args.id as string);
+async function explainFinding(args: Record<string, unknown>, cwd: string, ctx: ToolContext): Promise<ToolResult> {
+  const { report, finding } = await lookup(rootFor(args, cwd), args.id as string, ctx);
   const d = findingDetails(report, finding);
   const e = d.explanation;
   const where = d.file ? shortWhere({ file: d.file, line: d.line }) : 'the whole project';
@@ -385,10 +397,8 @@ async function explainFinding(args: Record<string, unknown>, cwd: string): Promi
   return result(lines.join('\n'), { ...d });
 }
 
-async function fixPrompt(args: Record<string, unknown>, cwd: string): Promise<ToolResult> {
-  const problem = badArgs(args, { id: 'string', path: 'string' });
-  if (problem) return toolError(problem);
-  const { report, finding } = await lookup(rootFor(args, cwd), args.id as string);
+async function fixPrompt(args: Record<string, unknown>, cwd: string, ctx: ToolContext): Promise<ToolResult> {
+  const { report, finding } = await lookup(rootFor(args, cwd), args.id as string, ctx);
   const d = findingDetails(report, finding);
   return result(
     `Fix prompt ${d.number} (${d.title}, id ${d.ref}):\n\n${finding.fixPrompt}\n\nThen call rescan with ids ["${d.ref}"].`,
@@ -402,17 +412,16 @@ async function fixPrompt(args: Record<string, unknown>, cwd: string): Promise<To
   );
 }
 
-async function rescanTool(args: Record<string, unknown>, cwd: string): Promise<ToolResult> {
-  const problem = badArgs(args, { path: 'string', ids: 'string[]', paths: 'string[]' });
-  if (problem) return toolError(problem);
+async function rescanTool(args: Record<string, unknown>, cwd: string, ctx: ToolContext): Promise<ToolResult> {
   const root = rootFor(args, cwd);
   const ids = (args.ids as string[] | undefined) ?? [];
   // Numbers are positions in the last scan: turn them into ids first.
-  const previous = lastScans.get(root) ?? (ids.length ? await fullScan(root) : undefined);
+  const previous = ledgerFor(root).lastShown ?? (ids.length ? await fullScan(root, {}, ctx) : undefined);
   const refs = ids.map((id) => (previous ? (findFinding(previous, id)?.ref ?? id) : id));
   const { report, files, fixed } = await rescan({
     root,
     offline: true,
+    checkpoint: () => checkpoint(ctx.signal),
     ...(refs.length ? { refs, previous } : {}),
     ...(args.paths ? { paths: args.paths as string[] } : {}),
   });
@@ -430,8 +439,6 @@ async function rescanTool(args: Record<string, unknown>, cwd: string): Promise<T
 }
 
 function gradesTool(args: Record<string, unknown>, cwd: string): ToolResult {
-  const problem = badArgs(args, { path: 'string' });
-  if (problem) return toolError(problem);
   const entries = gradeHistory(rootFor(args, cwd)).slice().reverse();
   const text = entries.length
     ? entries
@@ -443,8 +450,6 @@ function gradesTool(args: Record<string, unknown>, cwd: string): ToolResult {
 }
 
 async function scanUrl(args: Record<string, unknown>): Promise<ToolResult> {
-  const problem = badArgs(args, { url: 'string', skipDatabase: 'boolean' });
-  if (problem) return toolError(problem);
   if (typeof args.url !== 'string' || !args.url.trim())
     return toolError('"url" is required, for example https://myapp.com.');
   // An AI tool decides what to scan here, and a prompt injection could aim it at your network, so only public
@@ -459,26 +464,54 @@ function listChecks(): ToolResult {
   return result(text, { categories });
 }
 
-/** Run one tool. Unknown tool names are a protocol error; bad arguments are a tool error the model can fix. */
-export async function callTool(name: unknown, args: unknown, cwd = process.cwd()): Promise<ToolResult> {
+/**
+ * What to tell the model about an error. A usage error (a folder that isn't there, an id that doesn't exist) is
+ * shown as it is. A program error or a failed file operation is shown with a prefix, so it is clear that it isn't
+ * something the model did wrong.
+ */
+function describeError(err: unknown): string {
+  if (err instanceof CancelledError) return err.message;
+  const e = err as { message?: unknown; code?: unknown } | null;
+  const message = typeof e?.message === 'string' ? e.message : String(err);
+  const unexpected =
+    err instanceof TypeError ||
+    err instanceof RangeError ||
+    err instanceof ReferenceError ||
+    err instanceof SyntaxError ||
+    (typeof e?.code === 'string' && /^E[A-Z]+$/.test(e.code));
+  return unexpected ? `Launch Doctor hit an unexpected problem: ${message}` : message;
+}
+
+/**
+ * Run one tool. An unknown tool name is a protocol error; anything wrong with the arguments, the folder or the ids is
+ * a tool error with a plain message the model can fix. Nothing a tool throws escapes as a protocol error.
+ */
+export async function callTool(
+  name: unknown,
+  args: unknown,
+  cwd = process.cwd(),
+  ctx: ToolContext = {},
+): Promise<ToolResult> {
   const a = args === undefined || args === null ? {} : args;
   if (typeof a !== 'object' || Array.isArray(a)) return toolError('Arguments must be an object.');
   const params = a as Record<string, unknown>;
+  const def = typeof name === 'string' ? toolDefs().get(name) : undefined;
+  if (!def) throw new RpcError(-32602, `Unknown tool: ${short(String(name), 60)}`);
+  const problem = checkArgs(def.inputSchema, params);
+  if (problem) return toolError(problem);
   const tools: Record<string, () => Promise<ToolResult> | ToolResult> = {
-    scan_project: () => scanProject(params, cwd),
-    explain_finding: () => explainFinding(params, cwd),
-    fix_prompt: () => fixPrompt(params, cwd),
-    rescan: () => rescanTool(params, cwd),
+    scan_project: () => scanProject(params, cwd, ctx),
+    explain_finding: () => explainFinding(params, cwd, ctx),
+    fix_prompt: () => fixPrompt(params, cwd, ctx),
+    rescan: () => rescanTool(params, cwd, ctx),
     grade_history: () => gradesTool(params, cwd),
     scan_url: () => scanUrl(params),
     list_checks: () => listChecks(),
   };
-  const run = typeof name === 'string' && Object.hasOwn(tools, name) ? tools[name] : undefined;
-  if (!run) throw new RpcError(-32602, `Unknown tool: ${String(name)}`);
   try {
-    return await run();
+    return capStructured(await tools[def.name]!());
   } catch (err) {
-    return toolError((err as Error).message);
+    return toolError(describeError(err));
   }
 }
 
@@ -498,7 +531,12 @@ function negotiate(params: Record<string, unknown>) {
   };
 }
 
-async function dispatch(method: string, params: Record<string, unknown>, cwd: string): Promise<unknown> {
+async function dispatch(
+  method: string,
+  params: Record<string, unknown>,
+  cwd: string,
+  signal: AbortSignal | undefined,
+): Promise<unknown> {
   switch (method) {
     case 'initialize':
       return negotiate(params);
@@ -507,7 +545,7 @@ async function dispatch(method: string, params: Record<string, unknown>, cwd: st
     case 'tools/list':
       return { tools: mcpTools() };
     case 'tools/call':
-      return callTool(params.name, params.arguments, cwd);
+      return callTool(params.name, params.arguments, cwd, { signal });
     default:
       return UNKNOWN_METHOD;
   }
@@ -519,36 +557,68 @@ const rpcError = (id: string | number | null, code: number, message: string) => 
   error: { code, message },
 });
 
-async function handleOne(msg: unknown, cwd: string): Promise<object | null> {
+/** A request id must be a string or a number. */
+const validId = (id: unknown): id is string | number =>
+  typeof id === 'string' || (typeof id === 'number' && Number.isFinite(id));
+
+/**
+ * The requests being worked on for one client, so `notifications/cancelled` can stop one. The answer to a cancelled
+ * request is not sent. A scan can only stop at its next checkpoint (its file walk can't be interrupted).
+ */
+export class McpSession {
+  readonly inFlight = new Map<string, AbortController>();
+
+  static key(id: string | number): string {
+    return `${typeof id}:${id}`;
+  }
+
+  cancel(requestId: unknown): void {
+    if (validId(requestId)) this.inFlight.get(McpSession.key(requestId))?.abort();
+  }
+}
+
+async function handleOne(msg: unknown, cwd: string, session?: McpSession): Promise<object | null> {
   if (!msg || typeof msg !== 'object' || Array.isArray(msg)) return rpcError(null, -32600, 'Invalid Request');
   const { id, method, params } = msg as RpcMessage;
   // A message without an id is a notification (like notifications/initialized): never answered.
   const notification = id === undefined;
-  const replyId = id ?? null;
+  if (!notification && !validId(id)) return rpcError(null, -32600, 'Invalid Request');
+  const replyId = notification ? null : (id as string | number);
   if (typeof method !== 'string') return notification ? null : rpcError(replyId, -32600, 'Invalid Request');
   if (params !== undefined && (typeof params !== 'object' || params === null)) {
     return notification ? null : rpcError(replyId, -32602, 'params must be an object');
   }
+  const p = (params ?? {}) as Record<string, unknown>;
+  if (notification) {
+    if (method === 'notifications/cancelled') session?.cancel(p.requestId);
+    return null;
+  }
+  // The client may not cancel initialize, so it gets no controller.
+  const controller = method === 'initialize' ? undefined : new AbortController();
+  const key = McpSession.key(replyId as string | number);
+  if (controller) session?.inFlight.set(key, controller);
   try {
-    const result = await dispatch(method, (params ?? {}) as Record<string, unknown>, cwd);
-    if (notification) return null;
-    if (result === UNKNOWN_METHOD) return rpcError(replyId, -32601, `Method not found: ${method}`);
+    const result = await dispatch(method, p, cwd, controller?.signal);
+    if (controller?.signal.aborted) return null;
+    if (result === UNKNOWN_METHOD) return rpcError(replyId, -32601, `Method not found: ${short(method)}`);
     return { jsonrpc: '2.0', id: replyId, result };
   } catch (err) {
-    if (notification) return null;
+    if (controller?.signal.aborted) return null;
     if (err instanceof RpcError) return rpcError(replyId, err.code, err.message);
-    return rpcError(replyId, -32603, `Internal error: ${(err as Error).message}`);
+    return rpcError(replyId, -32603, `Internal error: ${short(String((err as Error)?.message ?? err), 200)}`);
+  } finally {
+    if (controller && session?.inFlight.get(key) === controller) session.inFlight.delete(key);
   }
 }
 
 /** Handle one parsed message (or a batch). Returns what to send back, or null for nothing. */
-export async function handleMessage(msg: unknown, cwd = process.cwd()): Promise<object | null> {
+export async function handleMessage(msg: unknown, cwd = process.cwd(), session?: McpSession): Promise<object | null> {
   if (Array.isArray(msg)) {
     if (!msg.length) return rpcError(null, -32600, 'Invalid Request');
-    const replies = (await Promise.all(msg.map((m) => handleOne(m, cwd)))).filter((r) => r !== null);
+    const replies = (await Promise.all(msg.map((m) => handleOne(m, cwd, session)))).filter((r) => r !== null);
     return replies.length ? replies : null;
   }
-  return handleOne(msg, cwd);
+  return handleOne(msg, cwd, session);
 }
 
 /** Serve MCP on stdin/stdout until stdin closes. */
@@ -559,7 +629,10 @@ export function runMcpServer(
 ): Promise<void> {
   const send = (msg: object) => output.write(`${JSON.stringify(msg)}\n`);
   const lines = createInterface({ input, crlfDelay: Number.POSITIVE_INFINITY });
+  const session = new McpSession();
   const pending = new Set<Promise<void>>();
+  // If the client has gone away there is nobody to answer: stop quietly instead of crashing on a closed pipe.
+  output.on('error', () => lines.close());
   lines.on('line', (line) => {
     if (!line.trim()) return;
     let msg: unknown;
@@ -569,9 +642,11 @@ export function runMcpServer(
       send(rpcError(null, -32700, 'Parse error'));
       return;
     }
-    const job = handleMessage(msg, cwd).then((reply) => {
-      if (reply) send(reply);
-    });
+    const job = handleMessage(msg, cwd, session)
+      .then((reply) => {
+        if (reply) send(reply);
+      })
+      .catch(() => undefined);
     pending.add(job);
     void job.finally(() => pending.delete(job));
   });

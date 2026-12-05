@@ -63,6 +63,7 @@ export async function runDoctor(root: string, options: Options = {}): Promise<Re
   // Reporting on a few files is for quick checks, so it never waits for DNS.
   if (options.onlyFiles) options = { ...options, offline: true };
   const only = options.onlyFiles ? new Set(options.onlyFiles) : null;
+  await options.checkpoint?.();
   const ctx = new ProjectContext(root, options);
   const categories: CategoryResult[] = [];
   let ignored = 0;
@@ -81,6 +82,7 @@ export async function runDoctor(root: string, options: Options = {}): Promise<Re
       });
       continue;
     }
+    await options.checkpoint?.();
     options.onProgress?.(check.name);
     let out: CheckOutput;
     try {

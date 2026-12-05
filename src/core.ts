@@ -39,6 +39,8 @@ export interface ScanRequest {
   /** Report only on these files (relative paths with "/"). */
   onlyFiles?: string[];
   onProgress?: (step: string) => void;
+  /** Awaited before the file walk and before each category (see Options.checkpoint). */
+  checkpoint?: () => Promise<void> | void;
 }
 
 /** The folder, resolved, or a CoreError when it isn't a folder. */
@@ -61,6 +63,7 @@ export async function scan(req: ScanRequest): Promise<Report> {
     configFrom: req.configFrom,
     onlyFiles: req.onlyFiles,
     onProgress: req.onProgress,
+    checkpoint: req.checkpoint,
     ...(depth ? { history: { depth } } : {}),
   };
   return runDoctor(root, options);
