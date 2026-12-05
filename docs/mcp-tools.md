@@ -2,7 +2,7 @@
 
 Part of the [Launch Doctor](../README.md) documentation.
 
-**Status: plan, not built. Written on 5 December 2026, for review before any code.** Section 2 describes the seven tools that exist in 0.4.4 as the code does today. Everything from section 3 on is a proposal: no tool, prompt or field described there exists yet, and nothing in this document is a promise about the released package until the release notes say so.
+**Status: built for 0.4.5. This page was written on 5 December 2026 as a plan, reviewed, and then implemented; it is kept as the design record.** Section 2 describes the seven tools of 0.4.4 as they were. Sections 3 to 7 describe the design that 0.4.5 implements, and the last section lists where the code differs from it. The behaviour of the released tools is described in [ai-tools.md](ai-tools.md#mcp-server).
 
 The goal of 0.4.5 is to turn the MCP server from "scan, then fix one finding" into a fix workflow: a plan that groups findings by root cause and orders the work, a way to see what a fix would do to the grade, a check that a fix really worked, a comparison with earlier scans, a paged list, and an honest statement of what was and was not checked. The server stays read-only: the AI tool makes the changes with its own editing tools.
 
@@ -476,3 +476,12 @@ Each has a default, which is what the plan above assumes. Saying "go" without ch
 ## 11. How this fits the roadmap
 
 [roadmap.md](roadmap.md) says no new features before 0.5.0 except the quick wins. This work is a feature, started because the maintainer asked for 0.4.5, so it is an exception to that rule and the roadmap should say so when it ships. It does not touch the 0.5.0 engine plan: no rule changes what it finds, the grade formula is not touched, and the only changes in detection code are two new optional fields and a few counters in the file walk, which the corpus gate checks. [architecture.md, section 4](architecture.md#4-what-must-not-change) allows new MCP tools and new `--json` fields; it forbids changing the existing tool names and argument schemas, which this plan keeps (the existing seven only gain the shared checker, which keeps their messages).
+
+## 12. Where the code differs from this plan
+
+- **The MCP inspector was not run.** It is a separate npm package, so it would be a new dependency, and it is not available offline here. The conformance check is the protocol and fuzz tests of section 7 (`test/mcp-fuzz.test.ts`, `test/mcp-reliability.test.ts`).
+- **The counters of 3.3 are named after what the walk can tell:** `skipped` has `tooLarge`, `notText` (images and other binaries, minified files, source maps and lock files are one count, because the walk tells them apart only by file type), `special`, `ignoredByFile`, `pastByteLimit` and `unreadable`. Files past the 20,000-file limit are not counted one by one: the walk stops there and `truncated` says so.
+- **`compare` with `since: "recorded"` and only a baseline file** has no `base` (there is no recorded grade), and says which files it used in `sources`.
+- **`verify_fix` for a finding that has no file** (a project-wide finding) does not ask which file was read, because there is none; the other two proofs (the check ran, the finding is not silenced) still apply.
+- **A scan made by `verify_fix`** never replaces the scan that the numbers of `explain_finding` and `fix_prompt` refer to, so the numbers a person was shown do not change under them.
+- **The tool descriptions are written to be told apart** (section 6): `rescan` says it can miss a problem that moved, and points to `verify_fix`.

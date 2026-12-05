@@ -16,6 +16,8 @@ This page lists what comes after the 0.5.0 engine rewrite. The rewrite itself (a
 4. **Quick wins**, below. Small items that may run before 0.5.0 is merged, each in its own pull request, because they do not depend on the new engine. Done: they ship in 0.4.2.
 5. **M1 to M15**, below. M1 starts only after 0.5.0 is merged and the maintainer says go.
 
+**An exception that happened: 0.4.5.** At the maintainer's request, the MCP server became a fix-workflow engine (six new tools, two prompts; see [mcp-tools.md](mcp-tools.md)) before 0.5.0. It touches no detection rule and no grade: the only changes in detection code are two optional report fields and counters in the file walk, checked by the corpus gate.
+
 | Milestone | What it adds |
 | --------- | ------------ |
 | Quick wins | Key rotation guidance, consequence-first titles, a clear message on old Node, `init --hooks --upgrade`, a shorter README |
