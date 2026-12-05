@@ -1,3 +1,5 @@
+import { realpathSync } from 'node:fs';
+import { isAbsolute, relative } from 'node:path';
 import { createInterface } from 'node:readline';
 import type { Readable, Writable } from 'node:stream';
 import { shortWhere } from './checks/common.js';
@@ -303,12 +305,18 @@ function rootFor(args: Record<string, unknown>, cwd: string): string {
   const base = projectRoot(cwd);
   const path = args.path as string | undefined;
   if (!path || path === '.') return base;
-  return projectRoot(`${base}/${normalizeRelative(base, path)}`);
+  const root = projectRoot(`${base}/${normalizeRelative(base, path)}`);
+  // normalizeRelative compares the paths as text. A link inside the folder (a symlink, or a junction on Windows)
+  // could still lead outside it, so the real paths are compared too.
+  const rel = relative(realpathSync.native(base), realpathSync.native(root));
+  if (rel.startsWith('..') || isAbsolute(rel)) throw new CoreError('usage', `${path} is outside the project folder`);
+  return root;
 }
 
 /**
  * The last full scan of each folder, so explain_finding, fix_prompt and rescan can find an id without scanning again.
- * Only kept for this server process; a finding whose file changed since then gets a fresh scan.
+ * Only kept for this server process. An id or number that isn't in it gets a fresh scan; rescan doesn't change it, so
+ * numbers keep meaning what the last scan_project said.
  */
 const lastScans = new Map<string, Report>();
 
