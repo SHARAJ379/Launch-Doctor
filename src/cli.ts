@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-import { appendFileSync, existsSync, mkdirSync, statSync } from 'node:fs';
-import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
+import { appendFileSync, existsSync, statSync } from 'node:fs';
+import { isAbsolute, join, relative, resolve } from 'node:path';
 import { shouldShowBanner } from './banner.js';
 import { applyBaseline, BASELINE_FILE, loadBaseline, writeBaseline } from './baseline.js';
 import type { ChangeMode } from './changed.js';
@@ -42,7 +42,7 @@ import { assertConfigRef } from './project.js';
 import { copyToClipboard, unsupportedLanguage } from './prompt.js';
 import { bold, dim, renderReport, wrap } from './report.js';
 import { REPORT_FILE, renderReportMd } from './report-md.js';
-import { writeRegularFile } from './safe-fs.js';
+import { writeInside, writeRegularFile } from './safe-fs.js';
 import { renderSarif } from './sarif.js';
 import { renderEmptyFolder, renderOtherLanguage, renderShortReport } from './short-report.js';
 import { renderStepSummary } from './summary.js';
@@ -719,7 +719,14 @@ async function explain(argv: string[]): Promise<void> {
 }
 
 async function main(): Promise<void> {
-  if (process.argv[2] === 'init') return init(process.argv.slice(3));
+  if (process.argv[2] === 'init') {
+    // A file init can't write (a read-only folder, a file where a folder should be) is explained, not a crash.
+    try {
+      return init(process.argv.slice(3));
+    } catch (err) {
+      fail(`init couldn't write its files: ${(err as Error).message}`);
+    }
+  }
   if (process.argv[2] === 'scan') return scan(process.argv.slice(3));
   if (process.argv[2] === 'mcp') return mcp(process.argv.slice(3));
   if (process.argv[2] === 'hook') return hook(process.argv.slice(3));
@@ -874,8 +881,8 @@ async function main(): Promise<void> {
   if (args.report) {
     const path = join(root, REPORT_FILE);
     try {
-      mkdirSync(dirname(path), { recursive: true });
-      writeRegularFile(path, renderReportMd(report, { target: args.path ? ` ${shellArg(args.path)}` : '' }));
+      // Never through a .launchdoctor that is a link to another folder: writeInside refuses one.
+      writeInside(root, REPORT_FILE, renderReportMd(report, { target: args.path ? ` ${shellArg(args.path)}` : '' }));
       const rel = relative(process.cwd(), path);
       reportFile = rel && !rel.startsWith('..') ? rel.replace(/\\/g, '/') : path;
     } catch (err) {

@@ -2,7 +2,7 @@ import { chmodSync, mkdirSync, realpathSync } from 'node:fs';
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { gitHooksDir } from './git.js';
 import { CONFIG_FILE_MAX_BYTES, findGitRoot } from './project.js';
-import { entryKind, readRegularFile, writeRegularFile } from './safe-fs.js';
+import { entryKind, readRegularFile, writeInside, writeRegularFile } from './safe-fs.js';
 import { version } from './version.js';
 
 export interface HookSetupResult {
@@ -51,9 +51,17 @@ function readJson(path: string): Json | null | 'invalid' | 'special' {
 
 const SPECIAL = 'it is a link or a special file, not a regular file, so it was left alone';
 
-function writeJson(path: string, data: Json): void {
-  mkdirSync(dirname(path), { recursive: true });
-  writeRegularFile(path, `${JSON.stringify(data, null, 2)}\n`);
+/**
+ * Write `rel` inside `root`. Returns why it was left alone instead, when its folder is a link (a .claude pointing to
+ * ~/.claude, say) or it can't be written: the hook is reported as skipped, and the other hooks are still set up.
+ */
+function writeJson(root: string, rel: string, data: Json): string | null {
+  try {
+    writeInside(root, rel, `${JSON.stringify(data, null, 2)}\n`);
+    return null;
+  } catch (err) {
+    return (err as Error).message;
+  }
 }
 
 /**
@@ -83,7 +91,8 @@ function setupClaude(root: string, result: HookSetupResult): void {
     return void result.skipped.push([rel, '"hooks.PostToolUse" has an unexpected shape, so it was left alone']);
   if (hasOurCommand(post, 'claude')) return void result.skipped.push([rel, 'already set up']);
   post.push({ matcher: 'Write|Edit|MultiEdit', hooks: [{ type: 'command', command: claudeCommand(), timeout: 60 }] });
-  writeJson(path, { ...data, hooks: { ...hooks, PostToolUse: post } });
+  const failed = writeJson(root, rel, { ...data, hooks: { ...hooks, PostToolUse: post } });
+  if (failed) return void result.skipped.push([rel, failed]);
   (settings === null ? result.created : result.updated).push(rel);
 }
 
@@ -103,7 +112,8 @@ function setupCursor(root: string, result: HookSetupResult): void {
     return void result.skipped.push([rel, '"hooks.stop" has an unexpected shape, so it was left alone']);
   if (hasOurCommand(stop, 'cursor')) return void result.skipped.push([rel, 'already set up']);
   stop.push({ command: cursorCommand(), timeout: 60 });
-  writeJson(path, { version: 1, ...data, hooks: { ...hooks, stop } });
+  const failed = writeJson(root, rel, { version: 1, ...data, hooks: { ...hooks, stop } });
+  if (failed) return void result.skipped.push([rel, failed]);
   (config === null ? result.created : result.updated).push(rel);
 }
 

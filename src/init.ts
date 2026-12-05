@@ -1,7 +1,7 @@
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { CONFIG_FILE_MAX_BYTES } from './project.js';
-import { entryKind, readRegularFile, writeRegularFile } from './safe-fs.js';
+import { entryKind, pathInside, readRegularFile, writeRegularFile } from './safe-fs.js';
 import { version } from './version.js';
 
 /** The same workflow as the README's "CI integration" example. */
@@ -166,13 +166,13 @@ export function runInit(root: string, { monitor = false } = {}): InitResult {
       ];
   const result: InitResult = { created: [], skipped: [] };
   for (const [rel, content] of files) {
-    const full = join(root, rel);
-    if (existsSync(full)) {
+    // A link or a special file in the file's place counts as already there: it is never written through.
+    if (entryKind(join(root, rel)) !== 'missing') {
       result.skipped.push(rel);
       continue;
     }
-    mkdirSync(dirname(full), { recursive: true });
-    writeFileSync(full, content, { flag: 'wx' });
+    // pathInside makes the folders, and refuses one that is a link (a .github pointing to another folder).
+    writeFileSync(pathInside(root, rel), content, { flag: 'wx' });
     result.created.push(rel);
   }
   return result;
