@@ -41,10 +41,20 @@ test('the demo report matches the snapshot (UPDATE_SNAPSHOTS=1 rewrites it)', as
   assert.equal(text, readFileSync(SNAPSHOT, 'utf8').replace(/\r\n/g, '\n'));
 });
 
-test('the short report fits in 80 columns and has no colour without a terminal', async () => {
-  const text = renderShortReport(await demoReport(), { target: ' --demo', demo: true });
-  assert.equal(text, plain(text));
-  for (const line of text.split('\n')) assert.ok([...line].length <= 80, `too wide: ${line}`);
+test('the short report fits in 80 columns and has no colour without a terminal', () => {
+  // In a child process with stdout a pipe and no colour settings, so nothing on this machine decides: colour is chosen
+  // once, when src/report.ts is loaded, and node --test passes FORCE_COLOR to test files when it runs in a terminal.
+  const env = { ...process.env };
+  for (const name of ['FORCE_COLOR', 'CLICOLOR_FORCE', 'NO_COLOR']) delete env[name];
+  const r = spawnSync(process.execPath, [CLI, '--demo'], {
+    encoding: 'utf8',
+    env,
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  assert.equal(r.status, 0, r.stderr);
+  assert.ok(r.stdout.includes('FIX THESE FIRST'), r.stdout);
+  assert.equal(r.stdout, plain(r.stdout), 'colour codes in output that is not a terminal');
+  for (const line of r.stdout.split('\n')) assert.ok([...line].length <= 80, `too wide: ${line}`);
 });
 
 /** The numbers each part of the short report shows, read back from the text. */
