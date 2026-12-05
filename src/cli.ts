@@ -425,6 +425,7 @@ const MCP_HELP = `
     grade_history     The grades saved with --record
     scan_url          Check a deployed site from the outside (the only tool that uses the network)
     list_checks       List the categories and finding ids
+    list_findings     Every finding, a page at a time (ids, titles, file:line, severity)
 
   ${bold('Set it up')}
     Claude Code    claude mcp add launch-doctor -- npx -y "${pinnedPackage()}" mcp

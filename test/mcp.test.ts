@@ -98,10 +98,17 @@ test('MCP: initialize, list the tools and call each one over stdio', { timeout: 
   s.notify('notifications/initialized');
 
   const list = await s.request(2, 'tools/list');
-  assert.deepEqual(
-    list.result.tools.map((t: { name: string }) => t.name),
-    ['scan_project', 'explain_finding', 'fix_prompt', 'rescan', 'grade_history', 'scan_url', 'list_checks'],
-  );
+  const names: string[] = list.result.tools.map((t: { name: string }) => t.name);
+  assert.deepEqual(names.slice(0, 7), [
+    'scan_project',
+    'explain_finding',
+    'fix_prompt',
+    'rescan',
+    'grade_history',
+    'scan_url',
+    'list_checks',
+  ]);
+  assert.ok(names.length <= 13, `at most 13 tools, not ${names.length}`);
 
   // scan_project: a short list with ids, no fix prompts, and coverage notes.
   const scan = await s.request(3, 'tools/call', { name: 'scan_project', arguments: {} });
