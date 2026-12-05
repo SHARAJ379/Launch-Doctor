@@ -4,13 +4,14 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { stripComments } from '../src/comments.js';
+import { cliEnv } from './helpers.js';
 
 const BIN = fileURLToPath(new URL('../src/bin.cjs', import.meta.url));
 
 /** Run the entry point as if Node reported this version. */
 function runAs(nodeVersion: string, args: string[] = []) {
   const script = `Object.defineProperty(process.versions, 'node', { value: ${JSON.stringify(nodeVersion)} }); process.argv.splice(1, 0, ${JSON.stringify(BIN)}); require(${JSON.stringify(BIN)});`;
-  return spawnSync(process.execPath, ['-e', script, ...args], { encoding: 'utf8' });
+  return spawnSync(process.execPath, ['-e', script, ...args], { encoding: 'utf8', env: cliEnv() });
 }
 
 test('package.json runs the version-checking entry point', () => {
@@ -30,7 +31,7 @@ test('an old Node gets one clear message and exit code 1', () => {
 });
 
 test('Node 22 and newer start the real program', () => {
-  const res = spawnSync(process.execPath, [BIN, '--version'], { encoding: 'utf8' });
+  const res = spawnSync(process.execPath, [BIN, '--version'], { encoding: 'utf8', env: cliEnv() });
   assert.equal(res.status, 0, res.stderr);
   assert.match(res.stdout, /^\d+\.\d+\.\d+/);
 });

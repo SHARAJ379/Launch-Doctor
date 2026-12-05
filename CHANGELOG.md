@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- The tests no longer write into the job summary and the step outputs of the GitHub Actions run that runs them. One test ran six demo scans with the runner's environment, so the run's summary page showed the demo app's "grade F" table six times. `npm test` now gives every test file stand-in files for `GITHUB_STEP_SUMMARY` and `GITHUB_OUTPUT` and fails a file that writes to them, and the tests of the summary and the step outputs use their own temp files. The suite now has 433 tests.
+
 ## [0.4.4] - 2026-12-05
 
 A security and usability release from the December 2026 audit ([docs/audits/2026-12-audit.md](docs/audits/2026-12-audit.md)). It changes no rule, severity, finding id or grade: the 50 apps of the corpus scan exactly as before.

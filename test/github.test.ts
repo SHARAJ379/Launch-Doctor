@@ -20,7 +20,7 @@ import {
 } from '../src/github.js';
 import { runDoctor } from '../src/index.js';
 import type { Finding, Report } from '../src/types.js';
-import { fakeKey, makeProject } from './helpers.js';
+import { cliEnv, fakeKey, makeProject } from './helpers.js';
 
 const CLI = fileURLToPath(new URL('../src/cli.js', import.meta.url));
 
@@ -297,12 +297,14 @@ test('permission errors are explained in plain words', () => {
 test('the CLI skips --pr-comment outside a pull request and writes step outputs', async () => {
   const { dir } = await leakyReport();
   const outputs = join(dir, 'outputs.txt');
+  const summary = join(dir, 'summary.md');
   writeFileSync(outputs, '');
-  const env: NodeJS.ProcessEnv = { ...process.env, NO_COLOR: '1', GITHUB_OUTPUT: outputs };
-  delete env.GITHUB_ACTIONS;
+  writeFileSync(summary, '');
+  // Its own temp files for both variables. cliEnv() leaves out the rest of what GitHub Actions sets, GITHUB_ACTIONS
+  // included, so "not running on GitHub Actions" is true on a runner too.
   const res = spawnSync(process.execPath, [CLI, dir, '--offline', '--no-file', '--pr-comment'], {
     encoding: 'utf8',
-    env,
+    env: cliEnv({ NO_COLOR: '1', GITHUB_OUTPUT: outputs, GITHUB_STEP_SUMMARY: summary }),
   });
   assert.equal(res.status, 0, res.stderr);
   assert.match(res.stderr, /--pr-comment: skipped, not running on GitHub Actions/);
