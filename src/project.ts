@@ -1,4 +1,4 @@
-import { type Dirent, existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import { type Dirent, existsSync, lstatSync, readdirSync, readFileSync, type Stats, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, extname, join, resolve } from 'node:path';
 import { stripComments } from './comments.js';
@@ -492,6 +492,41 @@ export class ProjectContext {
     }
     this.paths.sort();
     this.files.sort((a, b) => a.path.localeCompare(b.path));
+  }
+
+  /**
+   * Was this path (relative to the project, with "/") read by the scan? If not, why. "missing" means it is not there.
+   * It lets a finding that is gone because it was fixed be told from one that is gone because its file was never read.
+   */
+  readStatus(relPath: string): { status: 'read' | 'missing' | 'not-read'; reason?: string } {
+    if (this.byPath.has(relPath)) return { status: 'read' };
+    const parts = relPath.split('/');
+    if (!relPath || relPath.startsWith('/') || /^[A-Za-z]:/.test(relPath) || parts.includes('..')) {
+      return { status: 'not-read', reason: 'the path is not inside the project' };
+    }
+    let stat: Stats;
+    try {
+      stat = lstatSync(join(this.root, relPath));
+    } catch {
+      return { status: 'missing' };
+    }
+    for (let i = 1; i <= parts.length; i++) {
+      if (this.isIgnoredPath(parts.slice(0, i).join('/')))
+        return { status: 'not-read', reason: 'it is left out by .launchdoctorignore' };
+    }
+    for (const dir of parts.slice(0, -1)) {
+      if (SKIP_DIRS.has(dir) || (dir.startsWith('.') && dir !== '.github'))
+        return { status: 'not-read', reason: `it is in a folder that is left out (${dir})` };
+    }
+    if (this.nestedRepos.some((r) => relPath.startsWith(`${r}/`)))
+      return { status: 'not-read', reason: 'it is in a separate git repository inside the project' };
+    if (!stat.isFile()) return { status: 'not-read', reason: 'it is a link or a special file' };
+    if (!shouldRead(parts[parts.length - 1]!))
+      return { status: 'not-read', reason: 'its type is not read (images, minified files, source maps, lock files)' };
+    if (stat.size > MAX_FILE_SIZE) return { status: 'not-read', reason: 'it is over 1 MB' };
+    if (this.truncated) return { status: 'not-read', reason: 'the scan stopped at the file limit' };
+    if (this.byteLimitReached) return { status: 'not-read', reason: 'the scan stopped at the size limit' };
+    return { status: 'not-read', reason: 'it was not read' };
   }
 
   /** What the file walk read and left out, as counts (see Report.coverage). */

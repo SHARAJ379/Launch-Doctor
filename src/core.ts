@@ -24,6 +24,13 @@ export {
   normalizePrefix,
 } from './findings-list.js';
 export { type CoverageCategory, type CoverageReport, coverageReport } from './coverage.js';
+export {
+  type VerifiedFinding,
+  type VerifyInput,
+  type VerifyResult,
+  type VerifyStatus,
+  verifyFinding,
+} from './verify.js';
 export { type Effort, type FixPlan, type FixPlanOptions, fixPlan, type PlanTask, type TaskKind } from './fix-plan.js';
 
 /** A problem the caller should explain to the user (not a crash). */
@@ -53,6 +60,10 @@ export interface ScanRequest {
   onProgress?: (step: string) => void;
   /** Awaited before the file walk and before each category (see Options.checkpoint). */
   checkpoint?: () => Promise<void> | void;
+  /** Ask whether the scan read these paths (see Options.probe). */
+  probe?: string[];
+  /** Also list the refs of findings that were silenced (see Options.reportSilenced). */
+  reportSilenced?: boolean;
 }
 
 /** The folder, resolved, or a CoreError when it isn't a folder. */
@@ -76,6 +87,8 @@ export async function scan(req: ScanRequest): Promise<Report> {
     onlyFiles: req.onlyFiles,
     onProgress: req.onProgress,
     checkpoint: req.checkpoint,
+    probe: req.probe,
+    reportSilenced: req.reportSilenced,
     ...(depth ? { history: { depth } } : {}),
   };
   return runDoctor(root, options);

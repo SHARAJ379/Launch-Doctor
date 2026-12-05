@@ -1,4 +1,4 @@
-import { applyBaseline, assignRefs, fingerprint, lineContext, loadBaseline } from './baseline.js';
+import { applyBaseline, assignRefs, findingRef, fingerprint, lineContext, loadBaseline } from './baseline.js';
 import { accessCheck } from './checks/access.js';
 import { costsCheck } from './checks/costs.js';
 import { databaseCheck } from './checks/database.js';
@@ -67,6 +67,8 @@ export async function runDoctor(root: string, options: Options = {}): Promise<Re
   const ctx = new ProjectContext(root, options);
   const categories: CategoryResult[] = [];
   let ignored = 0;
+  /** Findings that an ignore file or comment hid, kept only to report their refs (Options.reportSilenced). */
+  const silenced: Finding[] = [];
 
   for (const check of CHECKS) {
     const wanted = (!options.only || options.only.includes(check.id)) && !options.skip?.includes(check.id);
@@ -120,8 +122,10 @@ export async function runDoctor(root: string, options: Options = {}): Promise<Re
     if (inline.length) {
       out = { ...out, findings: out.findings.filter((f) => !inline.includes(f)) };
       ignored += inline.length;
+      if (options.reportSilenced) silenced.push(...inline);
     }
     if (ctx.ignoredIds.size) {
+      if (options.reportSilenced) silenced.push(...out.findings.filter((f) => ctx.ignoredIds.has(f.id)));
       const before = out.findings.length + out.manual.length;
       out = {
         ...out,
@@ -147,6 +151,9 @@ export async function runDoctor(root: string, options: Options = {}): Promise<Re
     (f) => lineContext(ctx, f),
   );
 
+  const silencedRefs = [
+    ...new Set(silenced.map((f) => findingRef(f.id, f.location?.file ?? '', lineContext(ctx, f)))),
+  ].slice(0, 2000);
   const summary = overall(categories);
   const knownIds = new Set(CHECKS.flatMap((c) => c.ids));
   const unknownIgnoreIds = [...ctx.ignoredIds].filter((id) => !knownIds.has(id)).sort();
@@ -164,6 +171,8 @@ export async function runDoctor(root: string, options: Options = {}): Promise<Re
     ...(ctx.ignoreLinesSkipped ? { ignoreLinesSkipped: ctx.ignoreLinesSkipped } : {}),
     ...(ctx.nestedRepos.length ? { nestedRepos: ctx.nestedRepos } : {}),
     coverage: ctx.coverage(),
+    ...(options.probe ? { probed: options.probe.slice(0, 20).map((path) => ({ path, ...ctx.readStatus(path) })) } : {}),
+    ...(options.reportSilenced ? { silenced: silencedRefs } : {}),
     ...(options.onlyFiles ? { partial: { files: options.onlyFiles } } : {}),
     ...summary,
     grades: {

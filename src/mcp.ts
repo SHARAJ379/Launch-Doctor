@@ -18,6 +18,7 @@ import {
   promptNumber,
   rescan,
   scan,
+  verifyFinding,
 } from './core.js';
 import { orderedFindings } from './fixes.js';
 import { describeEntry } from './grades.js';
@@ -69,6 +70,12 @@ export interface ToolContext {
   signal?: AbortSignal;
   /** The scan function: replaced in tests (to count scans, or to hand back a made-up report). */
   scan?: typeof scan;
+}
+
+/** What a scan may be asked besides the usual: used by verify_fix. Such a scan never renumbers the last scan_project. */
+interface ScanExtra {
+  probe?: string[];
+  reportSilenced?: boolean;
 }
 
 class RpcError extends Error {
@@ -166,7 +173,8 @@ export function mcpTools(): ToolDef[] {
       name: 'rescan',
       title: 'Check again after a fix',
       description:
-        'Checks only some files again and says which of the given findings are gone: the files of the given finding ids, the given paths, or (with neither) the files changed since the last git commit. The whole project is still read so checks across files keep working.',
+        'Checks only some files again and says which of the given findings are gone: the files of the given finding ids, the given paths, or (with neither) the files changed since the last git commit. The whole project is still read so checks across files keep working. ' +
+        'It reports only on those files, so it can miss a problem that moved to another file; to confirm that one finding is fixed, use verify_fix.',
       inputSchema: {
         type: 'object',
         properties: {
@@ -260,7 +268,7 @@ export function mcpTools(): ToolDef[] {
       description:
         'Use this to decide what to fix first. Groups the findings by root cause into tasks (the same key in several files is one task; Row Level Security off plus a policy on the same table is one task), puts them in the order they must be done (rotate a leaked key before removing it from the code; server-side checks before a browser-only check is relaxed), ' +
         'and marks each task "code change" (an AI coding tool can do it) or "needs a human" (a dashboard setting, a key rotation, legal text), with an effort band and the finding ids it covers. ' +
-        'Scans the project again on every call. Do the tasks in order; at a "needs a human" task, stop and tell the user what to do. After a fix, check it with rescan.',
+        'Scans the project again on every call. Do the tasks in order; at a "needs a human" task, stop and tell the user what to do. After each fix, check it with verify_fix.',
       inputSchema: {
         type: 'object',
         properties: {
@@ -293,6 +301,28 @@ export function mcpTools(): ToolDef[] {
           path: PATH_PROP,
           refresh: { type: 'boolean', description: 'Scan the project again instead of using the last scan.' },
         },
+        additionalProperties: false,
+      },
+      annotations: READ_ONLY,
+    },
+    {
+      name: 'verify_fix',
+      title: 'Check that one fix worked',
+      description:
+        'Use this after fixing one finding. Scans the whole project again and answers: fixed, still_present, moved (the same problem at another line or in another file), fixed_but_new_findings (lists them), ' +
+        'or could_not_check (the rule did not run on it: its check was skipped or no longer applies, its file was not read, or the finding is now silenced; that is not proof of a fix). ' +
+        'Takes the finding id from scan_project, fix_plan or list_findings, not its number. Unlike rescan, it reads and judges the whole project.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          ref: {
+            type: 'string',
+            description:
+              'The finding id (8 letters and digits, like "3f9a1c2b"), as given by an earlier scan of this folder.',
+          },
+          path: PATH_PROP,
+        },
+        required: ['ref'],
         additionalProperties: false,
       },
       annotations: READ_ONLY,
@@ -422,19 +452,32 @@ function rootFor(args: Record<string, unknown>, cwd: string): string {
  * numbers of explain_finding, fix_prompt and rescan refer to, so numbers keep meaning what the last scan_project said;
  * `rescan` does not change it.
  */
-async function fullScan(root: string, args: Record<string, unknown>, ctx: ToolContext): Promise<Report> {
+async function fullScan(
+  root: string,
+  args: Record<string, unknown>,
+  ctx: ToolContext,
+  extra: ScanExtra = {},
+): Promise<Report> {
   const only = args.only as string[] | undefined;
   const skip = args.skip as string[] | undefined;
   const history = args.history === true;
-  const key = `${root}\n${JSON.stringify([only ?? null, skip ?? null, history])}`;
+  const key = `${root}\n${JSON.stringify([only ?? null, skip ?? null, history, extra])}`;
   const run = ctx.scan ?? scan;
   return sharedScan(
     key,
     async (signal) => {
-      const report = await run({ root, offline: true, only, skip, history, checkpoint: () => checkpoint(signal) });
+      const report = await run({
+        root,
+        offline: true,
+        only,
+        skip,
+        history,
+        ...extra,
+        checkpoint: () => checkpoint(signal),
+      });
       const ledger = ledgerFor(root);
       ledger.record(report, !only && !skip && !history);
-      if (!only && !skip) ledger.lastShown = report;
+      if (!only && !skip && !extra.probe) ledger.lastShown = report;
       return report;
     },
     ctx.signal,
@@ -718,6 +761,59 @@ async function coverageTool(args: Record<string, unknown>, cwd: string, ctx: Too
   return result(lines.join('\n'), { scan: { id: snapshot.id, at: snapshot.at }, ...c });
 }
 
+const VERIFY_HEADLINE: Record<string, string> = {
+  fixed: 'FIXED',
+  still_present: 'STILL PRESENT',
+  moved: 'MOVED, NOT FIXED',
+  fixed_but_new_findings: 'FIXED, BUT NEW PROBLEMS',
+  could_not_check: 'COULD NOT CHECK (not proof of a fix)',
+};
+
+async function verifyFixTool(args: Record<string, unknown>, cwd: string, ctx: ToolContext): Promise<ToolResult> {
+  const root = rootFor(args, cwd);
+  const ref = String(args.ref).trim().toLowerCase();
+  if (!/^[0-9a-f]{8}$/.test(ref)) {
+    return toolError(
+      /^\d{1,4}$/.test(ref)
+        ? `verify_fix needs the finding id, not its number (${ref}): numbers change after every fix. Use the id (8 letters and digits, like "3f9a1c2b") from scan_project, fix_plan or list_findings.`
+        : '"ref" must be a finding id: 8 letters and digits, like "3f9a1c2b", from scan_project, fix_plan or list_findings.',
+    );
+  }
+  const ledger = ledgerFor(root);
+  const issued = ledger.issued.get(ref);
+  if (!issued) {
+    return toolError(
+      `Unknown id ${ref}: it is not from a scan this server made for this folder, so nothing can be said about it. Run scan_project or fix_plan first.`,
+    );
+  }
+  const base = ledger.latest?.report;
+  // The whole project again, asking which files were read and which findings were silenced, so "gone" can be told from "not looked at".
+  const after = await fullScan(root, {}, ctx, { probe: issued.file ? [issued.file] : [], reportSilenced: true });
+  if (after.filesScanned === 0) return toolError(`No project files found in ${root}.`);
+  const v = verifyFinding({ issued, base, after });
+  const where = (p: { file?: string; line?: number }) =>
+    p.file ? shortWhere({ file: p.file, line: p.line }) : 'the whole project';
+  const lines = [
+    `verify_fix ${ref}: ${VERIFY_HEADLINE[v.status]}. ${v.was.title} (${where(v.was)}).`,
+    ...(v.reason ? [`Why: ${v.reason}.`] : []),
+    ...(v.now ? [`Now at: ${where(v.now)} (id ${v.now.ref}).`] : []),
+    ...(v.newFindings.length
+      ? [
+          'New findings that may come from this fix:',
+          ...v.newFindings.map((f) => `- ${f.id} [${f.severity}] ${f.title}${f.file ? ` (${where(f)})` : ''}`),
+          ...(v.newFindingsOmitted ? [`...and ${v.newFindingsOmitted} more.`] : []),
+        ]
+      : []),
+    ...(v.otherNewFindings
+      ? [
+          `${plural(v.otherNewFindings, 'other new finding')} elsewhere in the project (not blamed on this fix): run list_findings.`,
+        ]
+      : []),
+    `Check "${v.ran.category}": ${v.ran.status.replace('_', ' ')}. Grade ${v.grade.before ? `${v.grade.before} -> ` : ''}${v.grade.after}.`,
+  ];
+  return result(lines.join('\n'), { ref, ...v });
+}
+
 /**
  * What to tell the model about an error. A usage error (a folder that isn't there, an id that doesn't exist) is
  * shown as it is. A program error or a failed file operation is shown with a prefix, so it is clear that it isn't
@@ -764,6 +860,7 @@ export async function callTool(
     list_findings: () => listFindingsTool(params, cwd, ctx),
     fix_plan: () => fixPlanTool(params, cwd, ctx),
     coverage: () => coverageTool(params, cwd, ctx),
+    verify_fix: () => verifyFixTool(params, cwd, ctx),
   };
   try {
     return capStructured(await tools[def.name]!());
