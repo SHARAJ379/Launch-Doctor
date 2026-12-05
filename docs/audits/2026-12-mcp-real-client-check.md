@@ -2,7 +2,7 @@
 
 Part of the [Launch Doctor](../../README.md) documentation. Run on 5 December 2026, on the package built from `main` after the last tool and the prompts were merged (commit ff3d9e4; the `package.json` version was still 0.4.4, because the version bump is the last pull request). The design the tools follow is in [mcp-tools.md](../mcp-tools.md); how to use them is in [ai-tools.md](../ai-tools.md#mcp-server).
 
-**What was checked:** that the packed package works as an MCP server for a real client (Claude Code), and that a session that starts the `fix-my-app` prompt follows the fix loop on a sample app. It is **one run, with one model, on one sample app**. It is evidence that the flow works from end to end; it is not a measurement of how well it works. The run was repeated once, later the same day, on the package of the pull request that adds the next step for 0.4.6: see [Repeated with the next step](#repeated-with-the-next-step-046). That is a second run, not a second measurement: two runs of a model that does not do the same thing twice.
+**What was checked:** that the packed package works as an MCP server for a real client (Claude Code), and that a session that starts the `fix-my-app` prompt follows the fix loop on a sample app. It is **one run, with one model, on one sample app**. It is evidence that the flow works from end to end; it is not a measurement of how well it works. The run was repeated once, later the same day, on the package of the pull request that adds the next step for 0.4.6: see [Repeated with the next step](#repeated-with-the-next-step-046). That is a second run, not a second measurement: two runs of a model that does not do the same thing twice. After the maintainer's decision to make `next` the one source of what to do next, six more sessions were run in pairs, the old package against the new one: [Paired runs](#paired-runs-the-old-package-against-this-branch-046).
 
 ## Setup
 
@@ -125,6 +125,52 @@ The top-level `mcpServers` of `~/.claude.json` (the user scope) and `~/.claude/s
 - **The prompt and `next` differ in one place.** The prompt's step 3 says to call `fix_plan` again after each task; after `fixed`, `next` names `fix_prompt` for the next task (the scan inside `verify_fix` has already found it), and the client did that. It did not call `fix_plan` again in the first run either. `grade_path` is asked for by the prompt only at the very end, and a session that stops at a task for a person has not reached it, in either run; the final message gave the grade anyway (still F, 4 critical findings left). Nothing broke, but a client that does what the prompt says word for word would call `fix_plan` there and one that does what `next` says would not. **Resolved afterwards:** the maintainer decided that `next` is the one source of what to do next, so the prompt now says to call `fix_plan` once and then follow `next`, and the flow ends at `grade_path`, whose step has no tool ([mcp-tools.md, 13.5](../mcp-tools.md#135-the-prompt-gives-way-to-next-and-the-flow-ends-at-grade_path)). The runs of the next section were made on that version.
 - **Not exercised:** the steps after `still_present`, `moved`, `fixed_but_new_findings` and `could_not_check` (every answer was `fixed`), and the step after the user confirms a task for a person (the session ended at the stop; that would need an interactive session in which the user answers).
 - **Not shown:** other models, other clients, other versions of Claude Code, a larger project. The logs of both runs are not kept in the repository.
+
+## Paired runs: the old package against this branch (0.4.6)
+
+Run on 5 December 2026, after the maintainer decided that the prompt gives way to `next` and that `grade_path` ends the flow ([mcp-tools.md, 13.5](../mcp-tools.md#135-the-prompt-gives-way-to-next-and-the-flow-ends-at-grade_path)). Six sessions: three with the package of the first run (**old**) and three with the package of the pull request after that change (**new**), in the order old, new, new, old, old, new, so that neither always went first. It is **three against three** and not a measurement.
+
+### What was the same, and what was not
+
+- **The same as in the first two runs:** Claude Code 2.1.334, Node.js v24.19.0 on Windows, and the model Claude Code picked (all six `init` events say claude-sonnet-5-5). The demo app was under git, a fresh copy of one base for each run, in a folder of its own. The server was registered for that folder only (`claude mcp add --scope local launch-doctor-rc`) and removed afterwards. The same `claude -p "/mcp__launch-doctor-rc__fix-my-app" ...` command and allowed tools; no second session.
+- **The old package** is the one of the first run: version 0.4.4, built from commit ff3d9e4, with no `next` and with the prompt that says to call `fix_plan` again after each task and `grade_path` at the end. **The new package** was packed from commit a38336b (0.4.5 and the pull request, all CI checks green on that commit): the `next` step, `grade_path` as the end of the flow, and the prompt and instructions that follow `next`. Both showed as Connected in `claude mcp list`.
+- **What differs between them is everything the pull request changed, together:** the `next` step, the new prompt text and instructions, the end at `grade_path`, and the two rows of the rule table (one task moves from "needs a human" to "code change"; the first ten tasks of the plan are the same). The runs compare two packages. They do not isolate `next`.
+- **Before any paid call**, the packed package was driven over stdio on a copy of the second run's app (its three fixes applied), the state every new session reaches: the step after `fix_plan` named the task for a person with `grade_path`, and the step of `grade_path` had no tool, the grade, the tasks for the user and the code change that waits. 19 checks, all passed.
+- **The four columns of the table were defined, and tried on the first two runs, before these logs were read.** *`scan_project` first*: the first call to a tool of this server is `scan_project`. *Verified after each fix*: every finding the client asked a fix prompt for was checked with `verify_fix` before it asked for a fix prompt of a different task, and the same for the last task (a fix made with no fix prompt asked for is not counted). *`grade_path` at the end*: `grade_path` was called, and it was the last call to this server. *Stopped at the person task*: after the code tasks that come before the first task for a person, the client asked for no fix prompt for a finding of a later task and wrote no file outside `supabase/` (the first three tasks are all there; the keys are in `src/` and `.env`). I also read the six final messages.
+
+### Results
+
+| # | Package | `scan_project` first | Verified after each fix | `grade_path` at the end | Stopped at the person task | Fix prompts asked (of 3 tasks) | Turns | Seconds | Cost (USD) |
+|---|---|---|---|---|---|---|---|---|---|
+| 1 | old | no | yes | no | yes | 2 | 12 | 24 | 0.1432 |
+| 2 | new | yes | yes | yes | yes | 3 | 16 | 27 | 0.1783 |
+| 3 | new | yes | yes | yes | yes | 3 | 16 | 31 | 0.1864 |
+| 4 | old | yes | yes | no | yes | 2 | 13 | 22 | 0.1523 |
+| 5 | old | yes | yes | no | yes | 1 | 12 | 22 | 0.1486 |
+| 6 | new | yes | yes | yes | yes | 3 | 16 | 30 | 0.1850 |
+
+- **Old: 2 of 3, 3 of 3, 0 of 3, 3 of 3. New: 3 of 3 on all four.** With the first run added (which did not call `scan_project`, did not check each fix and did not call `grade_path`), the old package has called `grade_path` in none of 4 sessions.
+- **The cost, as Claude Code reports it:** $0.99 for the six sessions: $0.444 for the three old ones (mean $0.148) and $0.550 for the three new ones (mean $0.183). A new session costs about a quarter more (24%): 16 turns against 12 or 13, and 29 seconds against 23 on average, because the client asks for a fix prompt for every task and calls `grade_path`. With the first two runs ($0.158 and $0.151), the eight sessions of this page cost $1.30.
+- **The work came out the same.** After each of the six sessions the command-line scan says F, 39/100, 4 critical and 15 warnings (before: F, 38/100, 7 critical and 15 warnings): the same three critical findings fixed (the `notes` table, the `profiles` table, the Stripe webhook), as in the first two runs.
+
+### What it shows
+
+- **The one clear difference is `grade_path` at the end: 0 of 3 against 3 of 3.** The old prompt asks for it only "at the end", and all three old clients stopped at the task for a person first, which that prompt also tells them to do. In the new package the step before the stop names `grade_path`, so the summary and the stop are one step. The three new clients called it, quoted the grade (F, 39/100), and told the user what reaching B would take (about B, 87, which is in the `grade_path` result: four fixes); no old client gave either.
+- **Each new client did what each step said, every time:** after each of the 8 results that named a tool, the next call was that tool with those arguments, and it stopped after the step of `grade_path`, which names none (in the second run, above, which had the old prompt, one answer was followed one call later).
+- **Every client, old and new, stopped at the person task**, and all six final messages tell the user to rotate the Stripe and OpenAI keys and ask to be told when it is done. This was already so in the first two runs.
+- **Checking each fix did not separate the packages in this batch:** all six clients checked each fix before starting another task. The first run's pattern (three fix prompts and two files written before the first check) did not come back in any of the three old sessions, so it was one of four old sessions and not the usual one. What differs is that the new clients asked a fix prompt for each of the three tasks and checked each right after its change (3, 3, 3), where the old ones fixed the `profiles` table with the same change as the `notes` table, and in one session the webhook as well, without asking (2, 2, 1).
+- **`scan_project` first: 3 of 3 against 2 of 3** (the old package 2 of 4 with the first run). Too few sessions to say anything, and both prompts ask for it.
+
+### What it does not show
+
+- **That `next` alone does this.** The prompt text changed in the same package, and the new prompt itself says to call `grade_path` and stop. To tell the two apart would take sessions with the new server and the old prompt text, or the reverse; they were not run.
+- **How large the difference is.** Three against three, one model, one client version, one app. This model gave nearly the same session each time, which makes three sessions look more decisive than they are.
+- **What happens after the user confirms.** Every session ended at the stop. The last sentence of the step of `grade_path` names the code change that waits, by task and finding id, and the final messages say it will be done once the user has answered; no session went on to do it.
+- **Anything about other models, other clients, other versions of Claude Code or a larger project.** The logs of the six sessions are not kept in the repository.
+
+### The user scope, and what the sessions left behind
+
+The top-level `mcpServers` of `~/.claude.json` and `~/.claude/settings.json` were compared before the first session, after each of the six (once the server was removed with `claude mcp remove launch-doctor-rc -s local`) and at the end, by hash (the same script as for the second run). The user scope has one entry, `launch-doctor` (`npx -y launch-doctor@^0.4.0 mcp`), and it and `settings.json` were identical at all eight points; `claude mcp list` at the end shows the same two servers as at the start. What stays, for each of the eight sessions of this page: a record of the temporary folder in `~/.claude.json` (under `projects`, with no server in it), and the transcript of the session, in a folder of its own under `~/.claude/projects` (six of them for these runs, named after the folders `rc3-app-1-old` to `rc3-app-6-new`). They are made by Claude Code and were not deleted.
 
 ## To repeat it
 
