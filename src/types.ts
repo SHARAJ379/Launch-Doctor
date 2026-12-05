@@ -97,6 +97,33 @@ export interface CategoryResult extends CheckOutput {
   grade: Grade | null;
 }
 
+/** What the file walk read and left out of a project scan, as counts. The folders left out are named; files are not. */
+export interface ScanCoverage {
+  /** Files the walk found (text files and others), not counting folders it left out. */
+  pathsSeen: number;
+  /** Text files read. */
+  filesRead: number;
+  bytesRead: number;
+  skipped: {
+    /** Files over 1 MB. */
+    tooLarge: number;
+    /** Files whose type is not read: images and other binaries, minified files, source maps, lock files. */
+    notText: number;
+    /** Symlinks, FIFOs and other special files. */
+    special: number;
+    /** Files and folders left out by .launchdoctorignore. */
+    ignoredByFile: number;
+    /** Text files not read because the 128 MB limit was reached. */
+    pastByteLimit: number;
+    /** Files that could not be read. */
+    unreadable: number;
+  };
+  /** Folders not entered (dependencies, build output, hidden folders): how many, and the first names. */
+  foldersLeftOut: { count: number; names: string[] };
+  /** Text files read, by extension, the most common first (at most 8). */
+  languages: { ext: string; files: number }[];
+}
+
 export interface Report {
   tool: 'launch-doctor';
   /** 'live' for `launch-doctor scan <url>`; absent for a project folder scan. */
@@ -117,6 +144,8 @@ export interface Report {
   ignoreLinesSkipped?: number;
   /** Folders left out because they are separate git repositories (they have their own .git folder). */
   nestedRepos?: string[];
+  /** What the file walk read and left out. Absent for a live site scan. */
+  coverage?: ScanCoverage;
   /**
    * Set when only some files were reported on (--changed, --staged and the hooks). The grade then
    * covers those files only, not the whole project.

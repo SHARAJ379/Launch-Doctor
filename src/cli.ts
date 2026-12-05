@@ -427,6 +427,7 @@ const MCP_HELP = `
     list_checks       List the categories and finding ids
     list_findings     Every finding, a page at a time (ids, titles, file:line, severity)
     fix_plan          What to fix first: findings grouped by root cause, in order, code change or needs a human
+    coverage          What the scan checked and could not see: categories, files, limits, blind spots
 
   ${bold('Set it up')}
     Claude Code    claude mcp add launch-doctor -- npx -y "${pinnedPackage()}" mcp
