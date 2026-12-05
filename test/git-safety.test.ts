@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, relative } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { fakeKey, gitOut, hasGit, makeProject } from './helpers.js';
@@ -91,6 +91,49 @@ function hostileRepo(): { dir: string; canaries: string; fired: () => string[]; 
   clear();
   return { dir, canaries, fired, clear };
 }
+
+test("a filter driver in a submodule's own config never runs (--changed, --staged)", { skip: !hasGit() }, () => {
+  const canaries = mkdtempSync(join(tmpdir(), 'launch-doctor-canary-'));
+  const script = join(canaries, 'canary.cjs');
+  writeFileSync(
+    script,
+    [
+      "require('fs').appendFileSync(require('path').join(__dirname, 'RAN-' + process.argv[2]), 'x');",
+      'setTimeout(() => process.exit(0), 1500);',
+      "process.stdin.on('end', () => process.exit(0)).on('error', () => process.exit(0)).resume();",
+      '',
+    ].join('\n'),
+  );
+  const fired = () => readdirSync(canaries).filter((f) => f.startsWith('RAN-'));
+
+  const inner = makeProject({ 'notes.txt': 'one\n' });
+  gitOut(inner, 'init', '-q');
+  gitOut(inner, 'add', '-A');
+  gitOut(inner, 'commit', '-q', '-m', 'one');
+  const outer = makeProject({ 'package.json': '{"name":"outer"}', 'src/a.ts': 'export const a = 1;\n' });
+  gitOut(outer, 'init', '-q');
+  gitOut(outer, 'add', '-A');
+  gitOut(outer, 'commit', '-q', '-m', 'one');
+  gitOut(outer, '-c', 'protocol.file.allow=always', 'submodule', 'add', '-q', slash(relative(outer, inner)), 'sub');
+  gitOut(outer, 'commit', '-q', '-m', 'add a submodule');
+  // The submodule's own config (.git/modules/sub/config, which a zip of the project can hold) names a filter that the
+  // top repository's config doesn't, so emptying the top repository's drivers can't reach it.
+  gitOut(join(outer, 'sub'), 'config', 'filter.subevil.clean', `"${slash(process.execPath)}" "${slash(script)}" sub`);
+  writeFileSync(join(outer, 'sub', '.gitattributes'), '* filter=subevil\n');
+  writeFileSync(join(outer, 'sub', 'notes.txt'), 'two\n');
+  writeFileSync(join(outer, 'src', 'a.ts'), 'export const a = 2;\n');
+
+  // Control: a plain `git diff HEAD` in the top repository runs it (git runs `git status` inside the submodule).
+  spawnSync('git', ['diff', 'HEAD', '--name-only'], { cwd: outer, encoding: 'utf8', timeout: 30_000 });
+  assert.deepEqual(fired(), ['RAN-sub'], 'control: plain git runs the submodule filter in this repository');
+  for (const f of fired()) rmSync(join(canaries, f));
+
+  for (const mode of ['--changed', '--staged']) {
+    const r = spawnSync(process.execPath, [cli, outer, mode, '--no-file'], { encoding: 'utf8', timeout: 60_000 });
+    assert.equal(r.status, 0, r.stderr);
+    assert.deepEqual(fired(), [], `${mode} ran the filter driver from the submodule's config`);
+  }
+});
 
 test('no git setting in a scanned repository can run a program, in any mode', { skip: !hasGit() }, () => {
   const repo = hostileRepo();
