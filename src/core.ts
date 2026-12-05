@@ -33,6 +33,17 @@ export {
 } from './verify.js';
 export { type Effort, type FixPlan, type FixPlanOptions, fixPlan, type PlanTask, type TaskKind } from './fix-plan.js';
 export { type GradeCap, type GradePath, type GradeScope, type GradeTarget, gradePath } from './grade-path.js';
+export { type BaselineEntryInfo, loadBaselineEntries } from './baseline.js';
+export {
+  type CompareBase,
+  type CompareItem,
+  type CompareResult,
+  type CompareSince,
+  type CompareState,
+  compareRecorded,
+  compareScans,
+  sessionStart,
+} from './compare.js';
 
 /** A problem the caller should explain to the user (not a crash). */
 export class CoreError extends Error {

@@ -6,6 +6,11 @@ import { checkArgs, type ToolDef } from './args.js';
 import { shortWhere } from './checks/common.js';
 import {
   CoreError,
+  type CompareItem,
+  type CompareResult,
+  type CompareSince,
+  compareRecorded,
+  compareScans,
   coverageNotes,
   coverageReport,
   findFinding,
@@ -15,11 +20,13 @@ import {
   gradeHistory,
   gradePath,
   listFindings,
+  loadBaselineEntries,
   normalizeRelative,
   projectRoot,
   promptNumber,
   rescan,
   scan,
+  sessionStart,
   verifyFinding,
 } from './core.js';
 import { orderedFindings } from './fixes.js';
@@ -346,6 +353,33 @@ export function mcpTools(): ToolDef[] {
             description: 'Which grade: the overall one (default), Security, or Launch readiness.',
           },
         },
+        additionalProperties: false,
+      },
+      annotations: READ_ONLY,
+    },
+    {
+      name: 'compare',
+      title: 'What changed since the start, or since the last recorded grade',
+      description:
+        'Use this to see what changed. since "session": a new scan against the first scan this server made for the folder (kept in memory only). since "recorded": against what the project itself recorded, the newest grade in .launchdoctor/grades.json (grade and counts) and the findings accepted in .launchdoctor-baseline.json. ' +
+        'Returns new, fixed and unchanged findings; findings that are gone only because their check did not run are not counted as fixed. Says plainly when nothing is recorded. Scans the project again on every call.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          since: {
+            type: 'string',
+            enum: ['session', 'recorded'],
+            description: 'What to compare with: the first scan of this session, or what the project recorded.',
+          },
+          path: PATH_PROP,
+          limit: {
+            type: 'integer',
+            minimum: 1,
+            maximum: 50,
+            description: 'How many new and how many fixed findings to list. Default 10, at most 50.',
+          },
+        },
+        required: ['since'],
         additionalProperties: false,
       },
       annotations: READ_ONLY,
@@ -864,6 +898,61 @@ async function gradePathTool(args: Record<string, unknown>, cwd: string, ctx: To
   return result(lines.join('\n'), { ...(snapshot ? { scan: { id: snapshot.id, at: snapshot.at } } : {}), ...path });
 }
 
+async function compareTool(args: Record<string, unknown>, cwd: string, ctx: ToolContext): Promise<ToolResult> {
+  const root = rootFor(args, cwd);
+  const since = args.since as CompareSince;
+  const limit = (args.limit as number | undefined) ?? 10;
+  // The first scan of this folder that the server made before this call, if any, is the starting point.
+  const before = ledgerFor(root).first;
+  const report = await fullScan(root, {}, ctx);
+  if (report.filesScanned === 0) return toolError(`No project files found in ${root}.`);
+  const out: CompareResult =
+    since === 'session'
+      ? before
+        ? compareScans(before.report, report, limit)
+        : sessionStart(report)
+      : compareRecorded(gradeHistory(root).at(-1), loadBaselineEntries(root), report, limit);
+  const now = out.now;
+  const place = (i: { file?: string; line?: number }) =>
+    i.file ? ` (${shortWhere({ file: i.file, line: i.line })})` : '';
+  const itemLine = (i: CompareItem) =>
+    `- ${i.id ? `${i.id} ` : ''}${i.severity ? `[${i.severity}] ` : ''}${i.title ?? i.rule}${place(i)}`;
+  const nowLine = `now ${now.grade} (${now.score}/100), ${now.counts.critical} critical, ${now.counts.warning} warnings`;
+  const lines: string[] = [];
+  if (out.status !== 'compared') {
+    lines.push(
+      `compare (${since}): ${out.status === 'nothing_recorded' ? 'nothing is recorded' : 'nothing to compare yet'}.`,
+      ...out.notes,
+      `Now: grade ${now.grade} (${now.score}/100), ${plural(now.counts.critical, 'critical problem')}, ${plural(now.counts.warning, 'warning')}.`,
+    );
+  } else {
+    const b = out.base;
+    const from = b
+      ? since === 'session'
+        ? `since the first scan of this session: ${b.grade} (${b.score}/100), ${b.counts.critical} critical, ${b.counts.warning} warnings`
+        : `since the grade recorded on ${b.at.slice(0, 10)}${b.commit ? ` (commit ${b.commit.slice(0, 7)})` : ''}: ${b.grade} (${b.score}/100), ${b.counts.critical} critical, ${b.counts.warning} warnings`
+      : `against the ${plural(out.baseline?.entries ?? 0, 'finding')} accepted in .launchdoctor-baseline.json`;
+    lines.push(`compare (${since}): ${from}; ${nowLine}.`);
+    if (out.newTotal !== undefined)
+      lines.push(`New: ${out.newTotal}. Fixed: ${out.fixedTotal}. Unchanged: ${out.unchanged}.`);
+    if (out.new?.length) {
+      lines.push('New findings:', ...out.new.map(itemLine));
+      if ((out.newTotal ?? 0) > out.new.length)
+        lines.push(`...and ${(out.newTotal ?? 0) - out.new.length} more: list_findings shows them all.`);
+    }
+    if (out.fixed?.length) {
+      lines.push('Fixed:', ...out.fixed.map(itemLine));
+      if ((out.fixedTotal ?? 0) > out.fixed.length)
+        lines.push(`...and ${(out.fixedTotal ?? 0) - out.fixed.length} more.`);
+    }
+    for (const n of out.notChecked ?? [])
+      lines.push(`Not checked, so not counted as fixed: ${plural(n.count, 'finding')} (${n.reason}).`);
+    lines.push(...out.notes.map((n) => `Note: ${n}`));
+  }
+  const snapshot = ledgerFor(root).latest;
+  return result(lines.join('\n'), { ...(snapshot ? { scan: { id: snapshot.id, at: snapshot.at } } : {}), ...out });
+}
+
 /**
  * What to tell the model about an error. A usage error (a folder that isn't there, an id that doesn't exist) is
  * shown as it is. A program error or a failed file operation is shown with a prefix, so it is clear that it isn't
@@ -912,6 +1001,7 @@ export async function callTool(
     coverage: () => coverageTool(params, cwd, ctx),
     verify_fix: () => verifyFixTool(params, cwd, ctx),
     grade_path: () => gradePathTool(params, cwd, ctx),
+    compare: () => compareTool(params, cwd, ctx),
   };
   try {
     return capStructured(await tools[def.name]!());
