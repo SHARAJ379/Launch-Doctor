@@ -7,6 +7,7 @@ import { shortWhere } from './checks/common.js';
 import {
   CoreError,
   coverageNotes,
+  coverageReport,
   findFinding,
   findingDetails,
   fixPlan,
@@ -275,6 +276,22 @@ export function mcpTools(): ToolDef[] {
             type: 'boolean',
             description: 'Also plan findings accepted in .launchdoctor-baseline.json (they count toward the grade).',
           },
+        },
+        additionalProperties: false,
+      },
+      annotations: READ_ONLY,
+    },
+    {
+      name: 'coverage',
+      title: 'What the scan checked and could not see',
+      description:
+        'Use this to know how far to trust a result: which categories ran, were skipped or could not run (with the reason), the detected stack, how many files were read and left out and why, which limits were hit, which network checks were not made, ' +
+        'the blind spots that apply to this project (the README section "What it cannot do"), and the checklist of things to verify by hand. A clean scan is not "everything is fine". Reads the last scan of the folder (refresh: true scans again).',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          path: PATH_PROP,
+          refresh: { type: 'boolean', description: 'Scan the project again instead of using the last scan.' },
         },
         additionalProperties: false,
       },
@@ -646,6 +663,61 @@ async function fixPlanTool(args: Record<string, unknown>, cwd: string, ctx: Tool
   });
 }
 
+async function coverageTool(args: Record<string, unknown>, cwd: string, ctx: ToolContext): Promise<ToolResult> {
+  const root = rootFor(args, cwd);
+  const snapshot = await snapshotFor(root, ctx, args.refresh === true);
+  const report = snapshot.report;
+  if (report.filesScanned === 0) return toolError(`No project files found in ${root}.`);
+  const c = coverageReport(report);
+  const ran = c.categories.filter((x) => x.status === 'ran');
+  const files = c.files;
+  const notRead = files
+    ? (
+        [
+          [files.skipped.tooLarge, 'over 1 MB'],
+          [files.skipped.notText, 'not text (images, minified files, source maps, lock files)'],
+          [files.skipped.special, 'links or special files'],
+          [files.skipped.ignoredByFile, 'left out by .launchdoctorignore'],
+          [files.skipped.pastByteLimit, 'past the 128 MB limit'],
+          [files.skipped.unreadable, 'could not be read'],
+        ] as const
+      )
+        .filter(([n]) => n > 0)
+        .map(([n, why]) => `${n} ${why}`)
+    : [];
+  const hit = c.limits.filter((l) => l.hit);
+  const lines = [
+    `Coverage of the scan from ${snapshot.at}: ${ran.length} of ${c.categories.length} categories ran.`,
+    ...(ran.length ? [`Ran: ${ran.map((x) => `${x.name} (${plural(x.findings, 'finding')})`).join('; ')}.`] : []),
+    ...c.categories
+      .filter((x) => x.status !== 'ran')
+      .map((x) => `Did not run: ${x.name} (${x.status.replace('_', ' ')}: ${x.reason}).`),
+    ...(files
+      ? [
+          `Files: ${files.filesRead} read of ${files.pathsSeen} found${notRead.length ? `; not read: ${notRead.join(', ')}` : ''}.`,
+          ...(files.foldersLeftOut.count
+            ? [`Folders left out: ${files.foldersLeftOut.count} (${files.foldersLeftOut.names.join(', ')}).`]
+            : []),
+        ]
+      : []),
+    `Stack: ${c.stack.length ? c.stack.join(', ') : 'none detected'}.`,
+    hit.length ? `Limits hit: ${hit.map((l) => `${l.name} (${l.limit})`).join(', ')}.` : 'No scan limit was hit.',
+    `Network: this scan made no requests.${c.network.skipped.length ? ` Not done: ${c.network.skipped.join('; ')}.` : ''} Not run: ${c.network.notRun.join('; ')}.`,
+    ...(c.partial ? [`Only ${plural(c.partial.files, 'changed file')} were reported on, not the whole project.`] : []),
+    '',
+    `What it cannot see (${c.blindSpots.length} that apply to this project):`,
+    ...c.blindSpots.map((b) => `- ${b.text}`),
+    ...(c.checklist.length
+      ? [
+          '',
+          `To check by hand (${c.checklist.length + c.checklistOmitted}):`,
+          ...c.checklist.map((m) => `- ${m.title}`),
+        ]
+      : []),
+  ];
+  return result(lines.join('\n'), { scan: { id: snapshot.id, at: snapshot.at }, ...c });
+}
+
 /**
  * What to tell the model about an error. A usage error (a folder that isn't there, an id that doesn't exist) is
  * shown as it is. A program error or a failed file operation is shown with a prefix, so it is clear that it isn't
@@ -691,6 +763,7 @@ export async function callTool(
     list_checks: () => listChecks(),
     list_findings: () => listFindingsTool(params, cwd, ctx),
     fix_plan: () => fixPlanTool(params, cwd, ctx),
+    coverage: () => coverageTool(params, cwd, ctx),
   };
   try {
     return capStructured(await tools[def.name]!());
