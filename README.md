@@ -54,7 +54,7 @@ This is the `--demo` report. It shows the verdict, a Security grade and a Launch
   ██║  ██║██║   ██║██║        ██║   ██║   ██║██╔══██╗
   ██████╔╝╚██████╔╝╚██████╗   ██║   ╚██████╔╝██║  ██║
   ╚═════╝  ╚═════╝  ╚═════╝   ╚═╝    ╚═════╝ ╚═╝  ╚═╝
-  Launch Doctor v0.4.3 · my-weekend-saas · 13 files · Vite, React, Supabase +2
+  Launch Doctor v0.4.4 · my-weekend-saas · 13 files · Vite, React, Supabase +2
 
   NOT READY TO LAUNCH: 6 critical problems
 
@@ -228,7 +228,7 @@ For apps that handle significant money or sensitive personal or health data, use
 
 ## How it is tested
 
-- 409 automated tests run on every change, on Windows, macOS and Linux, with Node.js 22 and 24.
+- 429 automated tests run on every change, on Windows, macOS and Linux, with Node.js 22 and 24 (a few need FIFOs, Linux or a POSIX shell, and are skipped where those are missing).
 - A stress-test harness (`scripts/stress/`, see [CONTRIBUTING.md](CONTRIBUTING.md#stress-tests)) runs Launch Doctor against hostile inputs: repositories whose git settings try to run programs, symlink loops and FIFOs, files built to make a regular expression backtrack, terminal escape sequences, hostile servers for `scan`, and MCP requests to private addresses. Before 0.4.0 it found 10 security problems; each is fixed and has a regression test, and the whole suite now passes on Windows and Linux.
 - Every check that existed in 0.2 has been confirmed against a small project (or fake site) that contains exactly that problem, and every command in this README has been run (the `scan` examples against a local test site rather than a real one).
 - The features new in 0.3.0 (the GitHub Action, the MCP server, mobile apps, and Clerk, Convex, Appwrite, Paddle and Lemon Squeezy) have their own tests and were spot-checked by hand, which found and fixed two bugs before release. They have been tried less than the older checks. Posting pull request comments is tested against a fake GitHub API; it has not yet run on many real pull requests.
