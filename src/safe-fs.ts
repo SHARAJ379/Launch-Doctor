@@ -1,4 +1,5 @@
-import { closeSync, constants, fstatSync, lstatSync, openSync, readFileSync, writeFileSync } from 'node:fs';
+import { closeSync, constants, fstatSync, lstatSync, mkdirSync, openSync, readFileSync, writeFileSync } from 'node:fs';
+import { join, relative } from 'node:path';
 
 /**
  * Reading Launch Doctor's own files (.launchdoctorignore, the baseline, and the config file planned for R7) from a
@@ -69,4 +70,30 @@ export function entryKind(path: string): 'file' | 'dir' | 'other' | 'missing' {
   } catch {
     return 'missing';
   }
+}
+
+/**
+ * The full path of `rel` (written with "/") inside `root`, after making its folders like `mkdir -p`. A folder on the
+ * way that already exists as a link (a symlink, or a junction on Windows), a file or a special file is refused with an
+ * error: a project can't make Launch Doctor write outside it by shipping `.launchdoctor`, `.github` or `.claude` as a
+ * link to another folder. (writeRegularFile checks only the file itself.)
+ */
+export function pathInside(root: string, rel: string): string {
+  let dir = root;
+  for (const part of rel.split('/').slice(0, -1)) {
+    dir = join(dir, part);
+    const kind = entryKind(dir);
+    if (kind === 'missing') mkdirSync(dir);
+    else if (kind !== 'dir') {
+      const shown = relative(root, dir).replace(/\\/g, '/');
+      const what = kind === 'file' ? 'a file' : 'a link or a special file';
+      throw new Error(`${shown} is ${what}, not a folder, so nothing was written into it`);
+    }
+  }
+  return join(root, rel);
+}
+
+/** writeRegularFile for `rel` inside `root`, refusing any folder on the way that is a link (see pathInside). */
+export function writeInside(root: string, rel: string, content: string): void {
+  writeRegularFile(pathInside(root, rel), content);
 }
