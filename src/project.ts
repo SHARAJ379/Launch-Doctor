@@ -62,8 +62,30 @@ const CODE_EXT = new Set([
   '.go',
 ]);
 
+/** Server-side page templates. Read as text so the meta tags in them count; they are not code files. */
+const TEMPLATE_EXT = new Set([
+  '.pug',
+  '.jade',
+  '.ejs',
+  '.hbs',
+  '.handlebars',
+  '.njk',
+  '.liquid',
+  '.twig',
+  '.erb',
+  '.jinja',
+  '.j2',
+]);
+
+/** A server-side page template (Pug, EJS, Handlebars and others). */
+export function isTemplateFile(file: SourceFile | string): boolean {
+  const p = typeof file === 'string' ? file : file.path;
+  return TEMPLATE_EXT.has(extname(p).toLowerCase());
+}
+
 const TEXT_EXT = new Set([
   ...CODE_EXT,
+  ...TEMPLATE_EXT,
   '.json',
   '.toml',
   '.yaml',

@@ -6,16 +6,6 @@
       "rule": "no-refund-policy",
       "label": "real",
       "note": "Paid plans (Stripe), no refund or cancellation policy in the repository (policies: privacy, terms, support only)."
-    },
-    {
-      "rule": "hardcoded-localhost",
-      "label": "false-alarm",
-      "file": "packages/email/template-components/template-access-auth-2fa.tsx",
-      "lines": [
-        20,
-        20
-      ],
-      "note": "The cited line is a React default prop that callers override with NEXT_PUBLIC_WEBAPP_URL; other hits are env fallbacks and API examples."
     }
   ],
   "misses": [],

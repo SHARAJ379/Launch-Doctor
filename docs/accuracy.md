@@ -1,8 +1,12 @@
 # How accurate is Launch Doctor?
 
-Measured on 6 December 2026, on main after #63 to #67 (released as 0.4.7), with `node scripts/accuracy.mjs`.
+Measured on 6 December 2026 with `node scripts/accuracy.mjs`, first on 0.4.7 and again for 0.4.8 after the fixes it led to.
 
-**Short version:** on 12 public apps, 67 of the 74 findings I could judge were real problems (precision 91%), and 7 were false alarms. Every app that is deliberately insecure still has serious problems Launch Doctor doesn't look for: SQL injection, `eval` of user input, an open redirect and vulnerable dependencies. Those are listed at the end and are not in the numbers. A clean or good grade means the things it checks look fine, not that the app is secure.
+**Short version:**
+- **0.4.7:** on 12 public apps, 67 of the 74 findings I could judge were real problems (91%), and 7 were false alarms.
+- **0.4.8:** after fixing those 7, the same apps give 67 real, 0 false alarms and 6 unsure.
+- **Read that 0 with care.** The fixes were made by looking at exactly these apps, so the 0.4.8 number shows the fixes work on the cases they were written for. It does not measure how often the tool is wrong on apps it hasn't seen. The 0.4.7 figure (91%) is the better estimate of that until a fresh sample is labelled (see "Next" below).
+- **Out of scope:** every deliberately insecure app still has serious problems Launch Doctor doesn't look for (SQL injection, `eval` of user input, an open redirect, vulnerable dependencies). They are listed at the end and are not in the numbers. A good grade means the things it checks look fine, not that the app is secure.
 
 ## Method
 
@@ -14,15 +18,15 @@ Measured on 6 December 2026, on main after #63 to #67 (released as 0.4.7), with 
   - An Express starter: hackathon-starter.
   - Two Firebase apps: react-firebase-starter and codelab-friendlychat-web.
   - A FastAPI template: full-stack-fastapi-template.
-- **Labels:** I read the code behind every critical and warning finding the tool raised on those apps, 79 in all, and labelled each one:
+- **Labels:** I read the code behind every critical and warning finding the tool raised on those apps, and labelled each one:
   - **real**: the problem is there, as described, at that severity.
-  - **false alarm**: the problem isn't there, or the severity or wording overstates it. An example is a "critical" committed env file that only holds a test fixture.
-  - **unsure**: it depends on how the app is deployed or what it is for. These 5 are left out of the numbers.
+  - **false alarm**: the problem isn't there, or the severity or wording overstates it.
+  - **unsure**: it depends on how the app is deployed or what it is for. These are left out of the numbers.
 
   The labels and a one-line reason for each are in [`scripts/ground-truth/`](../scripts/ground-truth/).
 - **Misses:** each label file also lists real problems *inside what Launch Doctor claims to check* that it doesn't report, and real problems *outside* it. I looked for misses in the deliberately insecure apps by going through their known vulnerabilities, and spot-checked the AI endpoints and payment webhooks of the others. I did not audit every app line by line. So **recall here is measured against the problems I know about, and it is an upper bound**, not a measured fact about every problem in these apps.
 - **Counting:** precision = real / (real + false alarms); recall = real / (real + misses). Checklist items ("check this yourself") are not findings and are not counted.
-- **Who labelled:** an AI assistant (Claude) reading the code for the maintainer, the same assistant that wrote much of the tool. No second person has reviewed the labels yet, so they may share the tool's blind spots. Corrections are welcome as issues or pull requests to the label files.
+- **Who labelled:** an AI assistant (Claude) reading the code for the maintainer, the same assistant that wrote much of the tool. No second person has reviewed the labels yet, so they may share the tool's blind spots. Two of my own 0.4.7 labels turned out wrong when the code was read again for 0.4.8 (see below). Corrections are welcome as issues or pull requests to the label files.
 
 To reproduce, run these from the repository root:
 
@@ -36,37 +40,52 @@ node scripts/accuracy.mjs        # --json for machine-readable output, --check t
 
 ## Results
 
-| Category | Real | False alarms | Unsure | Missed (known) | Precision | Recall (known problems) |
+| Category | 0.4.7: real / false / unsure | 0.4.8: real / false / unsure | Missed (known) | 0.4.7 precision | 0.4.8 precision | Recall (known problems) |
 |---|---:|---:|---:|---:|---:|---:|
-| access | 1 | 1 | 1 | 1 | 50% | 50% |
-| costs | 1 | 0 | 3 | 0 | 100% | 100% |
-| database | 8 | 0 | 0 | 0 | 100% | 100% |
-| first-impressions | 12 | 4 | 1 | 0 | 75% | 100% |
-| legal | 18 | 0 | 0 | 0 | 100% | 100% |
-| monitoring | 14 | 0 | 0 | 0 | 100% | 100% |
-| payments | 1 | 0 | 0 | 0 | 100% | 100% |
-| secrets | 12 | 2 | 0 | 0 | 86% | 100% |
-| **Total** | **67** | **7** | **5** | **1** | **91%** | **99%** |
+| access | 1 / 1 / 1 | 1 / 0 / 1 | 1 | 50% | 100% | 50% |
+| costs | 1 / 0 / 3 | 1 / 0 / 3 | 0 | 100% | 100% | 100% |
+| database | 8 / 0 / 0 | 8 / 0 / 0 | 0 | 100% | 100% | 100% |
+| first-impressions | 12 / 4 / 1 | 12 / 0 / 1 | 0 | 75% | 100% | 100% |
+| legal | 18 / 0 / 0 | 18 / 0 / 0 | 0 | 100% | 100% | 100% |
+| monitoring | 14 / 0 / 0 | 14 / 0 / 0 | 0 | 100% | 100% | 100% |
+| payments | 1 / 0 / 0 | 1 / 0 / 0 | 0 | 100% | 100% | 100% |
+| secrets | 12 / 2 / 0 | 12 / 0 / 1 | 0 | 86% | 100% | 100% |
+| **Total** | **67 / 7 / 5** | **67 / 0 / 6** | **1** | **91%** | **100%** | **99%** |
 
-**How much to read into this:** the sample is small. Access, costs and payments have one to three judged findings each, so their percentages say very little. Most of the real findings are project-wide checklist warnings (no error tracking, no privacy policy, no preview image). Those are easy to get right, and they lift the total. Judged on the security categories alone (secrets, database, access, payments, costs), it is 23 real and 3 false alarms (88%), with 4 unsure.
+**How much to read into this:**
+- **The sample is small.** Access, costs and payments have one to three judged findings each, so their percentages say very little.
+- **Easy findings lift the total.** Most of the real findings are project-wide checklist warnings (no error tracking, no privacy policy, no preview image), which are easy to get right.
+- **Security categories alone** (secrets, database, access, payments, costs):
+  - 0.4.7: 23 real and 3 false alarms (88%), with 4 unsure;
+  - 0.4.8: 23 real and 0 false alarms, with 5 unsure.
+- **The 0.4.8 column is not an independent measurement** (see the short version).
 
-### The 7 false alarms
+### The 7 false alarms of 0.4.7, and what 0.4.8 changed
 
-| App | Rule | What went wrong |
-|---|---|---|
-| juice-shop | `jwt-not-verified` | `decode()` reads the app's own stored tokens to show the last login time. The result never decides access. |
-| juice-shop | `hardcoded-localhost` | The cited `localhost` URL is a placeholder being *replaced* with the configured base URL. |
-| documenso | `hardcoded-localhost` | A React default prop that every caller overrides. The other hits are env fallbacks and API examples. |
-| nextjs-subscription-payments | `no-description` | The description is set through a variable (`description: description`). |
-| hackathon-starter | `stripe-test-key` | Stripe's own published sample test key, in `.env.example`. |
-| hackathon-starter | `env-committed` (critical) | A committed test fixture with dummy values. Critical overstates it. |
-| hackathon-starter | `no-social-preview` | `og:image` is set in a Pug template, which the check doesn't read. |
+| App | Rule | What went wrong | Fixed in 0.4.8 by |
+|---|---|---|---|
+| juice-shop | `jwt-not-verified` | `decode()` reads the app's own stored tokens to show the last login time; the result never decides access. | Skipping a decode whose variable is assigned in the same file from something that isn't the request. A token from a parameter or the request is still flagged. |
+| juice-shop | `hardcoded-localhost` | The cited `localhost` URL is a placeholder being *replaced* with the configured base URL. | Skipping a URL that is an argument to `replace…`, `includes`, `startsWith`, `endsWith`, `indexOf` or `match`, or compared with `===`. |
+| documenso | `hardcoded-localhost` | A React default prop that every caller overrides. | Skipping a default value on its own line ending in a comma (`assetBaseUrl = 'http://localhost:3002',`). A JSX attribute or an assignment is still flagged. |
+| nextjs-subscription-payments | `no-description` | The description is set through a variable (`description: description`). | Accepting a variable and the shorthand (`{ title, description }`). |
+| hackathon-starter | `stripe-test-key` | Stripe's own published sample test key, in `.env.example`. | Recognising Stripe's two published sample keys (stored as SHA-256 hashes) as not secret. |
+| hackathon-starter | `env-committed` (critical) | Labelled as a test fixture whose critical came from the Stripe sample key. | Not fixed: the label was wrong. The critical comes from `LASTFM_KEY`, a 32-character value that may be a real key. It is relabelled **unsure**, and the rule is unchanged. |
+| hackathon-starter | `no-social-preview` | `og:image` is set in a Pug template, which wasn't read. | Reading server templates (Pug, EJS, Handlebars, Nunjucks, Liquid, Twig, ERB, Jinja) and looking for `og:image` in them. |
 
-### The 5 unsure
+Each fix has a test that fails on 0.4.7 and keeps the real case a finding (`test/accuracy-false-alarms.test.ts`).
+
+### Other changes on these apps in 0.4.8
+
+- **roomGPT, `no-description`:** labelled *real* in 0.4.7, but `app/layout.tsx` sets `description` through the shorthand. That label was wrong. The finding no longer appears, so it leaves the counts: one real finding fewer.
+- **juice-shop, `hardcoded-localhost`:** now points at `lib/startup/registerWebsocketEvents.ts:19`, where the production socket.io server only allows the origin `http://localhost:4200`. It was one of the "3 places" hidden behind the false first location. Labelled **real**: one real finding more.
+- **Real findings kept:** two other corpus apps (ai-template and flask-stripe-checkout) briefly lost real `hardcoded-localhost` findings (a JSX `href` and a Python assignment) during the fix. The final rule keeps both, and a test covers each.
+
+### The 6 unsure
 
 - **bolt.diy, `ai-endpoint-no-auth` (3):** the endpoints have no sign-in check. But bolt.diy is a self-hosted tool where callers send their own keys, so whether your money is spent depends on how it's deployed.
 - **bolt.diy, `hardcoded-localhost`:** an example MCP config, and local-LLM defaults in a tool that usually runs locally.
 - **full-stack-fastapi-template, `api-write-no-auth`:** the route really has no sign-in check, but it is only mounted when `FASTAPI_ENV == "development"`.
+- **hackathon-starter, `env-committed` (critical) on `test/.env.test`:** see the table above.
 
 ### Missed inside what it claims to check (1 known)
 
@@ -86,13 +105,16 @@ These are not counted above, because Launch Doctor doesn't claim to find them. T
 
 For these, use a static analyser with dataflow (Semgrep, CodeQL) and a dependency scanner (`npm audit`, Dependabot, Socket, Snyk).
 
-## What changed because of this
+## History
 
-The December 2026 review found five cases where the tool was simply wrong. They were fixed in 0.4.7 before these numbers were taken:
-- Juice Shop's one-line private key (`\r\n`) was missed.
-- `auth.role() = 'authenticated'` policies were ignored.
-- `for select using (true)` tables were counted as passed.
-- The Deno webhook prompt used the synchronous `constructEvent`.
-- Placeholder public variables in `.env.example` were called leaked.
+- **0.4.7:** the December 2026 review found five cases where the tool was simply wrong, fixed before the first numbers were taken:
+  - Juice Shop's one-line private key (`\r\n`) was missed;
+  - `auth.role() = 'authenticated'` policies were ignored;
+  - `for select using (true)` tables were counted as passed;
+  - the Deno webhook prompt used the synchronous `constructEvent`;
+  - placeholder public variables in `.env.example` were called leaked.
+- **0.4.8:** six of the 7 measured false alarms were fixed, and one was a wrong label.
 
-The 7 false alarms above are the next ones to fix.
+## Next
+
+A measurement that isn't tuned to its own sample needs apps that weren't used to write the fixes. The next step is to label 12 *other* corpus apps the same way, before looking at their findings, and report those numbers next to these.

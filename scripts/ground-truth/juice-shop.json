@@ -13,16 +13,6 @@
       "note": "A hard-coded RSA private key, one line with escaped \\r\\n; it signs the JWTs."
     },
     {
-      "rule": "jwt-not-verified",
-      "label": "false-alarm",
-      "file": "routes/authenticatedUsers.ts",
-      "lines": [
-        18,
-        22
-      ],
-      "note": "decode() reads the app's own stored tokens to show the last login time; the result is never used to decide access."
-    },
-    {
       "rule": "ai-endpoint-no-auth",
       "label": "real",
       "file": "routes/chat.ts",
@@ -44,13 +34,13 @@
     },
     {
       "rule": "hardcoded-localhost",
-      "label": "false-alarm",
-      "file": "data/datacreator.ts",
+      "label": "real",
+      "file": "lib/startup/registerWebsocketEvents.ts",
       "lines": [
-        812,
-        812
+        19,
+        19
       ],
-      "note": "The localhost URL is the placeholder being replaced with server.baseUrl, not a call."
+      "note": "The production socket.io server only allows the origin 'http://localhost:4200' (CORS). Shown since 0.4.8, when the false first location (a replaced placeholder) stopped hiding it."
     }
   ],
   "misses": [
