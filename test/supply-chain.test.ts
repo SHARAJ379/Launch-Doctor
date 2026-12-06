@@ -45,3 +45,15 @@ test('every GitHub Action in .github/workflows, action.yml and the generated wor
   // The check itself catches a tag.
   assert.equal(unpinnedActions('      - uses: actions/checkout@v7').length, 1);
 });
+
+test('the release job publishes to npm before it creates the GitHub release and moves v0', () => {
+  const yml = readFileSync(join(ROOT, '.github/workflows/release.yml'), 'utf8');
+  const at = (name: string) => {
+    const i = yml.indexOf(`- name: ${name}`);
+    assert.ok(i >= 0, name);
+    return i;
+  };
+  const publish = at('Publish to npm (trusted publishing)');
+  assert.ok(publish < at('Create the GitHub release'), 'a failed publish must leave no GitHub release');
+  assert.ok(publish < at('Move the major tag for the GitHub Action'), 'a failed publish must not move v0');
+});

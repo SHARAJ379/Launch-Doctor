@@ -7,7 +7,10 @@ name: Release
 #    runs in this job), a GitHub release with that version's CHANGELOG.md section as the notes, the major tag (v0)
 #    moved to this release so `uses: SHARAJ379/Launch-Doctor@v0` gets it, and the npm publish with npm trusted
 #    publishing (OIDC): no npm token is stored anywhere, and the package gets a provenance statement linking it to
-#    this tag and run. npm must list this repository and "release.yml" as the package's trusted publisher (see
+#    this tag and run. The npm publish runs first: if it fails, the job stops before the GitHub release is created
+#    and before v0 moves, so a failed publish leaves no release and no Action version that is not on npm. A re-run
+#    after fixing npm skips the publish when the version is already there and goes on to the release.
+#    npm must list this repository and "release.yml" as the package's trusted publisher (see
 #    CONTRIBUTING.md).
 
 on:
@@ -70,6 +73,18 @@ jobs:
             echo "::error::CHANGELOG.md has no \"## [$VERSION]\" section"
             exit 1
           fi
+      - name: Publish to npm (trusted publishing)
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          if npm view "launch-doctor@$VERSION" version > /dev/null 2>&1; then
+            echo "launch-doctor@$VERSION is already on npm."
+            exit 0
+          fi
+          # Trusted publishing needs npm 11.5.1 or later; Node 22 comes with npm 10.
+          npm install --global npm@11.6.2
+          # The tests ran in the test job. --ignore-scripts skips prepublishOnly and prepare, so nothing else runs
+          # here: the package is the build from the step above.
+          npm publish --provenance --access public --ignore-scripts
       - name: Create the GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -84,15 +99,3 @@ jobs:
           MAJOR="${GITHUB_REF_NAME%%.*}"
           git tag -f "$MAJOR" "$GITHUB_SHA"
           git push -f origin "refs/tags/$MAJOR"
-      - name: Publish to npm (trusted publishing)
-        run: |
-          VERSION="${GITHUB_REF_NAME#v}"
-          if npm view "launch-doctor@$VERSION" version > /dev/null 2>&1; then
-            echo "launch-doctor@$VERSION is already on npm."
-            exit 0
-          fi
-          # Trusted publishing needs npm 11.5.1 or later; Node 22 comes with npm 10.
-          npm install --global npm@11.6.2
-          # The tests ran in the test job. --ignore-scripts skips prepublishOnly and prepare, so nothing else runs
-          # here: the package is the build from the step above.
-          npm publish --provenance --access public --ignore-scripts
