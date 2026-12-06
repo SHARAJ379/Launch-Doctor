@@ -37,6 +37,10 @@ The MCP server is now a fix-workflow engine: six new tools (13 in all, the most 
 - A JSON-RPC request whose `id` was an object or `null` was answered with that `id`, which is not valid JSON-RPC; it is now "Invalid Request". Notifications no longer run tools. A closed output pipe ends the server quietly instead of crashing it, and anything a tool throws is a tool error, never an internal protocol error. Found by the new protocol fuzz test.
 - The tests no longer write into the job summary and the step outputs of the GitHub Actions run that runs them. One test ran six demo scans with the runner's environment, so the run's summary page showed the demo app's "grade F" table six times. `npm test` now gives every test file stand-in files for `GITHUB_STEP_SUMMARY` and `GITHUB_OUTPUT` and fails a file that writes to them, and the tests of the summary and the step outputs use their own temp files.
 
+## [0.4.5] - 2026-12-05
+
+Tagged and released on GitHub, but not published to npm. Its changes are listed under 0.4.6.
+
 ## [0.4.4] - 2026-12-05
 
 A security and usability release from the December 2026 audit ([docs/audits/2026-12-audit.md](docs/audits/2026-12-audit.md)). It changes no rule, severity, finding id or grade: the 50 apps of the corpus scan exactly as before.
@@ -293,7 +297,8 @@ First release.
 - Support for JavaScript / TypeScript and Python projects.
 
 [Unreleased]: https://github.com/SHARAJ379/Launch-Doctor/compare/v0.4.6...HEAD
-[0.4.6]: https://github.com/SHARAJ379/Launch-Doctor/compare/v0.4.4...v0.4.6
+[0.4.6]: https://github.com/SHARAJ379/Launch-Doctor/compare/v0.4.5...v0.4.6
+[0.4.5]: https://github.com/SHARAJ379/Launch-Doctor/compare/v0.4.4...v0.4.5
 [0.4.4]: https://github.com/SHARAJ379/Launch-Doctor/compare/v0.4.3...v0.4.4
 [0.4.3]: https://github.com/SHARAJ379/Launch-Doctor/compare/v0.4.2...v0.4.3
 [0.4.2]: https://github.com/SHARAJ379/Launch-Doctor/compare/v0.4.1...v0.4.2
