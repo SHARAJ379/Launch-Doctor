@@ -96,7 +96,7 @@ export const RULE_EXPLANATIONS: Record<string, RuleExplanation> = {
     howToConfirm:
       "Build the app and search the output (or your live site's JavaScript) for the variable's value. If it is there, it is public.",
     howToFix:
-      'Rotate the key, rename the variable without the public prefix, and move the code that uses it into a server route the browser calls.',
+      'Rename the variable without the public prefix and move the code that uses it into a server route the browser calls. Rotate the key if it was ever set to a real value in a build that was deployed; a name that only appears in .env.example, or that was never given a value, has not leaked anything.',
     falsePositiveHint: `Some values are meant to be public (a Supabase anon key, a Stripe publishable key, a site URL). If the name only sounds secret, ${IGNORE_HINT.charAt(0).toLowerCase()}${IGNORE_HINT.slice(1)}`,
   },
   'env-committed': {
