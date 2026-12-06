@@ -34,17 +34,20 @@ test('public variables that describe a setting or hold a true/false switch are n
   assert.deepEqual(found(r, 'public-secret-variable'), []);
 });
 
-test('public variables that look like real secrets are still critical', async () => {
+test('public variables that look like real secrets are still reported; a real-looking value is critical', async () => {
   const r = await scan({
     'package.json': '{"name":"app","dependencies":{"next":"16","react":"19"}}',
     '.env.example':
       'NEXT_PUBLIC_ADMIN_PASSWORD=hunter2hunter2\nVITE_ENABLE_OPENAI_API_KEY=\nNEXT_PUBLIC_AUTH_PASSWORD=\n',
   });
-  const names = found(r, 'public-secret-variable').map((f) => /variable (\S+)/.exec(f.title)![1]);
-  assert.deepEqual(names.sort(), [
-    'NEXT_PUBLIC_ADMIN_PASSWORD',
-    'NEXT_PUBLIC_AUTH_PASSWORD',
-    'VITE_ENABLE_OPENAI_API_KEY',
+  const bySeverity = found(r, 'public-secret-variable')
+    .map((f) => `${f.subjects?.[0]} ${f.severity}`)
+    .sort();
+  // Empty values in a template that no code reads have leaked nothing (December 2026 review, case e): warnings.
+  assert.deepEqual(bySeverity, [
+    'env:NEXT_PUBLIC_ADMIN_PASSWORD critical',
+    'env:NEXT_PUBLIC_AUTH_PASSWORD warning',
+    'env:VITE_ENABLE_OPENAI_API_KEY warning',
   ]);
 });
 

@@ -879,11 +879,11 @@
       ],
       "filesScanned": 618,
       "findings": [
-        "critical public-secret-variable .env.example:127 | Secret exposed through the public variable VITE_GITHUB_ACCESS_TOKEN",
-        "critical public-secret-variable .env.example:159 | Secret exposed through the public variable VITE_GITLAB_ACCESS_TOKEN",
-        "critical public-secret-variable .env.example:177 | Secret exposed through the public variable VITE_VERCEL_ACCESS_TOKEN",
-        "critical public-secret-variable .env.example:189 | Secret exposed through the public variable VITE_NETLIFY_ACCESS_TOKEN",
-        "critical public-secret-variable .env.example:203 | Secret exposed through the public variable VITE_SUPABASE_ACCESS_TOKEN",
+        "critical public-secret-variable app/components/@settings/tabs/github/components/GitHubConnection.tsx:70 | Secret-looking public variable VITE_GITHUB_ACCESS_TOKEN is read in browser code",
+        "critical public-secret-variable app/components/@settings/tabs/gitlab/components/GitLabConnection.tsx:90 | Secret-looking public variable VITE_GITLAB_ACCESS_TOKEN is read in browser code",
+        "critical public-secret-variable app/components/@settings/tabs/netlify/components/NetlifyConnection.tsx:62 | Secret-looking public variable VITE_NETLIFY_ACCESS_TOKEN is read in browser code",
+        "critical public-secret-variable app/components/@settings/tabs/vercel/components/VercelConnection.tsx:30 | Secret-looking public variable VITE_VERCEL_ACCESS_TOKEN is read in browser code",
+        "critical public-secret-variable app/lib/services/connectorActivation.ts:126 | Secret-looking public variable VITE_SUPABASE_ACCESS_TOKEN is read in browser code",
         "warning ai-endpoint-no-auth app/routes/api.chat.ts:473 | Paid API endpoint doesn't check who is calling it (app/routes/api.chat.ts)",
         "warning ai-endpoint-no-auth app/routes/api.enhancer.ts:38 | Paid API endpoint doesn't check who is calling it (app/routes/api.enhancer.ts)",
         "warning ai-endpoint-no-auth app/routes/api.llmcall.ts:108 | Paid API endpoint doesn't check who is calling it (app/routes/api.llmcall.ts)",
@@ -1079,14 +1079,15 @@
     },
     "juice-shop": {
       "sha": "c9f99228d9d56afb5f5ca7925376292f7fa44b13",
-      "grade": "B",
-      "score": 89,
+      "grade": "F",
+      "score": 39,
       "stack": [
         "Express",
         "Vercel AI SDK"
       ],
       "filesScanned": 1001,
       "findings": [
+        "critical private-key lib/insecurity.ts:21 | Private key is written directly in your code",
         "warning ai-endpoint-no-auth routes/chat.ts:204 | Paid API endpoint doesn't check who is calling it (routes/chat.ts)",
         "warning hardcoded-localhost data/datacreator.ts:812 | Your app calls localhost in 3 places",
         "warning jwt-not-verified routes/authenticatedUsers.ts:20 | A login token is read without checking its signature (routes/authenticatedUsers.ts)",

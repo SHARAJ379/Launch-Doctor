@@ -60,7 +60,7 @@ Launch Doctor 0.0.0, 2026-01-01. Not ready to launch: fix 6 critical issues firs
 
 **How to confirm:** Build the app and search the output \(or your live site's JavaScript\) for the variable's value. If it is there, it is public.
 
-**How to fix:** Rotate the key, rename the variable without the public prefix, and move the code that uses it into a server route the browser calls.
+**How to fix:** Rename the variable without the public prefix and move the code that uses it into a server route the browser calls. Rotate the key if it was ever set to a real value in a build that was deployed; a name that only appears in .env.example, or that was never given a value, has not leaked anything.
 
 **False alarm?** Some values are meant to be public \(a Supabase anon key, a Stripe publishable key, a site URL\). If the name only sounds secret, if it really is fine, add the rule id to .launchdoctorignore or put a launch-doctor-ignore comment on the line.
 
