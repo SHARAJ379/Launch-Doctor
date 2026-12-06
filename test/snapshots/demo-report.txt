@@ -3,7 +3,7 @@
 
   NOT READY TO LAUNCH: 6 critical problems
 
-  Security          F   6 critical · 3 warnings
+  Security basics   F   6 critical · 3 warnings
   Launch readiness  D   13 polish items
 
   FIX THESE FIRST

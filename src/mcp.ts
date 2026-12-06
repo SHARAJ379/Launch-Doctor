@@ -29,6 +29,7 @@ import {
   sessionStart,
   verifyFinding,
 } from './core.js';
+import { needsScopeLine, SECURITY_GRADE_LABEL, securityScopeLine } from './coverage-blind-spots.js';
 import { orderedFindings } from './fixes.js';
 import { describeEntry } from './grades.js';
 import { CHECKS } from './index.js';
@@ -121,7 +122,7 @@ export function mcpTools(): ToolDef[] {
       name: 'scan_project',
       title: 'Check a project before launch',
       description:
-        'Runs Launch Doctor on a project folder: Security and Launch readiness grades, counts, and a short list of the problems (critical first), each with an id, the rule, file and line. ' +
+        'Runs Launch Doctor on a project folder: Security basics and Launch readiness grades, counts, and a short list of the problems (critical first), each with an id, the rule, file and line. ' +
         'Use explain_finding for what a finding means and fix_prompt for the change to make, then rescan. Only reads files, and makes no network requests.',
       inputSchema: {
         type: 'object',
@@ -352,7 +353,7 @@ export function mcpTools(): ToolDef[] {
           scope: {
             type: 'string',
             enum: ['overall', 'security', 'launch'],
-            description: 'Which grade: the overall one (default), Security, or Launch readiness.',
+            description: 'Which grade: the overall one (default), Security basics (security), or Launch readiness.',
           },
         },
         additionalProperties: false,
@@ -457,8 +458,9 @@ export function scanResult(report: Report, includeBaseline = false, extra: strin
   const lines = [
     `Launch Doctor ${report.version}: ${report.projectName}. ${report.verdict}.`,
     grades
-      ? `Security ${grades.security.grade ?? '-'}, Launch readiness ${grades.launch.grade ?? '-'} (overall ${report.grade}, ${report.score}/100).`
+      ? `${SECURITY_GRADE_LABEL} ${grades.security.grade ?? '-'}, Launch readiness ${grades.launch.grade ?? '-'} (overall ${report.grade}, ${report.score}/100).`
       : `Grade ${report.grade} (${report.score}/100).`,
+    ...(grades && needsScopeLine(grades.security.grade) ? [securityScopeLine()] : []),
     `${plural(report.counts.critical, 'critical problem')}, ${plural(report.counts.warning, 'warning')}, ${report.counts.manual} to check by hand.`,
     ...extra,
     '',
