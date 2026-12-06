@@ -9,9 +9,26 @@
 
 ![Launch Doctor demo: npx launch-doctor --demo, then npx launch-doctor prompt 1 --demo](https://raw.githubusercontent.com/SHARAJ379/Launch-Doctor/main/docs/demo/demo.gif)
 
-*`npx launch-doctor --demo` scans a sample app full of mistakes: six critical problems, Security F. `prompt 1` prints the fix prompt for the first one.*
+*`npx launch-doctor --demo` scans a sample app full of mistakes: six critical problems, Security basics F. `prompt 1` prints the fix prompt for the first one.*
 
 Launch Doctor scans your project for common problems that hurt apps after launch: leaked API keys, databases anyone can read, endpoints that let one user reach another user's data, payments that can be faked, emails that land in spam, AI endpoints that can run up your bill, missing legal pages, and leftover template defaults. It is built for developers who ship with AI coding tools (Claude Code, Cursor, Lovable, Bolt, Windsurf) and may not read every line of generated code. Every finding is explained in plain English and includes a prompt you can paste straight back into your AI assistant. It has no runtime dependencies, requires no account, sends no telemetry, and your code never leaves your machine.
+
+## What it checks, and what it doesn't
+
+**It checks**
+- **Keys:** provider API keys and private keys written in code, secrets in public variables (`VITE_`, `NEXT_PUBLIC_` and similar), committed `.env` files.
+- **Database rules:** Supabase Row Level Security and policies, Supabase Storage, Firebase rules, Convex and Appwrite permissions.
+- **Access patterns:** endpoints that change data without checking who is calling, and records loaded by id without an owner check, one handler at a time.
+- **Payments:** Stripe, Lemon Squeezy and Paddle webhooks that don't verify the signature, or verify the wrong body; Razorpay payments never verified on the server.
+- **AI costs:** paid AI endpoints anyone can call, with no sign-in or rate limit, and AI keys used from the browser.
+- **Launch readiness:** email sender setup, error tracking, legal pages, account deletion, template leftovers. `scan <url>` also checks the deployed site for exposed files, source maps and open Supabase tables.
+
+**It does not check**
+- XSS, SQL injection, CSRF, SSRF, `eval` or any other code-level vulnerability.
+- Known vulnerabilities in your dependencies (use `npm audit`, Dependabot, Socket or Snyk).
+- Your business logic, or anything that needs the app running or a real sign-in.
+- Production settings: your host's environment variables and the Supabase, Firebase and Stripe dashboards.
+- It is not a penetration test or a security review. An A means none of the problems above were found, not that the app is secure.
 
 ## Quick start
 
@@ -207,7 +224,7 @@ Launch Doctor analyzes your codebase locally on your device. Your source code, f
 - **Git history analysis (`--history`):** Runs local `git log` commands directly on your system without network requests.
 - **Pull request comments (`--pr-comment`):** calls the GitHub API with the workflow's token to read the pull request's changed files and post comments. It only runs on GitHub Actions and sends finding titles, explanations, fix prompts and file paths, never your source code.
 - **MCP server (`mcp`):** talks to your AI tool over stdin and stdout only; it opens no port. Its project tools make no network requests at all (no email DNS lookups) and only read inside the folder the server started in. Only `scan_url` uses the network: the requests to the site you name, which must be a public site.
-- **Hooks (`init --hooks`):** the hooks themselves make no network requests beyond `npx --yes "launch-doctor@^X.Y.0"`, which downloads the package from the npm registry the first time if it isn't installed. `--changed` and `--staged` skip the email DNS lookups.
+- **Hooks (`init --hooks`):** the hooks themselves make no network requests beyond `npx --yes "launch-doctor@X.Y.Z"` (the exact version that set them up), which downloads the package from the npm registry the first time if it isn't installed. `--changed` and `--staged` skip the email DNS lookups.
 - **Grade history and badge (`--record`):** written to `.launchdoctor/` in your project. No badge service is involved and nothing is sent anywhere.
 - **Scheduled monitoring (`init --monitor`):** the workflow runs on GitHub's servers and makes the same requests as the commands it runs (`npx`, the email DNS lookups, and `scan` when `LAUNCH_DOCTOR_URL` is set), then pushes its commit to the `launch-doctor-grades` branch of your repository.
 - **Package installation:** standard `npx` retrieval via the npm registry.
