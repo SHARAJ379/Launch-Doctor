@@ -32,7 +32,42 @@ function parsesJsonFirst(path: string, content: string): boolean {
   return parsesJson || pagesApiWithParser;
 }
 
-function unverifiedFinding(loc: Location): Finding {
+/**
+ * Does this file run on Deno (a Supabase Edge Function, or code that uses Deno's APIs or imports)? There,
+ * stripe.webhooks.constructEvent throws ("SubtleCryptoProvider cannot be used in a synchronous context") and
+ * process.env is not how settings are read, so the fix prompt follows Supabase's official Stripe webhook example.
+ */
+export function isDenoFile(path: string, content: string): boolean {
+  return (
+    /(^|\/)supabase\/functions\//.test(path) ||
+    /\bDeno\.(?:serve|env)\b|from\s+["'](?:npm:|jsr:|https:\/\/(?:esm\.sh|deno\.land)\/)/.test(content)
+  );
+}
+
+/** The signature check for a Deno webhook, as in https://supabase.com/docs/guides/functions/examples/stripe-webhooks */
+const DENO_VERIFY =
+  'Create the provider once with "const cryptoProvider = Stripe.createSubtleCryptoProvider();", then verify with ' +
+  '"await stripe.webhooks.constructEventAsync(body, signature, Deno.env.get(\'STRIPE_WEBHOOK_SECRET\')!, undefined, cryptoProvider)", ' +
+  'where body is "await req.text()" and signature is req.headers.get("stripe-signature"). ' +
+  'Use the async version with the Web Crypto provider and read settings with Deno.env.get: the synchronous version throws on Deno';
+
+function unverifiedFinding(loc: Location, deno = false): Finding {
+  if (deno) {
+    const supabase = /(^|\/)supabase\/functions\//.test(loc.file);
+    return {
+      ...unverifiedFinding(loc),
+      fixPrompt:
+        `My Stripe webhook handler (${where(loc)}) runs on Deno${supabase ? ' as a Supabase Edge Function' : ''} and does not verify the Stripe signature. Please update it to:\n` +
+        `1. Read the raw request body with "const body = await req.text()" (not req.json()).\n` +
+        `2. ${DENO_VERIFY}.\n` +
+        `3. Return a 400 response if verification fails, and only handle the event after it passes.\n` +
+        `4. Make the handler safe if Stripe sends the same event twice (check whether the order was already processed).\n` +
+        (supabase
+          ? `Store the signing secret with "supabase secrets set STRIPE_WEBHOOK_SECRET=..." and deploy the function with --no-verify-jwt, because Stripe's requests carry a Stripe signature, not a Supabase login. Follow Supabase's example: https://supabase.com/docs/guides/functions/examples/stripe-webhooks\n`
+          : '') +
+        `Tell me where to find the webhook signing secret in the Stripe dashboard and how to test with the Stripe CLI.`,
+    };
+  }
   return {
     id: 'stripe-webhook-unverified',
     severity: 'critical',
@@ -199,7 +234,16 @@ function checkWebhooks(ctx: ProjectContext, out: CheckOutput, server: FileFilter
   }
 }
 
-function parsedBodyFinding(loc: Location, globalParser = false): Finding {
+function parsedBodyFinding(loc: Location, globalParser = false, deno = false): Finding {
+  if (deno && !globalParser) {
+    return {
+      ...parsedBodyFinding(loc),
+      fixPrompt:
+        `In ${where(loc)} my Stripe webhook runs on Deno and parses the request body as JSON before checking the signature. ` +
+        `Please change it to read the raw body with "const body = await req.text()" and pass that to the check. ${DENO_VERIFY}. ` +
+        `Then show me how to test it with "stripe listen --forward-to".`,
+    };
+  }
   return {
     id: 'stripe-webhook-parsed-body',
     severity: 'warning',
@@ -288,19 +332,24 @@ export const paymentsCheck: Check = {
 
       if (webhookRoutes.length) {
         const unverified = webhookRoutes.filter((m) => !isVerified(ctx.codeOf(m.file)));
-        for (const m of unverified) out.findings.push(unverifiedFinding(at(m)));
+        for (const m of unverified)
+          out.findings.push(unverifiedFinding(at(m), isDenoFile(m.file.path, m.file.content)));
         for (const m of webhookRoutes) {
           if (unverified.includes(m)) continue;
-          if (parsesJsonFirst(m.file.path, ctx.codeOf(m.file))) out.findings.push(parsedBodyFinding(at(m)));
+          if (parsesJsonFirst(m.file.path, ctx.codeOf(m.file)))
+            out.findings.push(parsedBodyFinding(at(m), false, isDenoFile(m.file.path, m.file.content)));
         }
         if (!unverified.length) out.passed.push(SIGNATURE_PASSED);
       } else if (verified.length) {
         out.passed.push(SIGNATURE_PASSED);
         for (const v of uniqueBy(verified, (m) => m.file.path)) {
-          if (parsesJsonFirst(v.file.path, ctx.codeOf(v.file))) out.findings.push(parsedBodyFinding(at(v)));
+          if (parsesJsonFirst(v.file.path, ctx.codeOf(v.file)))
+            out.findings.push(parsedBodyFinding(at(v), false, isDenoFile(v.file.path, v.file.content)));
         }
       } else if (eventHints.length) {
-        out.findings.push(unverifiedFinding(at(eventHints[0]!)));
+        out.findings.push(
+          unverifiedFinding(at(eventHints[0]!), isDenoFile(eventHints[0]!.file.path, eventHints[0]!.file.content)),
+        );
       }
 
       // A global JSON body parser (Express) eats the raw body before any webhook route sees it.
