@@ -112,3 +112,20 @@ test('the CLI shows the lines it changes', { skip }, () => {
   assert.match(res.stdout, /upgraded {2}\.git\/hooks\/pre-commit/);
   assert.equal(spawnSync(process.execPath, [CLI, 'init', dir, '--upgrade'], { encoding: 'utf8' }).status, 2);
 });
+
+test('hooks pinned to an older exact version (0.4.7 and later) are upgraded too', { skip }, () => {
+  const dir = makeRepo({ 'package.json': '{"name":"app"}' });
+  setupHooks(dir);
+  const older = 'launch-doctor@0.4.1';
+  for (const rel of FILES) edit(dir, rel, (t) => t.split(PIN).join(older));
+  const r = upgradeHooks(dir);
+  assert.deepEqual(
+    r.changed.map((c) => c.file),
+    FILES,
+  );
+  for (const c of r.changed) {
+    assert.ok(c.before[0]!.includes(older), c.before[0]);
+    assert.ok(c.after[0]!.includes(PIN), c.after[0]);
+  }
+  for (const rel of FILES) assert.ok(!read(dir, rel).includes(older), rel);
+});

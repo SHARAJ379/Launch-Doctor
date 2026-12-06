@@ -168,3 +168,14 @@ On GitHub Actions the environment holds `GITHUB_STEP_SUMMARY` and `GITHUB_OUTPUT
 3. The Release workflow tests the tag, creates the GitHub release from the CHANGELOG section, moves the `v0` tag so `uses: SHARAJ379/Launch-Doctor@v0` gets the new version, and publishes to npm with [trusted publishing](https://docs.npmjs.com/trusted-publishers): the workflow proves who it is to npm with a short-lived GitHub token, so no npm token is stored anywhere, and the package gets a provenance statement that links it to the tag and the run. A version that is already on npm is skipped, so a re-run is safe.
 
 One-time setup on npmjs.com (package settings, **Trusted publishing**): add a GitHub Actions publisher with the owner `SHARAJ379`, the repository `Launch-Doctor` and the workflow `release.yml`. Then set **Publishing access** to require two-factor authentication and disallow tokens, and delete the old `NPM_TOKEN` repository secret.
+
+### Release checklist
+
+A release is only done when every box is ticked. Publishing by hand from a laptop is not a release: it has no provenance, and the hooks, the CI workflow and the MCP setup that `init` writes all run an exact version from npm, so that version has to be the one built by the Release workflow.
+
+- [ ] The npm trusted publisher is configured as above (owner `SHARAJ379`, repository `Launch-Doctor`, workflow `release.yml`). If the Release run fails with `ENEEDAUTH`, it isn't: fix that on npmjs.com and re-run the workflow, don't publish by hand.
+- [ ] The Release workflow run for the tag is green, including the "Publish to npm" step.
+- [ ] `npm view launch-doctor@<version> dist.attestations` prints a provenance statement (a `url` and a `provenance` entry with predicate type `https://slsa.dev/provenance/v1`). Empty output means the release is not done.
+- [ ] `npm view launch-doctor dist-tags.latest` is the new version.
+- [ ] Every GitHub Action in `.github/workflows/` and `action.yml` is still pinned by commit SHA with its tag in a comment (Dependabot updates both).
+- [ ] The version strings in `docs/ci.md`, `docs/ai-tools.md` and the README's MCP setup are the new version (`npm test` checks the CI example).
