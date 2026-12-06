@@ -8,6 +8,7 @@ import { renderFixes } from '../src/fixes.js';
 import { runDoctor } from '../src/index.js';
 import { renderReport } from '../src/report.js';
 import { renderShortReport } from '../src/short-report.js';
+import { cliEnv } from './helpers.js';
 
 const EMOJI = /\p{Extended_Pictographic}/u;
 
@@ -29,7 +30,7 @@ test('--help has no emojis', () => {
   const cli = fileURLToPath(new URL('../src/cli.js', import.meta.url));
   const res = spawnSync(process.execPath, [cli, '--help'], {
     encoding: 'utf8',
-    env: { ...process.env, NO_COLOR: '1' },
+    env: cliEnv({ NO_COLOR: '1' }),
   });
   assertNoEmoji('--help', res.stdout);
 });

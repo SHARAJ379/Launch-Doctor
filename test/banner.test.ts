@@ -6,6 +6,7 @@ import { BANNER, BANNER_WIDTH, shouldShowBanner } from '../src/banner.js';
 import { createDemoProject } from '../src/demo.js';
 import { runDoctor } from '../src/index.js';
 import { renderReport } from '../src/report.js';
+import { cliEnv } from './helpers.js';
 
 const cli = fileURLToPath(new URL('../src/cli.js', import.meta.url));
 const FIRST_ROW = BANNER[0]!;
@@ -62,7 +63,7 @@ test('the CLI never prints the banner when stdout is not a terminal, with any of
     const res = spawnSync(process.execPath, [cli, ...args], {
       encoding: 'utf8',
       cwd: createDemoProject(),
-      env: { ...process.env, NO_COLOR: '1', COLUMNS: '120' },
+      env: cliEnv({ NO_COLOR: '1', COLUMNS: '120' }),
     });
     assert.ok(!res.stdout.includes(FIRST_ROW), `banner printed for ${args.join(' ')}`);
   }
@@ -72,7 +73,7 @@ test('--no-banner is accepted by the scan, listed in --help and in scan --help',
   for (const args of [['--help'], ['scan', '--help']]) {
     const res = spawnSync(process.execPath, [cli, ...args], {
       encoding: 'utf8',
-      env: { ...process.env, NO_COLOR: '1' },
+      env: cliEnv({ NO_COLOR: '1' }),
     });
     assert.ok(res.stdout.includes('--no-banner'), `${args.join(' ')} should list --no-banner`);
   }

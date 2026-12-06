@@ -19,6 +19,10 @@ Changes to the MCP server after the real-client check of 0.4.5. No rule, severit
 - The `fix-my-app` prompt and the server's instructions now follow the `next` step instead of saying something else: call `fix_plan` once at the start, then do what each result's `next` says; the line "call `fix_plan` again after each task" is gone, and the prompt ends at `grade_path`, where the client stops and tells the user. `coverage` and `compare` now lead to `grade_path` when no code change is left, so `launch-check` ends with one more read-only call. An error and a check that could not look at a finding still have no tool.
 - The hints that ended the text of some tools (`Next: explain_finding or fix_prompt ...`, `More: call list_findings with cursor ...`, `First task: ...`, `Then call rescan ...`) are replaced by the closing `Next:` line, which also has the cursor for the next page. The text of a result is cut at 11,400 characters, not 12,000, so that the closing line always fits.
 
+### Fixed
+
+- The tests no longer write into the job summary and the step outputs of the GitHub Actions run that runs them. One test ran six demo scans with the runner's environment, so the run's summary page showed the demo app's "grade F" table six times. `npm test` now gives every test file stand-in files for `GITHUB_STEP_SUMMARY` and `GITHUB_OUTPUT` and fails a file that writes to them, and the tests of the summary and the step outputs use their own temp files. The suite now has 433 tests.
+
 ## [0.4.5] - 2026-12-05
 
 The MCP server is now a fix-workflow engine: six new tools (13 in all, the most there will be), two prompts, and reliability work on every tool. The design is in [docs/mcp-tools.md](docs/mcp-tools.md). It changes no rule, severity, finding id, ref, fingerprint or grade: the 50 apps of the corpus scan exactly as before. Nothing the tools do writes to your project. A real session in Claude Code on the demo app is recorded in [docs/audits/2026-12-mcp-real-client-check.md](docs/audits/2026-12-mcp-real-client-check.md).

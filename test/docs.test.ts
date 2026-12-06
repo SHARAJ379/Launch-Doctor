@@ -4,6 +4,7 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { cliEnv } from './helpers.js';
 
 const root = (file: string) => new URL(`../../${file}`, import.meta.url);
 const cliSource = readFileSync(root('src/cli.ts'), 'utf8');
@@ -12,7 +13,7 @@ const cliDoc = readFileSync(root('docs/cli.md'), 'utf8');
 const flagTable = cliDoc.slice(cliDoc.indexOf('| Flag'), cliDoc.indexOf('**Exit codes**'));
 const help = spawnSync(process.execPath, [fileURLToPath(new URL('../src/cli.js', import.meta.url)), '--help'], {
   encoding: 'utf8',
-  env: { ...process.env, NO_COLOR: '1' },
+  env: cliEnv({ NO_COLOR: '1' }),
 }).stdout;
 
 /** Every flag the argument parser accepts, read from the source. */

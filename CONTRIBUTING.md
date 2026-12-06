@@ -131,6 +131,15 @@ The projects it generates go to `<system temp folder>/launch-doctor-stress` (or 
 
 Never commit a string that looks like a real secret, even a fake one. GitHub push protection will block it, and it trains people to ignore warnings. Build keys at runtime instead: `fakeKey('sk_' + 'live_', 28)`.
 
+## Tests and the GitHub Actions job summary
+
+On GitHub Actions the environment holds `GITHUB_STEP_SUMMARY` and `GITHUB_OUTPUT`, and the CLI appends its report to both. A test that runs the CLI with the environment it inherited would write that report into the real job summary of the run. So:
+
+- `npm test` loads `test/setup.ts` into every test file. It points both variables at empty stand-in files, on your machine too, and fails the file if anything writes to them. `test/setup.test.ts` checks that it does.
+- A test that runs the CLI should build the child's environment with `cliEnv()` from `test/helpers.ts`, which leaves out everything GitHub Actions adds: `env: cliEnv({ NO_COLOR: '1' })`, not `{ ...process.env }`. Older tests that still spread `process.env` are safe because importing `test/helpers.ts` removes `GITHUB_STEP_SUMMARY`, `GITHUB_OUTPUT` and `GITHUB_EVENT_NAME` from the test process.
+- A test of the summary or the step outputs gives the CLI its own temp files, for both variables: `cliEnv({ GITHUB_STEP_SUMMARY: summary, GITHUB_OUTPUT: outputs })`.
+- To run one test file by hand, keep the guard: `node --test --import ./dist/test/setup.js dist/test/cli.test.js` (after `npm run build`).
+
 ## Writing style
 
 - Short sentences, everyday words. "Anyone can read your users' data" beats "unauthorized data exfiltration risk".
