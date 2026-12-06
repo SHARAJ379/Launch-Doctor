@@ -517,6 +517,10 @@ function fileOnce(items: { file: SourceFile; index: number }[]): { file: SourceF
 
 // ---------- the check ----------
 
+/** Code that reads a token sent by the caller: a header, a cookie, the body, the query or the URL. */
+const REQUEST_TOKEN =
+  /\b(?:req|request|ctx\.request|ctx\.req|event|c\.req)\b[\w.?]*\.(?:headers|header|cookies|cookie|body|query|params|get)\b|\bauthorization\b|\bcookies\(\)|\bheaders\(\)|\bgetHeader\s*\(|\bBearer\b/i;
+
 export const accessCheck: Check = {
   id: 'access',
   name: 'Access control',
@@ -944,6 +948,17 @@ export const accessCheck: Check = {
         }
       }
       if (!decode) continue;
+      // Decoding a token the server issued and stored itself (to show a login time, say) trusts nothing from the
+      // caller: skip it when the decoded variable is assigned in this file from something that is not the request.
+      // A token that arrives as a parameter, or straight from the request, is still flagged.
+      {
+        const code = ctx.codeOf(f);
+        const arg = /^[\w$.]*decode\w*\s*\(\s*([A-Za-z_$][\w$]*)\s*[,)]/.exec(code.slice(decode.index))?.[1];
+        const assigned = arg
+          ? new RegExp(`(?:\\b(?:const|let|var)\\s+)?\\b${escapeRe(arg)}\\s*=\\s*([^;\\n]+)`).exec(code)
+          : null;
+        if (assigned && !REQUEST_TOKEN.test(assigned[1]!)) continue;
+      }
       const l = { file: f.path, line: ctx.lineOf(f, decode.index) };
       out.findings.push({
         id: 'jwt-not-verified',

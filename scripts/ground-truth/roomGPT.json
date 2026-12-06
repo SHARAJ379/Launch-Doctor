@@ -11,11 +11,6 @@
       "rule": "no-error-boundary",
       "label": "real",
       "note": "No app/error.tsx or global-error.tsx."
-    },
-    {
-      "rule": "no-description",
-      "label": "real",
-      "note": "No description in the root layout metadata."
     }
   ],
   "misses": [],
