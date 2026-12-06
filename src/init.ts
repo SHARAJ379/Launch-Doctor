@@ -227,7 +227,7 @@ export function mcpSetupText(root: string, pkg: string, platform: NodeJS.Platfor
       ? `    claude mcp add launch-doctor -- cmd /c npx -y ${windowsPackage(pkg)} mcp`
       : `    claude mcp add launch-doctor -- npx -y "${pkg}" mcp`,
     ...(platform === 'win32'
-      ? ['', '  (On Windows, Claude Code starts npx through cmd /c. The version range has no "^", which cmd drops.)']
+      ? ['', '  (On Windows, Claude Code starts npx through cmd /c. The exact version needs no quotes there.)']
       : []),
     '',
     '  Cursor: add this to .cursor/mcp.json in this project:',

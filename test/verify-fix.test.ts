@@ -223,7 +223,8 @@ test('verify_fix: bad ids are plain tool errors, and an id the server never issu
     [{}, /^Missing required argument "ref"\./],
     [{ ref: 5 }, /"ref" must be a string/],
     [{ ref: '3' }, /needs the finding id, not its number \(3\)/],
-    [{ ref: 'not-an-id' }, /"ref" must be a finding id: 8 letters and digits/],
+    [{ ref: 'not-an-id' }, /"ref" must be a finding id: 8 hexadecimal characters \(0-9 and a-f\)/],
+    [{ ref: 'zzzzzzzz' }, /"ref" must be a finding id: 8 hexadecimal characters/],
     [{ ref: 'deadbeef' }, /^Unknown id deadbeef: it is not from a scan this server made/],
     [{ ref, path: '..' }, /outside the project folder/],
   ];
