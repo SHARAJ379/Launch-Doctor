@@ -17,7 +17,7 @@ import {
   withDemo,
 } from './core.js';
 import { removeOnSignal } from './demo.js';
-import { renderFixes } from './fixes.js';
+import { orderedFindings, renderFixes } from './fixes.js';
 import { git } from './git.js';
 import { explainGitHubError, postPrFeedback, prContextFromEnv } from './github.js';
 import { failingFindings } from './grade.js';
@@ -34,7 +34,7 @@ import {
 import { DEFAULT_HISTORY_DEPTH } from './history.js';
 import { type HookKind, runHook } from './hook.js';
 import { pinnedPackage, setupHooks, upgradeHooks } from './hooks-setup.js';
-import { CATEGORY_IDS } from './index.js';
+import { CATEGORY_IDS, categoriesLeft } from './index.js';
 import { badgeUrl, ensureGitignore, GRADES_BRANCH, githubRepo, mcpSetupText, runInit, windowsPackage } from './init.js';
 import { runLiveScan } from './live.js';
 import { runMcpServer } from './mcp.js';
@@ -229,6 +229,11 @@ function parseArgs(argv: string[]): Args {
     else if (a.startsWith('-')) fail(`Unknown option ${a}. Run with --help to see the options.`);
     else if (!args.path) args.path = a;
     else fail(`Unexpected argument ${a}`);
+  }
+  if ((args.only || args.skip) && !categoriesLeft(args.only, args.skip).length) {
+    fail(
+      '--only and --skip leave no category to check, so there would be no grade. Name at least one category in --only that --skip does not remove.',
+    );
   }
   // Machine-readable and CI runs shouldn't leave files behind unless asked to.
   if ((args.json || args.ci) && !args.out) args.writeFile = false;
@@ -684,7 +689,8 @@ async function prompt(argv: string[]): Promise<void> {
   const request = (root: string) => scanProject({ root, offline: demo || offline, domain });
   const report = demo ? await withDemo(request) : await request(core(() => projectRoot(folder ?? '.')));
   if (report.filesScanned === 0) fail(noProjectFiles(report.root));
-  const total = report.counts.critical + report.counts.warning + report.counts.baseline;
+  // The numbers prompt <n> accepts: every finding in report order, baseline ones included (counts already include them).
+  const total = orderedFindings(report).length;
   const finding = findFinding(report, n!);
   if (!finding) {
     fail(

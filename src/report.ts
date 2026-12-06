@@ -122,13 +122,18 @@ export function renderReport(
   lines.push(`  ${dim(`Checked ${report.projectName} · ${plural(report.filesScanned, unit)}${stack}`)}`);
   lines.push(...noticeLines(report));
   lines.push('');
-  lines.push(`  ${bold('Overall grade')}  ${badge(report.grade)}   ${report.verdict}`);
+  // A partial scan (--changed, --staged) grades only some files, so it shows no letter for the project.
+  lines.push(
+    report.partial
+      ? `  ${bold('Changed files')}  ${report.verdict}`
+      : `  ${bold('Overall grade')}  ${badge(report.grade)}   ${report.verdict}`,
+  );
   if (opts.lastRecorded) lines.push(`  ${dim(`Last recorded grade: ${opts.lastRecorded}`)}`);
   lines.push('');
 
   const nameWidth = Math.max(...report.categories.map((c) => c.name.length)) + 2;
   for (const c of report.categories) {
-    lines.push(`  ${badge(c.grade)}  ${c.name.padEnd(nameWidth)}${categorySummary(c)}`);
+    lines.push(`  ${badge(report.partial ? null : c.grade)}  ${c.name.padEnd(nameWidth)}${categorySummary(c)}`);
   }
   lines.push('');
 

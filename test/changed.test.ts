@@ -107,7 +107,9 @@ test('--changed passes when the only problems are in files that did not change',
   writeFileSync(join(dir, 'src/old.ts'), 'export const old = 2;\n');
   const r = run([dir, '--changed', '--ci', '--no-file']);
   assert.equal(r.status, 0);
-  assert.match(r.stdout, /Overall grade\s+A/);
+  // A partial scan grades only some files, so it shows no letter for the project (0.4.8).
+  assert.match(r.stdout, /Changed files\s+Only 1 changed file checked: this is not a grade for the whole project/);
+  assert.doesNotMatch(r.stdout, /Overall grade/);
 });
 
 test('--staged checks what is staged, not what is only edited', { skip }, () => {

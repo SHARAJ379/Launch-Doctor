@@ -84,9 +84,14 @@ export function shortCounts(report: Report): ShortCounts {
   };
 }
 
-function gradeRow(label: string, g: GroupGrade | undefined, parts: string[]): string {
+function gradeRow(label: string, g: GroupGrade | undefined, parts: string[], hidden = 0): string {
   const letter = g?.grade ? bold(gradeColor(g.grade)(g.grade)) : dim('-');
-  const summary = !g?.grade ? dim('not checked') : parts.length ? parts.join(dim(' · ')) : green('all good');
+  // "all good" only next to an A: a lower grade with nothing listed means its findings are in the baseline.
+  const quiet =
+    g?.grade === 'A'
+      ? green('all good')
+      : dim(hidden ? `${plural(hidden, 'finding')} in your baseline` : 'see --verbose');
+  const summary = !g?.grade ? dim('not checked') : parts.length ? parts.join(dim(' · ')) : quiet;
   return `  ${label.padEnd(18)}${letter}   ${summary}`;
 }
 
@@ -181,6 +186,21 @@ export function renderShortReport(report: Report, opts: ShortReportOptions = {})
     lines.push(`  ${bold(red(`NOT READY TO LAUNCH: ${plural(counts.critical, 'critical problem')}`))}`);
   } else if (warnings) {
     lines.push(`  ${bold(yellow(`NOT READY TO LAUNCH: ${plural(warnings, 'problem')} to fix`))}`);
+  } else if (counts.baseline) {
+    // Problems hidden by the baseline still count: never call the project ready because they are not listed.
+    const hidden = orderedFindings(report).filter((f) => f.baseline);
+    const crit = hidden.filter((f) => f.severity === 'critical').length;
+    const n = crit || hidden.length;
+    lines.push(
+      `  ${bold(red(`NOT READY TO LAUNCH: ${plural(n, crit ? 'critical problem' : 'problem')} ${n === 1 ? 'is' : 'are'} in your baseline`))}`,
+    );
+    lines.push(
+      ...wrap(
+        'The baseline (.launchdoctor-baseline.json) hides problems you accepted earlier; they still count in the grades. List them with --no-baseline.',
+        width - 2,
+        '  ',
+      ).map(dim),
+    );
   } else {
     lines.push(`  ${bold(green('Ready, as far as Launch Doctor can tell'))}`);
     const ran = report.categories.filter((c) => c.applicable && !c.skipped).map((c) => SHORT_NAMES[c.id] ?? c.name);
@@ -204,8 +224,26 @@ export function renderShortReport(report: Report, opts: ShortReportOptions = {})
     ...(c.critical ? [red(`${c.critical} critical`)] : []),
     ...(c.warning ? [yellow(plural(c.warning, warningWord))] : []),
   ];
-  lines.push(gradeRow(SECURITY_GRADE_LABEL, report.grades?.security, parts(counts.security, 'warning')));
-  lines.push(gradeRow('Launch readiness', report.grades?.launch, parts(counts.launch, 'polish item')));
+  const hiddenIn = (ids: readonly string[]) =>
+    report.categories
+      .filter((c) => ids.includes(c.id))
+      .reduce((n, c) => n + c.findings.filter((f) => f.baseline).length, 0);
+  lines.push(
+    gradeRow(
+      SECURITY_GRADE_LABEL,
+      report.grades?.security,
+      parts(counts.security, 'warning'),
+      hiddenIn(GRADE_GROUPS.security),
+    ),
+  );
+  lines.push(
+    gradeRow(
+      'Launch readiness',
+      report.grades?.launch,
+      parts(counts.launch, 'polish item'),
+      hiddenIn(GRADE_GROUPS.launch),
+    ),
+  );
   if (needsScopeLine(report.grades?.security.grade)) {
     lines.push(...wrap(securityScopeLine(), width - 2, '  ').map(dim));
   }

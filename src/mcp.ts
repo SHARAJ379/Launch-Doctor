@@ -32,7 +32,7 @@ import {
 import { needsScopeLine, SECURITY_GRADE_LABEL, securityScopeLine } from './coverage-blind-spots.js';
 import { orderedFindings } from './fixes.js';
 import { describeEntry } from './grades.js';
-import { CHECKS } from './index.js';
+import { CHECKS, categoriesLeft } from './index.js';
 import { CancelledError, checkpoint, ledgerFor, type Snapshot, sharedScan } from './ledger.js';
 import { runLiveScan } from './live.js';
 import { getPrompt, PROMPTS, PromptError, SERVER_INSTRUCTIONS } from './mcp-prompts.js';
@@ -457,10 +457,15 @@ export function scanResult(report: Report, includeBaseline = false, extra: strin
   const grades = report.grades;
   const lines = [
     `Launch Doctor ${report.version}: ${report.projectName}. ${report.verdict}.`,
-    grades
-      ? `${SECURITY_GRADE_LABEL} ${grades.security.grade ?? '-'}, Launch readiness ${grades.launch.grade ?? '-'} (overall ${report.grade}, ${report.score}/100).`
-      : `Grade ${report.grade} (${report.score}/100).`,
-    ...(grades && needsScopeLine(grades.security.grade) ? [securityScopeLine()] : []),
+    // A partial scan (rescan) grades only the files it read, so no grade is shown for it: scan_project gives that.
+    ...(report.partial
+      ? ['No project grade for a scan of only some files: call scan_project for the grade.']
+      : [
+          grades
+            ? `${SECURITY_GRADE_LABEL} ${grades.security.grade ?? '-'}, Launch readiness ${grades.launch.grade ?? '-'} (overall ${report.grade}, ${report.score}/100).`
+            : `Grade ${report.grade} (${report.score}/100).`,
+          ...(grades && needsScopeLine(grades.security.grade) ? [securityScopeLine()] : []),
+        ]),
     `${plural(report.counts.critical, 'critical problem')}, ${plural(report.counts.warning, 'warning')}, ${report.counts.manual} to check by hand.`,
     ...extra,
     '',
@@ -525,6 +530,12 @@ async function fullScan(
 ): Promise<Report> {
   const only = args.only as string[] | undefined;
   const skip = args.skip as string[] | undefined;
+  if ((only || skip) && !categoriesLeft(only, skip).length) {
+    throw new CoreError(
+      'usage',
+      'Nothing to check: "only" and "skip" leave no category to run, so there would be no grade. Name at least one category in "only" that "skip" does not remove.',
+    );
+  }
   const history = args.history === true;
   const key = `${root}\n${JSON.stringify([only ?? null, skip ?? null, history, extra])}`;
   const run = ctx.scan ?? scan;
@@ -615,6 +626,15 @@ async function rescanTool(args: Record<string, unknown>, cwd: string, ctx: ToolC
     ...(refs.length ? { refs, previous } : {}),
     ...(args.paths ? { paths: args.paths as string[] } : {}),
   });
+  if (!files.length) {
+    // Nothing differs from the last commit: say so and give the last full result, never a grade of zero files.
+    const last = ledgerFor(root).lastShown ?? (await fullScan(root, {}, ctx));
+    const out = scanResult(last, false);
+    const first = out.content[0]!;
+    first.text = `Nothing changed since the last scan: no file differs from the last commit, so nothing was rescanned. This is the result of the last full scan.\n\n${first.text}`;
+    out.structuredContent = { ...out.structuredContent, files: [], fixed: [], unchanged: true };
+    return out;
+  }
   const extra = [
     `Rescanned ${plural(files.length, 'file')}: ${files.slice(0, 10).join(', ')}${files.length > 10 ? ', ...' : ''}.`,
     ...(refs.length
