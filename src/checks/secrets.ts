@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { isCodeFile, isEnvPath, isRealEnvPath, type Match, type ProjectContext, type SourceFile } from '../project.js';
 import type { Check, Finding, FindingDisplay, Location, Severity } from '../types.js';
 import { decodeJwtPayload, lineTextAt, looksLikePlaceholder, mask } from '../util.js';
@@ -238,6 +239,20 @@ export interface KeyMatch {
 }
 
 /** Every real-looking API key in a piece of text (placeholders like "sk_live_xxxx" are skipped). */
+/**
+ * SHA-256 of keys that are published in a provider's own documentation, so they are public by design and unlock
+ * nothing of yours (Stripe's sample test keys). Kept as hashes so the keys themselves are not in this repository.
+ */
+const PUBLISHED_SAMPLE_KEYS = new Set([
+  'f2d6ca16515033e5dce14eba840b979d27b5cbae24bb3e5bf484339667f86397',
+  '2cafc0970149a84f3b9e62eaf169f36f59907a3b3e31f7b82e68c69cd27f7326',
+]);
+
+/** Is this a key published in the provider's documentation (a sample, not anyone's real key)? */
+export function isPublishedSampleKey(value: string): boolean {
+  return PUBLISHED_SAMPLE_KEYS.has(createHash('sha256').update(value).digest('hex'));
+}
+
 export function matchKeys(text: string): KeyMatch[] {
   const out: KeyMatch[] = [];
   for (const p of KEY_PATTERNS) {
@@ -247,6 +262,7 @@ export function matchKeys(text: string): KeyMatch[] {
       const value = m[0];
       if (p.id !== 'private-key' && looksLikePlaceholder(value)) continue;
       if (p.mustLookRandom && !looksRandom(value, p.mustLookRandom)) continue;
+      if (isPublishedSampleKey(value)) continue;
       out.push({ pattern: p, value });
     }
   }
@@ -568,7 +584,7 @@ export function holdsRealSecret(content: string): boolean {
     // Cut a trailing "  # comment" with a linear search: /\s+#.*$/ took quadratic time on a long run of spaces.
     const comment = kv[2]!.search(/\s#/);
     const value = comment < 0 ? kv[2]! : kv[2]!.slice(0, comment);
-    if (envValueLooksReal(value)) return true;
+    if (envValueLooksReal(value) && !isPublishedSampleKey(value.trim().replace(/^['"]|['"]$/g, ''))) return true;
   }
   return false;
 }
@@ -638,6 +654,7 @@ export const secretsCheck: Check = {
     for (const p of KEY_PATTERNS) {
       for (const m of ctx.find(p.re, notRealEnv)) {
         if (p.id !== 'private-key' && looksLikePlaceholder(m.match[0])) continue;
+        if (isPublishedSampleKey(m.match[0])) continue;
         if (p.mustLookRandom && !looksRandom(m.match[0], p.mustLookRandom)) continue;
         const kind = keyKind(ctx, p, m);
         const key = `${kind.id}|${m.file.path}`;

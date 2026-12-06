@@ -36,11 +36,6 @@
       "rule": "no-account-deletion",
       "label": "real",
       "note": "No way for a user to delete their account."
-    },
-    {
-      "rule": "no-description",
-      "label": "false-alarm",
-      "note": "app/layout.tsx:15 sets metadata.description through a variable (description: description)."
     }
   ],
   "misses": [],

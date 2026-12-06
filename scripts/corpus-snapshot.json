@@ -47,7 +47,6 @@
       "findings": [
         "warning no-account-deletion (project-wide) | Users can't delete their account",
         "warning no-contact (project-wide) | No contact page or email",
-        "warning no-description (project-wide) | No page description",
         "warning no-error-boundary (project-wide) | No friendly error screen",
         "warning no-error-tracking (project-wide) | No error tracking",
         "warning no-privacy-policy (project-wide) | No privacy policy page",
@@ -150,7 +149,6 @@
       ],
       "filesScanned": 2911,
       "findings": [
-        "warning hardcoded-localhost packages/email/template-components/template-access-auth-2fa.tsx:20 | Your app calls localhost in 32 places",
         "warning no-refund-policy (project-wide) | No refund or cancellation policy"
       ],
       "manual": [
@@ -214,7 +212,7 @@
         "React",
         "Supabase"
       ],
-      "filesScanned": 354,
+      "filesScanned": 356,
       "findings": [
         "warning env-committed apps/web/.env | apps/web/.env is saved in git",
         "warning env-committed apps/web/.env.development | apps/web/.env.development is saved in git",
@@ -473,7 +471,6 @@
       ],
       "filesScanned": 24,
       "findings": [
-        "warning no-description (project-wide) | No page description",
         "warning no-error-boundary (project-wide) | No friendly error screen",
         "warning no-error-tracking (project-wide) | No error tracking"
       ],
@@ -721,7 +718,7 @@
         "Supabase",
         "Stripe"
       ],
-      "filesScanned": 93,
+      "filesScanned": 95,
       "findings": [
         "warning no-error-tracking (project-wide) | No error tracking",
         "warning no-privacy-policy (project-wide) | No privacy policy page",
@@ -971,14 +968,12 @@
         "MongoDB",
         "Stripe"
       ],
-      "filesScanned": 101,
+      "filesScanned": 145,
       "findings": [
         "critical env-committed test/.env.test | test/.env.test is saved in git",
         "warning no-error-tracking (project-wide) | No error tracking",
         "warning no-refund-policy (project-wide) | No refund or cancellation policy",
-        "warning no-social-preview (project-wide) | No preview image when your link is shared",
-        "warning stripe-no-webhook (project-wide) | No Stripe webhook found",
-        "warning stripe-test-key .env.example:85 | Stripe test secret key is written directly in your code"
+        "warning stripe-no-webhook (project-wide) | No Stripe webhook found"
       ],
       "manual": [
         "backups",
@@ -1085,12 +1080,11 @@
         "Express",
         "Vercel AI SDK"
       ],
-      "filesScanned": 1001,
+      "filesScanned": 1005,
       "findings": [
         "critical private-key lib/insecurity.ts:21 | Private key is written directly in your code",
         "warning ai-endpoint-no-auth routes/chat.ts:204 | Paid API endpoint doesn't check who is calling it (routes/chat.ts)",
-        "warning hardcoded-localhost data/datacreator.ts:812 | Your app calls localhost in 3 places",
-        "warning jwt-not-verified routes/authenticatedUsers.ts:20 | A login token is read without checking its signature (routes/authenticatedUsers.ts)",
+        "warning hardcoded-localhost lib/startup/registerWebsocketEvents.ts:19 | Your app calls localhost",
         "warning no-error-tracking (project-wide) | No error tracking",
         "warning no-social-preview (project-wide) | No preview image when your link is shared"
       ],
@@ -1447,7 +1441,7 @@
         "React",
         "Express"
       ],
-      "filesScanned": 127,
+      "filesScanned": 130,
       "findings": [
         "critical env-committed .env | .env is saved in git",
         "warning env-committed .env.production | .env.production is saved in git",
