@@ -7,25 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-Changes to the MCP server after the real-client check of 0.4.5. No rule, severity, finding id, ref or grade changes. The design is in [docs/mcp-tools.md, section 13](docs/mcp-tools.md#13-changes-after-045-for-046).
+## [0.4.6] - 2026-12-06
 
-### Added
-
-- **A next step in every MCP result.** Every tool result now ends with one plain line, `Next: ...`, that says what to do next, and carries the same step as the last field of its structured data, `next` (`say`, and `tool`, `arguments` and `task` when there is a call to make). `fix_plan` names the first task of the plan with its id and the tool to call (`fix_prompt` with the finding id). When no code change is left for an AI coding tool, or the first task is one only a person can do, the step is `grade_path`, and the step of `grade_path` has no tool: it says to stop and tell the user the grade and the tasks that are theirs, and to ask them to confirm, so a client that follows each step always ends there. `verify_fix` names the step after its answer: the next task when the finding is fixed, the same finding again when it is not, the new findings when a fix broke something. It comes from a real session in Claude Code, where the client skipped `scan_project`, fixed three tasks before checking any and never called `grade_path`, and where the model was given only the structured data of each result, never the text. It is advice: the tools work the same without it. It was tried with the same client in eight sessions on the demo app, the last six in three pairs, the old package against this one: the new package called `grade_path` at the end and stopped at the task for a person in 3 of 3 sessions and did what each step said every time, and the old one called `grade_path` in none of its 4 sessions. Three against three is not a measurement, and the prompt changed in the same package ([docs/audits/2026-12-mcp-real-client-check.md](docs/audits/2026-12-mcp-real-client-check.md#paired-runs-the-old-package-against-this-branch-046)).
-
-### Changed
-
-- In the fix plan, `mobile-placeholder-app-id` is now a task for a person ("needs a decision"): an app's bundle ID is permanent once the app is published, so the owner chooses it. `no-contact` is now a code change of about 5 minutes. A scan finds and grades exactly the same; `fix_plan` orders tied tasks differently, and `grade_path` prefers `no-contact` to `mobile-placeholder-app-id` among findings that count the same toward a grade.
-- The `fix-my-app` prompt and the server's instructions now follow the `next` step instead of saying something else: call `fix_plan` once at the start, then do what each result's `next` says; the line "call `fix_plan` again after each task" is gone, and the prompt ends at `grade_path`, where the client stops and tells the user. `coverage` and `compare` now lead to `grade_path` when no code change is left, so `launch-check` ends with one more read-only call. An error and a check that could not look at a finding still have no tool.
-- The hints that ended the text of some tools (`Next: explain_finding or fix_prompt ...`, `More: call list_findings with cursor ...`, `First task: ...`, `Then call rescan ...`) are replaced by the closing `Next:` line, which also has the cursor for the next page. The text of a result is cut at 11,400 characters, not 12,000, so that the closing line always fits.
-
-### Fixed
-
-- The tests no longer write into the job summary and the step outputs of the GitHub Actions run that runs them. One test ran six demo scans with the runner's environment, so the run's summary page showed the demo app's "grade F" table six times. `npm test` now gives every test file stand-in files for `GITHUB_STEP_SUMMARY` and `GITHUB_OUTPUT` and fails a file that writes to them, and the tests of the summary and the step outputs use their own temp files. The suite now has 433 tests.
-
-## [0.4.5] - 2026-12-05
-
-The MCP server is now a fix-workflow engine: six new tools (13 in all, the most there will be), two prompts, and reliability work on every tool. The design is in [docs/mcp-tools.md](docs/mcp-tools.md). It changes no rule, severity, finding id, ref, fingerprint or grade: the 50 apps of the corpus scan exactly as before. Nothing the tools do writes to your project. A real session in Claude Code on the demo app is recorded in [docs/audits/2026-12-mcp-real-client-check.md](docs/audits/2026-12-mcp-real-client-check.md).
+The MCP server is now a fix-workflow engine: six new tools (13 in all, the most there will be), two prompts, a next step in every result, and reliability work on every tool. The design is in [docs/mcp-tools.md](docs/mcp-tools.md), and section 13 of it describes the changes made after the first real-client check. It changes no rule, severity, finding id, ref, fingerprint or grade: the 50 apps of the corpus scan exactly as before. Nothing the tools do writes to your project. Eight real sessions in Claude Code on the demo app are recorded in [docs/audits/2026-12-mcp-real-client-check.md](docs/audits/2026-12-mcp-real-client-check.md). Version 0.4.5 was never published: its changes are in this release.
 
 ### Added
 
@@ -37,16 +21,21 @@ The MCP server is now a fix-workflow engine: six new tools (13 in all, the most 
 - **`coverage`**: which categories ran, which did not and why, the files read and left out, the limits that were hit, the network checks not made, the blind spots of the README section "What it cannot do" that apply to the project, and the checklist.
 - **MCP prompts `fix-my-app` and `launch-check`.** The server instructions carry the same loop, so a client without prompt support loses only the shortcut.
 - New optional fields in `--json`: `subjects` on findings (what the finding is about: a masked key, an environment variable, a table; never a secret or a hash of one), and `coverage` on the report (counts from the file walk). A scan asked for it also reports `probed` and `silenced`; no normal scan does.
+- **A next step in every MCP result.** Every tool result now ends with one plain line, `Next: ...`, that says what to do next, and carries the same step as the last field of its structured data, `next` (`say`, and `tool`, `arguments` and `task` when there is a call to make). `fix_plan` names the first task of the plan with its id and the tool to call (`fix_prompt` with the finding id). When no code change is left for an AI coding tool, or the first task is one only a person can do, the step is `grade_path`, and the step of `grade_path` has no tool: it says to stop and tell the user the grade and the tasks that are theirs, and to ask them to confirm, so a client that follows each step always ends there. `verify_fix` names the step after its answer: the next task when the finding is fixed, the same finding again when it is not, the new findings when a fix broke something. It comes from a real session in Claude Code, where the client skipped `scan_project`, fixed three tasks before checking any and never called `grade_path`, and where the model was given only the structured data of each result, never the text. It is advice: the tools work the same without it. It was tried with the same client in eight sessions on the demo app, the last six in three pairs, the old package against this one: the new package called `grade_path` at the end and stopped at the task for a person in 3 of 3 sessions and did what each step said every time, and the old one called `grade_path` in none of its 4 sessions. Three against three is not a measurement, and the prompt changed in the same package ([docs/audits/2026-12-mcp-real-client-check.md](docs/audits/2026-12-mcp-real-client-check.md#paired-runs-the-old-package-against-this-branch-046)).
 
 ### Changed
 
 - Every MCP tool's arguments are checked by one checker driven by the tool's own JSON Schema. The messages that existed are unchanged; a missing `id` used to show a `TypeError` text and is now "Missing required argument".
 - A scan pauses between categories, so the server answers other calls while one runs; `notifications/cancelled` stops a request at the next category and no answer is sent for it; calls for the same scan share one scan. The server remembers the first and latest scan of each folder and the ids it handed out, in memory only.
 - The descriptions of `rescan` and `fix_plan` point to `verify_fix`, and the `initialize` instructions describe the new loop.
+- In the fix plan, `mobile-placeholder-app-id` is now a task for a person ("needs a decision"): an app's bundle ID is permanent once the app is published, so the owner chooses it. `no-contact` is now a code change of about 5 minutes. A scan finds and grades exactly the same; `fix_plan` orders tied tasks differently, and `grade_path` prefers `no-contact` to `mobile-placeholder-app-id` among findings that count the same toward a grade.
+- The `fix-my-app` prompt and the server's instructions now follow the `next` step instead of saying something else: call `fix_plan` once at the start, then do what each result's `next` says; the line "call `fix_plan` again after each task" is gone, and the prompt ends at `grade_path`, where the client stops and tells the user. `coverage` and `compare` now lead to `grade_path` when no code change is left, so `launch-check` ends with one more read-only call. An error and a check that could not look at a finding still have no tool.
+- The hints that ended the text of some tools (`Next: explain_finding or fix_prompt ...`, `More: call list_findings with cursor ...`, `First task: ...`, `Then call rescan ...`) are replaced by the closing `Next:` line, which also has the cursor for the next page. The text of a result is cut at 11,400 characters, not 12,000, so that the closing line always fits.
 
 ### Fixed
 
 - A JSON-RPC request whose `id` was an object or `null` was answered with that `id`, which is not valid JSON-RPC; it is now "Invalid Request". Notifications no longer run tools. A closed output pipe ends the server quietly instead of crashing it, and anything a tool throws is a tool error, never an internal protocol error. Found by the new protocol fuzz test.
+- The tests no longer write into the job summary and the step outputs of the GitHub Actions run that runs them. One test ran six demo scans with the runner's environment, so the run's summary page showed the demo app's "grade F" table six times. `npm test` now gives every test file stand-in files for `GITHUB_STEP_SUMMARY` and `GITHUB_OUTPUT` and fails a file that writes to them, and the tests of the summary and the step outputs use their own temp files.
 
 ## [0.4.4] - 2026-12-05
 
@@ -303,7 +292,8 @@ First release.
 - `.launchdoctorignore` for silencing findings by id or skipping paths.
 - Support for JavaScript / TypeScript and Python projects.
 
-[Unreleased]: https://github.com/SHARAJ379/Launch-Doctor/compare/v0.4.4...HEAD
+[Unreleased]: https://github.com/SHARAJ379/Launch-Doctor/compare/v0.4.6...HEAD
+[0.4.6]: https://github.com/SHARAJ379/Launch-Doctor/compare/v0.4.4...v0.4.6
 [0.4.4]: https://github.com/SHARAJ379/Launch-Doctor/compare/v0.4.3...v0.4.4
 [0.4.3]: https://github.com/SHARAJ379/Launch-Doctor/compare/v0.4.2...v0.4.3
 [0.4.2]: https://github.com/SHARAJ379/Launch-Doctor/compare/v0.4.1...v0.4.2
