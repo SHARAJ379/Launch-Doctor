@@ -44,6 +44,20 @@ export {
   compareScans,
   sessionStart,
 } from './compare.js';
+export {
+  closeText,
+  describeCall,
+  errorNext,
+  gradePathNext,
+  isNextStep,
+  type Left,
+  leftOf,
+  type NextStep,
+  nextFor,
+  planNext,
+  tidy,
+  verifyNext,
+} from './next-step.js';
 
 /** A problem the caller should explain to the user (not a crash). */
 export class CoreError extends Error {

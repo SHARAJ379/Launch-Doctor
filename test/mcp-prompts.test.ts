@@ -40,6 +40,16 @@ test('initialize offers prompts as well as tools, and the instructions carry the
   assert.ok(text.length < 2500);
 });
 
+test('the instructions say to call fix_plan once, to do what each next step says, and that grade_path is the end', () => {
+  assert.match(SERVER_INSTRUCTIONS, /call fix_plan once, which groups the findings/);
+  assert.match(SERVER_INSTRUCTIONS, /do not call fix_plan again to find it/);
+  assert.doesNotMatch(SERVER_INSTRUCTIONS, /call fix_plan again\./, 'no longer says to plan again after each task');
+  assert.match(
+    SERVER_INSTRUCTIONS,
+    /the step is grade_path: call it, and then stop, because its step has no tool and says what to tell the user\. A step with no tool is always for the user\./,
+  );
+});
+
 test('prompts/list: fix-my-app and launch-check, each with an optional path', async () => {
   const list = await call('prompts/list');
   assert.deepEqual(
@@ -55,22 +65,36 @@ test('prompts/list: fix-my-app and launch-check, each with an optional path', as
   assert.equal((await call('prompts/list', {})).result.prompts.length, 2);
 });
 
-test('prompts/get fix-my-app: scan, plan, fix one task, verify, repeat, stop at a person', async () => {
+test('prompts/get fix-my-app: scan, plan once, follow each next step, verify each fix, stop at grade_path', async () => {
   const r = await call('prompts/get', { name: 'fix-my-app' });
   assert.equal(r.result.messages.length, 1);
   assert.equal(r.result.messages[0].role, 'user');
   assert.equal(r.result.messages[0].content.type, 'text');
   const text: string = r.result.messages[0].content.text;
-  const order = ['scan_project', 'fix_plan', 'fix_prompt', 'verify_fix', 'fix_plan', 'needs a human', 'grade_path'];
+  const order = ['scan_project', 'fix_plan', 'next', 'fix_prompt', 'verify_fix', 'grade_path', 'needs a human'];
   let at = 0;
   for (const word of order) {
     const found = text.indexOf(word, at);
     assert.ok(found >= at, `${word} comes after the step before it`);
     at = found;
   }
+  // The next step of each result is the one source of what to do next: fix_plan is called once, at the start.
+  assert.match(text, /1\. Call scan_project, then fix_plan, once\./);
+  assert.match(text, /do what the "next" step of each result says/);
+  assert.match(text, /Do not call fix_plan again to find the next task: the step already names it\./);
+  assert.doesNotMatch(text, /Call fix_plan again/);
+  assert.equal(
+    text.match(/fix_plan/g)?.length,
+    2,
+    'fix_plan is named twice: to call it once, and not to call it again',
+  );
   assert.match(text, /A task is done only when every id says "fixed"/);
   assert.match(text, /If an id says "could_not_check", tell me the reason/);
-  assert.match(text, /Do not do it yourself, and do not mark it done\./);
+  assert.match(
+    text,
+    /4\. When the step is grade_path \(no code change is left for you, or the next task is "needs a human"\), call it and stop\./,
+  );
+  assert.match(text, /Do not do them yourself, and do not mark them done\./);
   assert.match(
     text,
     /Never edit \.launchdoctorignore or the baseline file to make a finding go away, and never write a secret/,
