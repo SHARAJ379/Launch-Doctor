@@ -5,6 +5,21 @@ import { lineAt, plural } from '../util.js';
 import { appCode, at, emptyOutput, notApplicable, where } from './common.js';
 import { analyzeStorage, PRIVATE_BUCKET_NAME } from './supabase-storage.js';
 
+/**
+ * A USING or WITH CHECK rule that is only "auth.role() = 'authenticated'" (also written with (select auth.role()) or
+ * the operands swapped): it lets every signed-in user through, for every row, like "to authenticated using (true)".
+ */
+const SIGNED_IN_ROLE_RULE =
+  /(?:using|with\s+check)\s*\(\s*(?:\(\s*)?(?:(?:\(\s*select\s+auth\.role\(\)\s*\)|auth\.role\(\))\s*=\s*'authenticated'|'authenticated'\s*=\s*(?:\(\s*select\s+auth\.role\(\)\s*\)|auth\.role\(\)))(?:\s*\))?\s*\)/i;
+
+/**
+ * Table names that suggest personal or private rows (the table version of PRIVATE_BUCKET_NAME). A "for select using
+ * (true)" policy on one of them is a warning; on any other table (products, posts, categories) it is a reminder to
+ * check, because public read access is often what the table is for.
+ */
+export const PERSONAL_TABLE_NAME =
+  /^(?:.*_)?(?:profiles?|users?|accounts?|customers?|members?|orders?|payments?|invoices?|receipts?|transactions?|subscriptions?|billing|messages?|chats?|conversations?|emails?|contacts?|addresses?|phones?|notes?|documents?|files?|uploads?|attachments?|sessions?|tokens?|secrets?|api_keys?|keys|credentials?|private\w*|medical\w*|health\w*|patients?|appointments?|bookings?|reservations?|applications?|submissions?|leads?|employees?|payroll|salar(?:y|ies)|bank\w*|wallets?|cards?|identit(?:y|ies)|kyc|passports?|journals?|diar(?:y|ies)|feedback)(?:_.*)?$/i;
+
 // ---------- Convex ----------
 
 /** Public Convex functions that can change data. internalMutation / internalAction can't be called from outside. */
@@ -87,14 +102,17 @@ function analyzeSupabaseSql(files: SourceFile[]) {
       // Storage policies (storage.objects) are judged by the storage check, which knows about buckets.
       if (schema === 'storage') continue;
       const body = m[6] ?? '';
-      const open = /(?:using|with\s+check)\s*\(\s*true\s*\)/i.test(body);
+      // "using (auth.role() = 'authenticated')" (the older idiom from many tutorials) means the same as
+      // "to authenticated using (true)": any signed-in user, every row.
+      const signedInByRole = SIGNED_IN_ROLE_RULE.test(body);
+      const open = /(?:using|with\s+check)\s*\(\s*true\s*\)/i.test(body) || signedInByRole;
       if (!open) continue;
       // No "to ..." clause means the policy applies to everyone (public).
       const rolesMatch = /\bto\s+((?:"?\w+"?\s*,\s*)*"?\w+"?)/i.exec(body);
       const roles = rolesMatch ? rolesMatch[1]!.split(',').map((r) => r.replace(/"/g, '').trim().toLowerCase()) : [];
       if (roles.length && roles.every((r) => r === 'service_role')) continue;
-      const toEveryone = !roles.length || roles.some((r) => r === 'anon' || r === 'public');
-      const toSignedIn = roles.includes('authenticated');
+      const toEveryone = !signedInByRole && (!roles.length || roles.some((r) => r === 'anon' || r === 'public'));
+      const toSignedIn = signedInByRole || roles.includes('authenticated');
       // No "for ..." clause means FOR ALL, which includes writes.
       const writes = /\bfor\s+(all|insert|update|delete)\b/i.test(body) || !/\bfor\s+select\b/i.test(body);
 
@@ -138,6 +156,7 @@ export const databaseCheck: Check = {
     'supabase-open-policy',
     'supabase-signed-in-write-policy',
     'supabase-signed-in-read-policy',
+    'supabase-public-read-policy',
     'supabase-public-read',
     'supabase-rls-dashboard',
     'supabase-public-bucket',
@@ -164,6 +183,7 @@ export const databaseCheck: Check = {
     // ---- Supabase Row Level Security ----
     if (supabaseClient || dbs.includes('Supabase')) {
       const { created, missing, policies } = analyzeSupabaseSql(sqlFiles);
+      const publicRead = policies.filter((x) => x.kind === 'public-read');
       if (!created.size) {
         out.manual.push({
           id: 'supabase-rls-dashboard',
@@ -193,7 +213,13 @@ export const databaseCheck: Check = {
             `If a table is meant to be publicly readable (like a product list), add a read-only policy for it and no public write policy. Explain each policy in one plain-English sentence.`,
         });
       } else {
-        out.passed.push(`Row Level Security is on for all ${plural(created.size, 'table')}`);
+        // A table anyone can read in full is not "passed", even with RLS on: count only the others.
+        const openRead = new Set(publicRead.map((p) => p.table).filter((t) => created.has(t)));
+        if (!openRead.size) out.passed.push(`Row Level Security is on for all ${plural(created.size, 'table')}`);
+        else if (created.size > openRead.size)
+          out.passed.push(
+            `Row Level Security is on, with no policy that lets anyone read every row, for ${created.size - openRead.size} of ${plural(created.size, 'table')}`,
+          );
       }
 
       for (const p of policies.filter((x) => x.kind === 'open-write').slice(0, 3)) {
@@ -303,7 +329,34 @@ export const databaseCheck: Check = {
         });
       }
 
-      const publicReadTables = [...new Set(policies.filter((x) => x.kind === 'public-read').map((x) => x.table))];
+      // A "for select using (true)" policy is judged like a public bucket: by what the table's name suggests. On a
+      // name that sounds personal (orders, messages, profiles) it is a warning, the same as a private-sounding public
+      // bucket and as "to authenticated using (true)", which is narrower; on any other table it is a reminder.
+      for (const p of publicRead.filter((x) => PERSONAL_TABLE_NAME.test(x.table)).slice(0, 3)) {
+        out.findings.push({
+          id: 'supabase-public-read-policy',
+          subjects: [`table:${p.table}`],
+          severity: 'warning',
+          title: `Supabase policy "${p.name}": anyone can read every row in ${p.table}, and its name suggests personal data`,
+          display: {
+            title: `Anyone, even signed out, can read every row in the ${p.table} table`,
+            reason: `policy "${p.name}" allows reads with (true)`,
+          },
+          why:
+            `This policy lets everyone, even people who are not signed in, read every row of ${p.table} with your public (anon) key. ` +
+            'Row Level Security is on, but this policy opens the whole table for reading. That is fine for a product list, but the name suggests rows that belong to someone.',
+          location: p.loc,
+          fixPrompt:
+            `In ${where(p.loc)} the Supabase policy "${p.name}" on "${p.table}" is "for select using (true)", so anyone, even signed-out visitors, can read every row. ` +
+            `Please write a new SQL migration that drops it and creates a policy that only lets users read their own rows: ` +
+            `create policy "Users read their own ${p.table}" on public.${p.table} for select to authenticated using ((select auth.uid()) = user_id); ` +
+            `adding a user_id uuid column (references auth.users, default auth.uid()) if the table doesn't have one. ` +
+            `If this table really is meant to be public (nothing in it belongs to a user), keep the policy, tell me so, and explain why that data is safe to share.`,
+        });
+      }
+      const publicReadTables = [
+        ...new Set(publicRead.filter((x) => !PERSONAL_TABLE_NAME.test(x.table)).map((x) => x.table)),
+      ];
       for (const table of publicReadTables.slice(0, 5)) {
         out.manual.push({
           id: 'supabase-public-read',

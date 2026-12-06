@@ -103,6 +103,7 @@ export const FIX_RULES: Record<string, FixRule> = {
   'supabase-open-policy': code('rls', 'about 30 min', 'subjects'),
   'supabase-signed-in-write-policy': code('rls', 'about 30 min', 'subjects'),
   'supabase-signed-in-read-policy': code('rls', 'about 30 min', 'subjects'),
+  'supabase-public-read-policy': code('rls', 'about 30 min', 'subjects'),
   'supabase-public-read': human('checklist', 'about 5 min'),
   'supabase-rls-dashboard': human('checklist', 'about 5 min'),
   'supabase-public-bucket': code('storage', 'about 30 min', 'file'),

@@ -165,6 +165,16 @@ export const RULE_EXPLANATIONS: Record<string, RuleExplanation> = {
     howToFix: 'Limit reads to the owner ("using (auth.uid() = user_id)"), or to members of the same team.',
     falsePositiveHint: `Data that every user is meant to see (a product catalogue, public posts) is fine. ${IGNORE_HINT}`,
   },
+  'supabase-public-read-policy': {
+    title: 'Anyone can read every row of a table that sounds personal',
+    whyItMatters:
+      'A "for select using (true)" policy lets anyone with your public anon key (which is in your website) read the whole table, even without signing in. If the rows belong to users (orders, messages, profiles), that is a data leak.',
+    howToConfirm:
+      'In a private browser window, signed out, query the table with the anon key (or open the REST URL /rest/v1/<table>?select=* with the apikey header): if rows come back, anyone can read them.',
+    howToFix:
+      'Replace the policy with one that limits reads to the owner ("to authenticated using (auth.uid() = user_id)"), or to members of the same team.',
+    falsePositiveHint: `The warning comes from the table's name. If the table really is public (nothing in it belongs to a user), it is fine. ${IGNORE_HINT}`,
+  },
   'supabase-public-bucket': {
     title: 'Public Supabase Storage bucket with private-sounding files',
     whyItMatters:

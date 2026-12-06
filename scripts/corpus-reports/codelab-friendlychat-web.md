@@ -2,7 +2,7 @@
 
 Launch Doctor 0.0.0, 2026-01-01. Not ready to launch: fix 8 critical issues first.
 
-**Security:** F · **Launch readiness:** B · overall F (39/100)
+**Security basics:** F · **Launch readiness:** B · overall F (39/100)
 
 8 critical problems · 5 warnings · 8 to check by hand
 
@@ -11,6 +11,23 @@ Launch Doctor 0.0.0, 2026-01-01. Not ready to launch: fix 8 critical issues firs
 - 174 files checked.
 - Not applicable: Payments \(No payment provider found\); AI &amp; API costs \(No paid AI or SMS APIs found\); Email delivery \(Your app doesn't send email\).
 - Not checked from the code: dashboard settings \(Supabase, Stripe, hosting\), production environment variables, backups and real sign-ins.
+
+## What it cannot see
+
+- Production environment variables \(Vercel, Netlify, Render and others\) are invisible, so a wrong key, a malformed URL or a bad model name in production is not caught.
+- Settings made in the Supabase, Firebase or Stripe dashboards are invisible. Tables created in the Supabase dashboard cannot be checked for Row Level Security from the code, so you only get a reminder.
+- It does not run your app, call your API or read your logs, so errors that only happen at runtime are not found.
+- The access checks look for specific, common patterns, one handler at a time. A sign-in check, an owner filter or a permission check done where they cannot see it \(a shared data layer, a database rule set in a dashboard\) can cause a false alarm, and a handler that checks the wrong thing can pass.
+- It does not look for XSS, SQL injection, CSRF, SSRF or similar code-level vulnerabilities.
+- It does not check your dependencies for known vulnerabilities: use npm audit, pip-audit or Dependabot.
+- It is not a penetration test, and its legal-page checks are reminders, not legal advice.
+- Logins, rate limiters and webhook checks are recognised by common names and libraries, so code written in an unusual way can be reported as missing \(a false alarm\) and code that only looks right can pass \(a miss\).
+- Route analysis follows local imports 2 levels deep; dynamic imports and unusual route shapes may not be followed.
+- API-only backends can get legal-page warnings \(privacy policy, terms\) that may not apply to them.
+- JavaScript and TypeScript web apps \(Next.js, Vite/React, Express and similar, with Supabase, Firebase, Prisma, Stripe, Razorpay and the common AI and email providers\) are covered the deepest.
+- Dependency and build folders \(node\_modules, dist, build, out, coverage, vendor, venv, target, generated and a few others\) and hidden folders other than .github are not read.
+- Files over 1 MB, minified .min.js files, source maps and binary files are not read.
+- Symlinks, FIFOs and other special files are not read.
 
 ## Critical (8)
 
