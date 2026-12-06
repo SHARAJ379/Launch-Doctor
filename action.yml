@@ -81,7 +81,11 @@ runs:
           never) ;;
           *) echo "::error::fail-on must be critical, warning or never, not \"$LD_FAIL_ON\""; exit 1 ;;
         esac
-        if [ "$LD_COMMENT" = "true" ]; then flags+=(--pr-comment); fi
+        case "${LD_COMMENT,,}" in
+          true) flags+=(--pr-comment) ;;
+          false) ;;
+          *) echo "::error::comment must be true or false, not \"$LD_COMMENT\""; exit 1 ;;
+        esac
         # LD_ARGS is split into words on purpose, so several options can be passed in one input.
         # shellcheck disable=SC2086
         node "$LD_CLI" "$LD_PATH" "${flags[@]}" $LD_ARGS

@@ -95,7 +95,9 @@ export interface ScanRequest {
 /** The folder, resolved, or a CoreError when it isn't a folder. */
 export function projectRoot(path: string, cwd = process.cwd()): string {
   const root = resolve(cwd, path);
-  if (!existsSync(root) || !statSync(root).isDirectory()) throw new CoreError('not-found', `Folder not found: ${root}`);
+  if (existsSync(root) && !statSync(root).isDirectory())
+    throw new CoreError('not-found', `${root} is a file, not a folder: give the folder that contains it`);
+  if (!existsSync(root)) throw new CoreError('not-found', `Folder not found: ${root}`);
   return root;
 }
 

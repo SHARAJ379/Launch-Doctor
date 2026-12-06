@@ -110,7 +110,8 @@ const PATH_PROP = {
 };
 const ID_PROP = {
   type: 'string',
-  description: 'A finding id from scan_project (8 letters and digits, like "3f9a1c2b"), or its number in that list.',
+  description:
+    'A finding id from scan_project (8 hexadecimal characters, 0-9 and a-f, like "3f9a1c2b"), or its number in that list.',
 };
 const READ_ONLY = { readOnlyHint: true, idempotentHint: true, openWorldHint: false };
 
@@ -330,7 +331,7 @@ export function mcpTools(): ToolDef[] {
           ref: {
             type: 'string',
             description:
-              'The finding id (8 letters and digits, like "3f9a1c2b"), as given by an earlier scan of this folder.',
+              'The finding id (8 hexadecimal characters, 0-9 and a-f, like "3f9a1c2b"), as given by an earlier scan of this folder.',
           },
           path: PATH_PROP,
         },
@@ -760,7 +761,11 @@ async function fixPlanTool(args: Record<string, unknown>, cwd: string, ctx: Tool
           `${t.order}. [${t.kind}] ${t.title} · ${t.effort} · ${t.severity} · task ${t.id}`,
           `   findings: ${t.refs.slice(0, 4).join(', ')}${t.refs.length > 4 || t.refsOmitted ? ', ...' : ''}${t.dependsOn.length ? ` · after task ${t.dependsOn.map((d) => orderOf.get(d)).join(', ')}` : ''}`,
         ])
-      : ['Nothing to plan: no findings.']),
+      : [
+          plan.tasks.length
+            ? `Offset ${offset} is past the last task (${plan.tasks.length}): use an offset below ${plan.tasks.length}.`
+            : 'Nothing to plan: no findings.',
+        ]),
     ...(end < plan.tasks.length
       ? ['', `${plan.tasks.length - end} more tasks: call fix_plan with offset ${end}.`]
       : []),
@@ -856,8 +861,8 @@ async function verifyFixTool(args: Record<string, unknown>, cwd: string, ctx: To
   if (!/^[0-9a-f]{8}$/.test(ref)) {
     return toolError(
       /^\d{1,4}$/.test(ref)
-        ? `verify_fix needs the finding id, not its number (${ref}): numbers change after every fix. Use the id (8 letters and digits, like "3f9a1c2b") from scan_project, fix_plan or list_findings.`
-        : '"ref" must be a finding id: 8 letters and digits, like "3f9a1c2b", from scan_project, fix_plan or list_findings.',
+        ? `verify_fix needs the finding id, not its number (${ref}): numbers change after every fix. Use the id (8 hexadecimal characters, 0-9 and a-f, like "3f9a1c2b") from scan_project, fix_plan or list_findings.`
+        : '"ref" must be a finding id: 8 hexadecimal characters (0-9 and a-f), like "3f9a1c2b", from scan_project, fix_plan or list_findings.',
     );
   }
   const ledger = ledgerFor(root);

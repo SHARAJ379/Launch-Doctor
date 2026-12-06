@@ -242,6 +242,20 @@ function parseArgs(argv: string[]): Args {
       'launch-doctor: --fail-on only changes the exit code together with --ci, so it was ignored.\n',
     );
   }
+  const ignored: [boolean, string][] = [
+    [args.historyDepth !== DEFAULT_HISTORY_DEPTH && !args.history, '--history-depth only works with --history'],
+    [Boolean(args.out) && args.writeFile === false && !args.json && !args.ci, '--no-file means --out is not written'],
+    [Boolean(args.domain) && Boolean(args.offline), '--offline skips the email DNS check that --domain is for'],
+  ];
+  for (const [when, why] of ignored) if (when) process.stderr.write(`launch-doctor: ${why}, so it was ignored.\n`);
+  if (args.updateBaseline && args.baseline === false) fail('Use either --update-baseline or --no-baseline, not both');
+  for (const [flag, value] of [
+    ['--sarif', args.sarif],
+    ['--out', args.out],
+  ] as const) {
+    if (value === '-')
+      fail(`${flag} -: standard output is not supported here, give a file name (for example ${flag} report.out)`);
+  }
   return args;
 }
 
@@ -310,7 +324,9 @@ function init(argv: string[]): void {
   if (upgrade && !hooks) fail('--upgrade goes with --hooks: launch-doctor init --hooks --upgrade');
   if (rest.length > 1) fail('init takes at most one folder');
   const root = resolve(rest[0] ?? '.');
-  if (!existsSync(root) || !statSync(root).isDirectory()) fail(`Folder not found: ${root}`);
+  if (existsSync(root) && !statSync(root).isDirectory())
+    fail(`${root} is a file, not a folder: give the folder that contains it`);
+  if (!existsSync(root)) fail(`Folder not found: ${root}`);
   if (mcpSetup) {
     // Printed only: the user's Claude Code, Cursor and Claude Desktop settings are never edited.
     process.stdout.write(mcpSetupText(root, pinnedPackage()));
@@ -675,7 +691,7 @@ async function prompt(argv: string[]): Promise<void> {
     } else if (a.startsWith('--domain=')) domain = cleanDomain(a.slice(9));
     else if (a.startsWith('-')) fail(`Unknown option ${a}. Run "launch-doctor prompt --help" to see the options.`);
     else if (n === undefined) {
-      // A fix-prompt number (1, 2...) or a finding's id from the report (8 letters and digits).
+      // A fix-prompt number (1, 2...) or a finding's id from the report (8 hexadecimal characters).
       if (!(/^\d+$/.test(a) && Number(a) >= 1) && !/^[0-9a-f]{8}$/i.test(a)) {
         fail(`prompt needs a prompt number (1 or more) or a finding id, not "${a}"`);
       }

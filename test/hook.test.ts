@@ -114,7 +114,8 @@ test('a message lists the worst problems first and caps the list', () => {
   assert.equal(sorted[0]!.id, 'id-3');
   const text = renderHookMessage(sorted, 'a.ts');
   assert.match(text, /found 7 problems in a\.ts/);
-  assert.match(text, /1\. \[critical\] Problem 3 \(a\.ts:3\) \[id: id-3\]/);
+  // The rule is called a rule, so an agent never passes it to verify_fix as an id.
+  assert.match(text, /1\. \[critical\] Problem 3 \(a\.ts:3\) \[rule: id-3/);
   assert.match(text, /\.\.\.and 2 more/);
   assert.ok(!text.includes('Problem 7'));
 });

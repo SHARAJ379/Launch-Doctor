@@ -36,7 +36,7 @@ export function renderHookMessage(findings: Finding[], scope: string): string {
   findings.slice(0, MAX_FINDINGS).forEach((f, i) => {
     const where = f.location ? ` (${f.location.file}${f.location.line ? `:${f.location.line}` : ''})` : '';
     lines.push(
-      `${i + 1}. [${f.severity}] ${f.title}${where} [id: ${f.id}]`,
+      `${i + 1}. [${f.severity}] ${f.title}${where} [rule: ${f.id}${f.ref ? ` · id ${f.ref}` : ''}]`,
       `   Why: ${f.why}`,
       `   Fix: ${f.fixPrompt}`,
       '',
