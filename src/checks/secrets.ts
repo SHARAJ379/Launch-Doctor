@@ -143,7 +143,9 @@ const KEY_PATTERNS: KeyPattern[] = [
   {
     id: 'private-key',
     name: 'private key',
-    re: /-----BEGIN (?:RSA |EC |DSA |OPENSSH |PGP |ENCRYPTED )?PRIVATE KEY(?: BLOCK)?-----(?:\\n|\s)+[A-Za-z0-9+/=]{40,}/g,
+    // After the header: real line breaks, or the escaped ones of a key written on one line in a string ("\n", or "\r\n"
+    // as in OWASP Juice Shop's lib/insecurity.ts).
+    re: /-----BEGIN (?:RSA |EC |DSA |OPENSSH |PGP |ENCRYPTED )?PRIVATE KEY(?: BLOCK)?-----(?:\\r|\\n|\s)+[A-Za-z0-9+/=]{40,}/g,
     severity: 'critical',
     envName: 'PRIVATE_KEY',
     rotate: 'wherever this key was created (Google Cloud, Firebase, Apple, etc.)',
@@ -462,6 +464,39 @@ function publicVariableDisplay(name: string, mobile: boolean): FindingDisplay {
   };
 }
 
+/**
+ * For a secret-looking public variable that code reads but that has no real value in the project: it is not shown
+ * as leaked (no rotate link), because nothing proves it was ever set. It will be public as soon as it is.
+ */
+function publicVariableRiskDisplay(name: string, mobile: boolean): FindingDisplay {
+  const hit = PUBLIC_VAR_PROVIDERS.find(([re]) => re.test(name));
+  const where = mobile ? 'your app' : 'your website';
+  return {
+    title: hit
+      ? `Anyone could ${hit[1]} once the key is set: it would be public in ${where}`
+      : `A secret would be public in ${where} once it is set`,
+    reason: mobile ? `${name} is read in your app's code` : `${name} is read in code that goes to the browser`,
+  };
+}
+
+/** Where a secret-looking public variable shows up, for deciding what can be said about it. */
+interface PublicUse {
+  /** An env file that is not a template sets it to a real-looking value (or to a service_role key). */
+  set?: Location;
+  /** Code reads it, so it is built into the browser code (or the app) as soon as it has a value. */
+  code?: Location;
+  /** It only appears in a template (.env.example) or with an empty or placeholder value. */
+  template?: Location;
+}
+
+/** The value given to `name` on this env file line, without quotes or a trailing comment; null if it isn't set there. */
+function envLineValue(line: string, name: string): string | null {
+  const kv = /^\s*(?:export\s+)?([A-Za-z_]\w*)\s*=\s*(.*)$/.exec(line);
+  if (!kv || kv[1] !== name) return null;
+  const comment = kv[2]!.search(/\s#/);
+  return (comment < 0 ? kv[2]! : kv[2]!.slice(0, comment)).trim();
+}
+
 const DB_URL_RE =
   /\b(?:postgres(?:ql)?|mysql|mongodb(?:\+srv)?|rediss?):\/\/([^:\s'"`/@]+):([^@\s'"`]+)@([^\s'"`/:?,]+)/g;
 const LOCAL_HOST_RE =
@@ -683,18 +718,37 @@ export const secretsCheck: Check = {
     if (hardcoded === 0) out.passed.push('No API keys or passwords are hard-coded in your code');
 
     // 4. Secrets exposed through "public" env variable names
-    const publicHits = new Map<string, Location>();
+    // Each name is sorted by what the project proves: a real value in an env file (it has leaked into every build
+    // that reads it), code that reads it (it will be public as soon as it is set), or only a template or an empty or
+    // placeholder value (nothing has leaked; the name is a bad habit). Only the first is reported as leaked.
+    const publicHits = new Map<string, PublicUse>();
+    const publicUse = (name: string): PublicUse => {
+      let u = publicHits.get(name);
+      if (!u) publicHits.set(name, (u = {}));
+      return u;
+    };
     // Big apps reference public variables thousands of times, so don't stop early.
     // A name that only appears in a comment ("// never use VITE_..._KEY") exposes nothing, so comments are left
     // out: findCode() blanks them in code files, and commented-out lines are skipped in .env files.
     // Real key values are still found in comments, by the hard-coded key search above, which reads raw text.
     for (const m of ctx.findCode(PUBLIC_VAR_RE, (f) => isCodeFile(f) || isEnvPath(f.path), 200_000)) {
-      if (isEnvPath(m.file.path) && /^\s*#/.test(lineTextAt(m.file.content, m.index))) continue;
+      const inEnv = isEnvPath(m.file.path);
+      const lineText = lineTextAt(m.file.content, m.index);
+      if (inEnv && /^\s*#/.test(lineText)) continue;
       const full = m.match[0];
-      if (!isSensitivePublicName(m.match[2]!) || publicHits.has(full)) continue;
+      if (!isSensitivePublicName(m.match[2]!)) continue;
       // A variable that is set to, or compared with, true / false / a number is a switch, not a secret.
       if (FLAG_USE.test(m.file.content.slice(m.index + full.length, m.index + full.length + 60))) continue;
-      publicHits.set(full, at(m));
+      const u = publicUse(full);
+      if (!inEnv) {
+        u.code ??= at(m);
+        continue;
+      }
+      // A real-looking value counts as set even in a template: .env.example is committed, so that value is public
+      // in the repository. Only empty and placeholder values are left as a naming problem.
+      const value = envLineValue(lineText, full);
+      if (value !== null && envValueLooksReal(value) && !looksLikePlaceholder(value)) u.set ??= at(m);
+      else u.template ??= at(m);
     }
     // A public variable that actually holds a service_role key
     for (const file of ctx.files.filter((f) => isEnvPath(f.path))) {
@@ -704,15 +758,69 @@ export const secretsCheck: Check = {
             line,
           );
         const payload = kv ? decodeJwtPayload(kv[2]!) : null;
-        if (kv && payload?.role === 'service_role' && payload.iss !== 'supabase-demo' && !publicHits.has(kv[1]!)) {
-          publicHits.set(kv[1]!, { file: file.path, line: i + 1 });
+        if (kv && payload?.role === 'service_role' && payload.iss !== 'supabase-demo' && !publicHits.get(kv[1]!)?.set) {
+          publicUse(kv[1]!).set = { file: file.path, line: i + 1 };
         }
       });
     }
     let publicCount = 0;
-    for (const [name, loc] of publicHits) {
+    for (const [name, use] of publicHits) {
       if (++publicCount > 5) break;
       const prefix = /^(NEXT_PUBLIC_|VITE_|REACT_APP_|EXPO_PUBLIC_|NUXT_PUBLIC_|GATSBY_|PUBLIC_)/.exec(name)?.[1] ?? '';
+      const mobile = prefix === 'EXPO_PUBLIC_';
+      const bundle = mobile ? 'your app' : "your website's JavaScript";
+      if (!use.set && use.code) {
+        // Code reads it, but no file gives it a real value: it is public as soon as it is set, and this scan can't
+        // see your host's settings. Still critical (the next deploy with a value leaks it), but no "already leaked".
+        const loc = use.code;
+        out.findings.push({
+          id: 'public-secret-variable',
+          severity: 'critical',
+          title: `Secret-looking public variable ${name} is read in ${mobile ? "your app's" : 'browser'} code`,
+          why:
+            `${name} looks like a secret and your code reads it. ` +
+            (mobile
+              ? 'Anything starting with EXPO_PUBLIC_ is built into your app, '
+              : `Anything starting with ${prefix} is copied into ${bundle} when it is built, `) +
+            `so as soon as it has a value (in .env or your host's settings) everyone can read it. No real value was found in your project files, ` +
+            `so this scan can't tell whether it has been set yet. That prefix is only for values that are safe to be public.`,
+          location: loc,
+          subjects: [`env:${name}`],
+          display: publicVariableRiskDisplay(name, mobile),
+          fixPrompt:
+            `My app reads an environment variable called ${name} (see ${where(loc)}). Because it starts with ${prefix}, its value is bundled into the ${mobile ? 'app' : 'browser code'} as soon as it is set, and anyone can read it there. Please:\n` +
+            `1. Rename it to a server-only name without the ${prefix} prefix.\n` +
+            `2. Move every piece of code that uses it into server-side code (an API route, server action, or Supabase Edge Function) and make the ${mobile ? 'app' : 'frontend'} call that instead.\n` +
+            `3. Update .env and .env.example.\n` +
+            `Then ask me whether this variable was ever set to a real key in a build that was deployed (in .env or in my host's settings). ` +
+            `If it was, tell me how to rotate the key in the provider's dashboard, because it was public. If it never was, nothing has leaked and no rotation is needed.`,
+        });
+        continue;
+      }
+      if (!use.set) {
+        // Only in a template, or set to nothing or a placeholder, and no code reads it: nothing ships, nothing leaked.
+        const loc = use.template!;
+        out.findings.push({
+          id: 'public-secret-variable',
+          severity: 'warning',
+          title: `${loc.file} gives a secret the public prefix ${prefix}: ${name}`,
+          why:
+            `${loc.file} suggests keeping a secret in ${name}. Nothing in your code reads it and it has no real value, so nothing has leaked, ` +
+            `but anything starting with ${prefix} is copied into ${bundle} once code reads it. That prefix is only for values that are safe to be public.`,
+          location: loc,
+          subjects: [`env:${name}`],
+          display: {
+            title: `A template gives a secret a public name: ${name}`,
+            reason: `${prefix} values are copied into ${mobile ? 'your app' : 'your website'} once code reads them`,
+          },
+          fixPrompt:
+            `My ${loc.file} has a variable called ${name}. It looks like a secret but starts with ${prefix}, which would put it in the ${mobile ? 'app' : 'browser code'} as soon as any code reads it. ` +
+            `Nothing reads it today and it has no real value, so nothing has leaked. Please rename it to a server-only name without the ${prefix} prefix in every .env file and template and in any docs that mention it. ` +
+            `If a feature is meant to use it, put that code on the server (an API route, server action, or Supabase Edge Function).`,
+        });
+        continue;
+      }
+      const loc = use.set;
       out.findings.push({
         id: 'public-secret-variable',
         severity: 'critical',
