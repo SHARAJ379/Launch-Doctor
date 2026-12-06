@@ -16,7 +16,7 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
-      - run: npx --yes launch-doctor@0.4.7 --ci
+      - run: npx --yes launch-doctor@0.4.8 --ci
 ```
 
 - **Severity gating:** By default, `--ci` exits with code 1 only on critical findings. Add `--fail-on warning` to fail builds on warnings as well.
