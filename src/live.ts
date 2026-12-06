@@ -56,6 +56,8 @@ interface Reply {
   status: number;
   headers: Headers;
   body: string;
+  /** The body reached the size limit, so only its start was read. */
+  cut?: boolean;
 }
 
 const MAX_SCRIPTS = 20;
@@ -174,7 +176,8 @@ class Fetcher {
           current = new URL(location, current).href;
           continue;
         }
-        return { url: current, status: res.status, headers: res.headers, body: res.body };
+        const cut = Buffer.byteLength(res.body) >= this.opts.maxBytes;
+        return { url: current, status: res.status, headers: res.headers, body: res.body, ...(cut ? { cut } : {}) };
       } catch {
         return null;
       }
@@ -370,6 +373,10 @@ interface Page {
   scripts: { url: string; body: string }[];
   /** Text of the page plus all its scripts, for searching. */
   text: string;
+  /** The page and scripts that were bigger than the size limit, so only partly searched. */
+  cut: string[];
+  /** The size limit, in bytes. */
+  maxBytes: number;
 }
 
 function scriptUrls(html: string, base: string): string[] {
@@ -394,13 +401,15 @@ function scriptUrls(html: string, base: string): string[] {
   return [...urls];
 }
 
-async function loadPage(fetcher: Fetcher, home: Reply): Promise<Page> {
+async function loadPage(fetcher: Fetcher, home: Reply, maxBytes: number): Promise<Page> {
   const urls = scriptUrls(home.body, home.url).slice(0, MAX_SCRIPTS);
   const replies = await Promise.all(urls.map((u) => fetcher.get(u)));
-  const scripts = replies
-    .map((r, i) => (r && r.status === 200 && !isHtml(r) ? { url: urls[i]!, body: r.body } : null))
-    .filter((s): s is { url: string; body: string } => s !== null);
-  return { html: home.body, scripts, text: [home.body, ...scripts.map((s) => s.body)].join('\n') };
+  const kept = replies.map((r, i) => (r && r.status === 200 && !isHtml(r) ? { url: urls[i]!, reply: r } : null));
+  const scripts = kept
+    .filter((s): s is { url: string; reply: Reply } => s !== null)
+    .map((s) => ({ url: s.url, body: s.reply.body }));
+  const cut = [...(home.cut ? [home.url] : []), ...kept.filter((s) => s?.reply.cut).map((s) => s!.url)];
+  return { html: home.body, scripts, text: [home.body, ...scripts.map((s) => s.body)].join('\n'), cut, maxBytes };
 }
 
 async function exposureCheck(fetcher: Fetcher, home: Reply, page: Page): Promise<CheckOutput> {
@@ -501,7 +510,24 @@ async function exposureCheck(fetcher: Fetcher, home: Reply, page: Page): Promise
       );
     }
   }
-  if (!seen.size && page.scripts.length) out.passed.push('No API keys found in your live JavaScript');
+  // A file cut at the size limit was only partly searched: say which, so "no keys found" is never a bigger claim.
+  const cutNote = page.cut.length
+    ? `${plural(page.cut.length, 'file')} ${page.cut.length === 1 ? 'was' : 'were'} larger than ${Math.round(page.maxBytes / 1_000_000)} MB and only partly read: ${page.cut.slice(0, 3).join(', ')}${page.cut.length > 3 ? ', ...' : ''}`
+    : '';
+  if (!seen.size && page.scripts.length) {
+    out.passed.push(
+      cutNote
+        ? `No API keys found in the part of your live JavaScript that was read (${cutNote})`
+        : 'No API keys found in your live JavaScript',
+    );
+  }
+  if (cutNote) {
+    out.manual.push({
+      id: 'live-partly-read',
+      title: `Check the files Launch Doctor could not read in full: ${cutNote}`,
+      how: 'Launch Doctor reads only the start of very large files, so a key further in would be missed. Search those files (or your build output) for API keys yourself.',
+    });
+  }
 
   return out;
 }
@@ -545,8 +571,9 @@ async function databaseCheck(fetcher: Fetcher, page: Page, opts: LiveOptions): P
   for (const m of page.text.matchAll(PUBLISHABLE_RE)) if (!anonKeys.includes(m[0])) anonKeys.push(m[0]);
 
   if (opts.skipDatabase) {
-    out.passed.push('Database check skipped (--no-db)');
-    return out;
+    // A service_role key found in the JavaScript above is still reported; with nothing else checked, the
+    // category is shown as skipped, never graded or listed as passed.
+    return out.findings.length ? out : notApplicable('Skipped with --no-db: no database table was tested');
   }
   const key = anonKeys[0];
   if (!key) {
@@ -644,7 +671,7 @@ export async function runLiveScan(input: string, options: LiveOptions = {}): Pro
   }
   if (home.status >= 500) throw new Error(`${target.origin} answered with an error (${home.status}). Try again later.`);
 
-  const page = await loadPage(fetcher, home);
+  const page = await loadPage(fetcher, home, options.maxBytes ?? 3_000_000);
 
   const defs: { id: string; name: string; weight: number; out: Promise<CheckOutput> }[] = [
     { id: 'live-exposure', name: 'Exposed files & keys', weight: 3, out: exposureCheck(fetcher, home, page) },
@@ -661,8 +688,10 @@ export async function runLiveScan(input: string, options: LiveOptions = {}): Pro
       out = notApplicable(`This check crashed: ${(err as Error).message}`);
     }
     const score = out.applicable ? scoreCategory(out) : null;
+    const skipped = d.id === 'live-database' && options.skipDatabase === true && !out.applicable;
     categories.push({
       ...out,
+      ...(skipped ? { skipped } : {}),
       id: d.id,
       name: d.name,
       weight: d.weight,
