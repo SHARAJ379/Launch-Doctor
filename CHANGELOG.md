@@ -7,6 +7,38 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.7] - 2026-12-06
+
+A trust release, from an outside-style review in December 2026 that tried the tool on real apps and found it overclaimed. It pins what it runs, says what its grade does not cover, fixes the five cases the review proved wrong, and publishes measured accuracy on 12 hand-labelled apps ([docs/accuracy.md](docs/accuracy.md)).
+
+### Changed
+
+- **Exact versions, never a range.** The hooks (`init --hooks`), the `init` CI workflow, the `init --monitor` workflow and the `init --mcp` setup now run `launch-doctor@0.4.7`, not `launch-doctor@^0.4.0`. A hook runs on every AI edit and every commit, so a range ran whatever was published to npm next. `init --hooks --upgrade` moves hooks from older releases (ranges or exact versions) to the running version and prints the lines it changed. Existing hooks keep working until you upgrade them.
+- **Every GitHub Action is pinned by commit SHA** (with its tag in a comment) in the workflows, `action.yml`, the generated workflows and the `docs/ci.md` examples. A test fails on any action ref that isn't a SHA.
+- **"Security" is now "Security basics"** in the terminal report, `report.md`, the job summary, the PR comment and the MCP scan result. It covers keys, database rules, access patterns, payments and AI costs, never injection, XSS or dependencies. When it is A or B, one line says so and points to `npx launch-doctor --report`, whose `report.md` now has a "What it cannot see" section. The job summary and PR comment show both grades. `--json` (`grades.security`) and the grading are unchanged.
+- **Secret-looking public variables** (`VITE_`, `NEXT_PUBLIC_`, ...) are judged by what the project proves:
+  - a real-looking value in an env file is still critical and leaked, with the rotate link;
+  - code that reads one is still critical, but reported at that code, and says it *will* be public once set, without claiming a leak;
+  - a name that only appears in a template with an empty or placeholder value, and that no code reads, is a warning.
+  On bolt.diy the five criticals moved from `.env.example` to the browser code that reads each token.
+- The README starts with what Launch Doctor checks and what it does not check, before the quick start.
+
+### Fixed
+
+- A private key written on one line in a string with escaped `\r\n` (as in OWASP Juice Shop's `lib/insecurity.ts`) is found. Juice Shop goes from Security B to F.
+- Supabase policies written `using (auth.role() = 'authenticated')` (or with `(select auth.role())`) get the same signed-in read and write warnings as `to authenticated using (true)`.
+- A `for select using (true)` policy no longer leaves its table in "Row Level Security is on for all tables". It is judged by the table's name, like a public bucket: on a personal-sounding table (orders, messages, profiles and similar) it is a warning (new rule `supabase-public-read-policy`); on other tables it stays a reminder.
+- The Stripe webhook fix prompt for a Deno file or Supabase Edge Function follows Supabase's official example: `await req.text()`, `Stripe.createSubtleCryptoProvider()`, `await constructEventAsync(...)` and `Deno.env.get`, plus `--no-verify-jwt`. The synchronous `constructEvent` it suggested throws on Deno.
+
+### Added
+
+- `scripts/ground-truth/` (labels for 12 corpus apps), `scripts/accuracy.mjs` (`npm run accuracy`, with `--check`) and [docs/accuracy.md](docs/accuracy.md):
+  - 91% of judged findings were real (88% in the security categories);
+  - 7 false alarms and 5 unsure;
+  - recall is known only against the problems the labeller found;
+  - the real problems it doesn't look for are listed.
+- CONTRIBUTING.md: a release checklist. The npm trusted publisher must be configured, and a release is only done when `npm view launch-doctor@<version> dist.attestations` shows provenance. 0.4.4 and 0.4.6 were published by hand because the Release workflow failed with `ENEEDAUTH`, so they have no provenance, and 0.4.5 was never published.
+
 ## [0.4.6] - 2026-12-06
 
 The MCP server is now a fix-workflow engine: six new tools (13 in all, the most there will be), two prompts, a next step in every result, and reliability work on every tool. The design is in [docs/mcp-tools.md](docs/mcp-tools.md), and section 13 of it describes the changes made after the first real-client check. It changes no rule, severity, finding id, ref, fingerprint or grade: the 50 apps of the corpus scan exactly as before. Nothing the tools do writes to your project. Eight real sessions in Claude Code on the demo app are recorded in [docs/audits/2026-12-mcp-real-client-check.md](docs/audits/2026-12-mcp-real-client-check.md). Version 0.4.5 was never published: its changes are in this release.
@@ -296,7 +328,8 @@ First release.
 - `.launchdoctorignore` for silencing findings by id or skipping paths.
 - Support for JavaScript / TypeScript and Python projects.
 
-[Unreleased]: https://github.com/SHARAJ379/Launch-Doctor/compare/v0.4.6...HEAD
+[Unreleased]: https://github.com/SHARAJ379/Launch-Doctor/compare/v0.4.7...HEAD
+[0.4.7]: https://github.com/SHARAJ379/Launch-Doctor/compare/v0.4.6...v0.4.7
 [0.4.6]: https://github.com/SHARAJ379/Launch-Doctor/compare/v0.4.5...v0.4.6
 [0.4.5]: https://github.com/SHARAJ379/Launch-Doctor/compare/v0.4.4...v0.4.5
 [0.4.4]: https://github.com/SHARAJ379/Launch-Doctor/compare/v0.4.3...v0.4.4

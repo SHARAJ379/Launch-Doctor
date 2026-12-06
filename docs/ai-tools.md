@@ -63,13 +63,13 @@ Run a full `npx launch-doctor` before you launch, and keep `--ci` on pull reques
 **Claude Code:**
 
 ```bash
-claude mcp add launch-doctor -- npx -y "launch-doctor@0.4.6" mcp
+claude mcp add launch-doctor -- npx -y "launch-doctor@0.4.7" mcp
 ```
 
 On native Windows (PowerShell or cmd, not WSL), Claude Code needs `cmd /c` to start `npx`, and the version is written without the `^`, which cmd drops:
 
 ```powershell
-claude mcp add launch-doctor -- cmd /c npx -y launch-doctor@0.4.6 mcp
+claude mcp add launch-doctor -- cmd /c npx -y launch-doctor@0.4.7 mcp
 ```
 
 **Cursor** (`.cursor/mcp.json`) and other tools that use the same format:
@@ -77,7 +77,7 @@ claude mcp add launch-doctor -- cmd /c npx -y launch-doctor@0.4.6 mcp
 ```json
 {
   "mcpServers": {
-    "launch-doctor": { "command": "npx", "args": ["-y", "launch-doctor@0.4.6", "mcp"] }
+    "launch-doctor": { "command": "npx", "args": ["-y", "launch-doctor@0.4.7", "mcp"] }
   }
 }
 ```

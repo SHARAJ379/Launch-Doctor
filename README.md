@@ -74,7 +74,7 @@ This is the short report `npx launch-doctor --demo` prints in an 80-column termi
   ██║  ██║██║   ██║██║        ██║   ██║   ██║██╔══██╗
   ██████╔╝╚██████╔╝╚██████╗   ██║   ╚██████╔╝██║  ██║
   ╚═════╝  ╚═════╝  ╚═════╝   ╚═╝    ╚═════╝ ╚═╝  ╚═╝
-  Launch Doctor v0.4.6 · my-weekend-saas · 13 files · Vite, React, Supabase +2
+  Launch Doctor v0.4.7 · my-weekend-saas · 13 files · Vite, React, Supabase +2
 
   NOT READY TO LAUNCH: 6 critical problems
 
@@ -167,10 +167,10 @@ Every option, the exit codes and the rarely used flags (`--history-depth`, `--co
 Launch Doctor is also an MCP server, so your AI coding tool can run the checks, read the findings and fix them with you. Set it up in your project folder:
 
 ```bash
-claude mcp add launch-doctor -- npx -y "launch-doctor@0.4.6" mcp
+claude mcp add launch-doctor -- npx -y "launch-doctor@0.4.7" mcp
 ```
 
-On native Windows (PowerShell or cmd), use `claude mcp add launch-doctor -- cmd /c npx -y launch-doctor@0.4.6 mcp` instead: Claude Code needs `cmd /c` there to start `npx`.
+On native Windows (PowerShell or cmd), use `claude mcp add launch-doctor -- cmd /c npx -y launch-doctor@0.4.7 mcp` instead: Claude Code needs `cmd /c` there to start `npx`.
 
 `npx launch-doctor init --mcp` prints that command and ready JSON for Cursor (`.cursor/mcp.json`) and Claude Desktop; it changes nothing. Then ask, for example:
 
@@ -269,7 +269,7 @@ For apps that handle significant money or sensitive personal or health data, use
 
 ## How it is tested
 
-- 571 automated tests run on every change, on Windows, macOS and Linux, with Node.js 22 and 24 (a few need FIFOs, Linux or a POSIX shell, and are skipped where those are missing).
+- 589 automated tests run on every change, on Windows, macOS and Linux, with Node.js 22 and 24 (a few need FIFOs, Linux or a POSIX shell, and are skipped where those are missing).
 - The MCP tools added in 0.4.6 (`fix_plan`, `verify_fix`, `grade_path`, `compare`, `coverage`, `list_findings`) and the two prompts are tested for bad and missing arguments, unknown and out-of-date ids, an empty folder, a folder deleted between calls, concurrent calls, a call while a scan runs, cancellation, Windows paths, and a project with 5,000 findings (every answer stays under its size cap). A seeded fuzz test sends malformed JSON-RPC and checks that the server never exits and writes only valid JSON-RPC, and `grade_path` is compared with every set of fixes on small reports, so it cannot disagree with the real grade. Eight real sessions in Claude Code on the demo app are recorded in [docs/audits/2026-12-mcp-real-client-check.md](docs/audits/2026-12-mcp-real-client-check.md). These tools have been used much less than the older checks, and not with other AI tools.
 - A stress-test harness (`scripts/stress/`, see [CONTRIBUTING.md](CONTRIBUTING.md#stress-tests)) runs Launch Doctor against hostile inputs: repositories whose git settings try to run programs, symlink loops and FIFOs, files built to make a regular expression backtrack, terminal escape sequences, hostile servers for `scan`, and MCP requests to private addresses. Before 0.4.0 it found 10 security problems; each is fixed and has a regression test, and the whole suite now passes on Windows and Linux.
 - Every check that existed in 0.2 has been confirmed against a small project (or fake site) that contains exactly that problem, and every command in this README has been run (the `scan` examples against a local test site rather than a real one).
