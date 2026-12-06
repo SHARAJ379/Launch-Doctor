@@ -1,3 +1,5 @@
+import { existsSync, statSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { applyBaseline, assignRefs, findingRef, fingerprint, lineContext, loadBaseline } from './baseline.js';
 import { accessCheck } from './checks/access.js';
 import { costsCheck } from './checks/costs.js';
@@ -56,10 +58,29 @@ export function isInlineIgnored(ctx: ProjectContext, f: Finding): boolean {
 /** Category ids accepted by --only / --skip. */
 export const CATEGORY_IDS = (): string[] => CHECKS.map((c) => c.id);
 
+/** The categories a run with these only / skip lists would check. Empty means there is nothing to check. */
+export function categoriesLeft(only?: readonly string[], skip?: readonly string[]): string[] {
+  return CATEGORY_IDS().filter((id) => (!only || only.includes(id)) && !skip?.includes(id));
+}
+
+/** Why a run with no category left is refused (CLI exit 2, MCP tool error, library throw). */
+export const NO_CATEGORY_LEFT =
+  'Nothing to check: the categories chosen with only and skip leave none to run, so there would be no grade. Choose at least one category that skip does not remove.';
+
+/** The verdict of a scan that only reported on some files (--changed, --staged, MCP rescan). */
+export function partialVerdict(files: number): string {
+  return files
+    ? `Only ${plural(files, 'changed file')} checked: this is not a grade for the whole project`
+    : 'No changed files to check: this is not a grade for the whole project';
+}
+
 export async function runDoctor(root: string, options: Options = {}): Promise<Report> {
   const unknown = [...(options.only ?? []), ...(options.skip ?? [])].filter((id) => !CATEGORY_IDS().includes(id));
   if (unknown.length)
     throw new Error(`Unknown category: ${unknown.join(', ')}. Use one of: ${CATEGORY_IDS().join(', ')}`);
+  if (!categoriesLeft(options.only, options.skip).length) throw new Error(NO_CATEGORY_LEFT);
+  // The same check and message as the CLI: a mistyped folder must never come back as an empty, perfect report.
+  if (!existsSync(root) || !statSync(root).isDirectory()) throw new Error(`Folder not found: ${resolve(root)}`);
   // Reporting on a few files is for quick checks, so it never waits for DNS.
   if (options.onlyFiles) options = { ...options, offline: true };
   const only = options.onlyFiles ? new Set(options.onlyFiles) : null;
@@ -175,6 +196,8 @@ export async function runDoctor(root: string, options: Options = {}): Promise<Re
     ...(options.reportSilenced ? { silenced: silencedRefs } : {}),
     ...(options.onlyFiles ? { partial: { files: options.onlyFiles } } : {}),
     ...summary,
+    // A scan of only some files grades those files, not the project, so its verdict never reads as the project's.
+    ...(options.onlyFiles ? { verdict: partialVerdict(options.onlyFiles.length) } : {}),
     grades: {
       security: groupGrade(categories, GRADE_GROUPS.security),
       launch: groupGrade(categories, GRADE_GROUPS.launch),
