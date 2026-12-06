@@ -620,6 +620,14 @@ export const RULE_EXPLANATIONS: Record<string, RuleExplanation> = {
     howToFix: 'Add the headers in your host or framework config (next.config headers, vercel.json, netlify.toml).',
     falsePositiveHint: 'None expected.',
   },
+  'live-partly-read': {
+    title: 'A file on your site was too large to read in full',
+    whyItMatters:
+      'The live scan reads only the start of each file (3 MB), so an API key further into a very large page or script would not be found, and "no API keys found" covers only the part that was read.',
+    howToConfirm: 'Open the named file (or your build output) and search it for keys such as sk_live_, sk-, or service_role.',
+    howToFix: 'Search the whole file yourself; splitting very large bundles also makes them faster to load.',
+    falsePositiveHint: 'This is a reminder, not a problem: nothing was found in the part that was read.',
+  },
 };
 
 /** The three webhook rules every payment provider shares. */
