@@ -23,6 +23,7 @@
     "format:check": "biome format .",
     "test": "npm run build && node --test --import ./dist/test/setup.js --test-timeout=120000 \"dist/test/**/*.test.js\"",
     "stress": "npm run build && node scripts/stress/run.mjs",
+    "accuracy": "npm run build && node scripts/accuracy.mjs",
     "start": "node dist/src/cli.js",
     "doctor": "npm run build && node dist/src/cli.js",
     "prepublishOnly": "npm test"
