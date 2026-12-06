@@ -21,6 +21,11 @@ export interface BlindSpot {
   text: string;
   /** A phrase of the README bullet this entry restates (without the Markdown marks `` ` `` and `*`). */
   readme: string;
+  /**
+   * For the blind spots the security grade never covers: how they are named in the one line printed under an A or B
+   * (see securityScopeLine), so the grade can't be read as "my app is secure".
+   */
+  gradeNote?: string;
   applies(c: BlindSpotContext): boolean;
 }
 
@@ -64,12 +69,14 @@ export const BLIND_SPOTS: BlindSpot[] = [
     id: 'code-vulnerabilities',
     text: 'It does not look for XSS, SQL injection, CSRF, SSRF or similar code-level vulnerabilities.',
     readme: "It doesn't look for XSS, SQL injection, CSRF, SSRF or similar code-level vulnerabilities",
+    gradeNote: 'XSS, SQL injection or other code vulnerabilities',
     applies: always,
   },
   {
     id: 'dependencies',
     text: 'It does not check your dependencies for known vulnerabilities: use npm audit, pip-audit or Dependabot.',
     readme: "It doesn't check your dependencies for known vulnerabilities",
+    gradeNote: 'vulnerable dependencies',
     applies: always,
   },
   {
@@ -152,3 +159,36 @@ export const BLIND_SPOTS: BlindSpot[] = [
     applies: always,
   },
 ];
+
+/**
+ * The label of the security grade everywhere it is shown (terminal, report.md, PR comment, job summary, MCP). It
+ * covers keys, database rules, access patterns, payments and AI costs, and nothing deeper, so it is not called
+ * "Security": an A there means the basics are in place, not that the app is secure. The --json field stays
+ * `grades.security`.
+ */
+export const SECURITY_GRADE_LABEL = 'Security basics';
+
+/** The command that lists everything the scan cannot see, in .launchdoctor/report.md. */
+export const SEE_BLIND_SPOTS = 'npx launch-doctor --report';
+
+/** Should the scope line be shown under this security grade? Only for A and B, the grades that read as "secure". */
+export function needsScopeLine(grade: string | null | undefined): boolean {
+  return grade === 'A' || grade === 'B';
+}
+
+/**
+ * One plain line for under an A or B security grade: what the grade covers, the blind spots it never covers (from
+ * BLIND_SPOTS, so it says no more than the README), and the command to see the rest.
+ */
+export function securityScopeLine(
+  text: (t: string) => string = (t) => t,
+  command: (c: string) => string = (c) => c,
+): string {
+  const notes = BLIND_SPOTS.flatMap((b) => (b.gradeNote ? [b.gradeNote] : []));
+  return (
+    text(
+      `${SECURITY_GRADE_LABEL} means keys, database rules, access, payments and AI costs; ` +
+        `not ${notes.join(', or ')}. More: `,
+    ) + command(SEE_BLIND_SPOTS)
+  );
+}

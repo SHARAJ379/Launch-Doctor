@@ -32,7 +32,7 @@ test('prints a readable report and writes LAUNCH_FIXES.md', () => {
   assert.match(res.stdout, /Launch Doctor/);
   // The default is the short report: verdict, two grades, the first three fixes, next steps.
   assert.match(res.stdout, /NOT READY TO LAUNCH: \d+ critical problems?/);
-  assert.match(res.stdout, /Security\s+F/);
+  assert.match(res.stdout, /Security basics\s+F/);
   assert.match(res.stdout, /FIX THESE FIRST/);
   assert.match(res.stdout, /Anyone can use your Stripe account: the live secret key is in your code/);
   assert.match(res.stdout, /Rotate the key first: https:\/\/dashboard\.stripe\.com\/apikeys/);

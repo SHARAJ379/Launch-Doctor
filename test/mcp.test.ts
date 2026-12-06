@@ -114,7 +114,7 @@ test('MCP: initialize, list the tools and call each one over stdio', { timeout: 
   const scan = await s.request(3, 'tools/call', { name: 'scan_project', arguments: {} });
   const text: string = scan.result.content[0].text;
   assert.equal(scan.result.isError, undefined);
-  assert.match(text, /Security F/);
+  assert.match(text, /Security basics F/);
   assert.match(text, /stripe-live-key/);
   assert.match(text, /src\/pay\.ts:1/);
   assert.match(text, /Coverage:/);
