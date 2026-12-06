@@ -1,0 +1,33 @@
+{
+  "app": "NodeGoat",
+  "labelled": "2026-12-06, by reading the code at the pinned commit in scripts/corpus.json",
+  "findings": [
+    {
+      "rule": "no-error-tracking",
+      "label": "real",
+      "note": "No error-tracking library (Sentry, Bugsnag, Rollbar, ...) in any manifest."
+    },
+    {
+      "rule": "no-privacy-policy",
+      "label": "real",
+      "note": "No privacy page."
+    },
+    {
+      "rule": "no-social-preview",
+      "label": "real",
+      "note": "No og:image."
+    }
+  ],
+  "misses": [],
+  "outOfScope": [
+    {
+      "kind": "code-injection",
+      "file": "app/routes/contributions.js",
+      "lines": [
+        32,
+        33
+      ],
+      "note": "eval(req.body.preTax) and eval(req.body.afterTax)."
+    }
+  ]
+}

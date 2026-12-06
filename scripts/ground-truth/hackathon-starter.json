@@ -1,0 +1,44 @@
+{
+  "app": "hackathon-starter",
+  "labelled": "2026-12-06, by reading the code at the pinned commit in scripts/corpus.json",
+  "findings": [
+    {
+      "rule": "stripe-test-key",
+      "label": "false-alarm",
+      "file": ".env.example",
+      "lines": [
+        85,
+        85
+      ],
+      "note": "The key on that line is the sample test key published in Stripe's own documentation, in a template."
+    },
+    {
+      "rule": "env-committed",
+      "label": "false-alarm",
+      "file": "test/.env.test",
+      "note": "A test fixture with dummy values (test_session_secret, ...) and Stripe's published sample test key; critical overstates it."
+    },
+    {
+      "rule": "stripe-no-webhook",
+      "label": "real",
+      "note": "The /api/stripe charge example has no webhook."
+    },
+    {
+      "rule": "no-error-tracking",
+      "label": "real",
+      "note": "No error-tracking library (Sentry, Bugsnag, Rollbar, ...) in any manifest."
+    },
+    {
+      "rule": "no-refund-policy",
+      "label": "real",
+      "note": "Takes payments in the Stripe example; no refund policy."
+    },
+    {
+      "rule": "no-social-preview",
+      "label": "false-alarm",
+      "note": "views/home.pug:8 sets og:image (meta(property='og:image', ...)) in Pug, which the check does not read."
+    }
+  ],
+  "misses": [],
+  "outOfScope": []
+}
