@@ -14,17 +14,18 @@ export interface HookSetupResult {
 }
 
 /**
- * The package spec every generated hook runs: the current minor range from package.json ("launch-doctor@^0.4.0"), so a
- * hook never silently picks up a newer minor version (or a new major one) just because it was published to npm.
+ * The package spec every generated hook, workflow and MCP setup runs: this exact version ("launch-doctor@0.4.7"),
+ * never a range. A hook runs on every AI edit and every commit, so a range would run whatever was published to npm
+ * next, without anyone looking at it. `init --hooks --upgrade` moves the hooks to a newer version on purpose.
  */
 export function pinnedPackage(): string {
-  const [major, minor] = version().split('.');
-  return `launch-doctor@^${major}.${minor}.0`;
+  return `launch-doctor@${version()}`;
 }
 
 /**
- * `--yes` so npx never stops to ask for permission when an AI tool or git runs it without a terminal. The package is in
- * double quotes because "^" means something to cmd.exe and to zsh with extended globbing.
+ * `--yes` so npx never stops to ask for permission when an AI tool or git runs it without a terminal. With an exact
+ * version that only skips the "install this package?" question; it never picks a different version. The package is
+ * in double quotes because the "^" in the ranges older releases wrote means something to cmd.exe and to zsh.
  */
 const claudeCommand = () => `npx --yes "${pinnedPackage()}" hook claude`;
 const cursorCommand = () => `npx --yes "${pinnedPackage()}" hook cursor`;
@@ -232,8 +233,11 @@ export interface HookUpgradeResult {
   skipped: [string, string][];
 }
 
-/** A pinned package spec as init --hooks writes it: launch-doctor@^0.4.0 */
-const PINNED_SPEC = /launch-doctor@\^\d+\.\d+\.\d+/g;
+/**
+ * A pinned package spec as init --hooks writes it: launch-doctor@0.4.7 since 0.4.7, and the minor range
+ * launch-doctor@^0.4.0 that older releases wrote. Both are upgraded to the exact version.
+ */
+const PINNED_SPEC = /launch-doctor@\^?\d+\.\d+\.\d+(?:-[0-9A-Za-z.]+)?/g;
 
 /**
  * Upgrade one file: replace the pinned package spec on the lines `isOurs` accepts. Every other line, and the
@@ -289,8 +293,8 @@ function readHookFile(path: string, rel: string, result: HookUpgradeResult): str
 }
 
 /**
- * `init --hooks --upgrade`: move the hooks that init --hooks installed onto this version's package spec
- * (launch-doctor@^0.4.0 becomes launch-doctor@^0.5.0, say). Only the launch-doctor command changes: other hooks,
+ * `init --hooks --upgrade`: move the hooks that init --hooks installed onto this exact version
+ * (launch-doctor@^0.4.0 or launch-doctor@0.4.7 becomes launch-doctor@0.4.8, say). Only the launch-doctor command changes: other hooks,
  * other settings and the files' formatting are left alone. Hooks installed without a version are reported, not
  * rewritten. With dryRun, nothing is written.
  */

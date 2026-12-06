@@ -321,9 +321,9 @@ test('the monitor workflow is pinned, scheduled, and never pastes the site addre
   assert.match(yml, /schedule:\n\s+- cron: '17 6 \* \* 1'/);
   assert.match(yml, /workflow_dispatch:/);
   assert.match(yml, /permissions:\n\s+contents: write/);
-  // Pinned to at least this version, which knows --record.
+  // Pinned to this exact version (it knows --record), never a range.
   const pins = [...yml.matchAll(/npx --yes "(launch-doctor@[^"]+)"/g)].map((m) => m[1]);
-  assert.deepEqual(pins, [`launch-doctor@^${version()}`, `launch-doctor@^${version()}`]);
+  assert.deepEqual(pins, [`launch-doctor@${version()}`, `launch-doctor@${version()}`]);
   assert.match(yml, /--record --ci/);
   // A ${{ }} expression inside `run:` would be pasted into the shell script before it runs.
   for (const block of yml.split(/\n\s+- name: /)) {

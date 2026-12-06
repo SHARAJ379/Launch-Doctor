@@ -11,11 +11,11 @@ jobs:
   check:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
-      - run: npx launch-doctor --ci
+      - run: npx --yes launch-doctor@${version()} --ci
 `;
 
 export const IGNORE_TEMPLATE = `# .launchdoctorignore: things Launch Doctor should leave alone.
@@ -37,12 +37,11 @@ export const IGNORE_TEMPLATE = `# .launchdoctorignore: things Launch Doctor shou
 export const MONITOR_WORKFLOW = '.github/workflows/launch-doctor-monitor.yml';
 
 /**
- * The package spec the monitor runs: at least this version (it needs --record), and no newer major (or, before
- * 1.0, minor) version unless you change it, like the hooks.
+ * The package spec the monitor runs: this exact version, like the hooks, so a newly published release never runs in
+ * the workflow until you change the version in it.
  */
 export function monitorPackage(): string {
-  const [major, minor, patch] = version().split(/[.-]/);
-  return `launch-doctor@^${major}.${minor}.${patch}`;
+  return `launch-doctor@${version()}`;
 }
 
 /** The branch the monitor keeps the grade history and the badge on. */
@@ -98,8 +97,8 @@ jobs:
     env:
       GRADES_BRANCH: ${GRADES_BRANCH}
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
       - name: Load the grade history
@@ -200,8 +199,9 @@ export function ensureGitignore(root: string): 'created' | 'updated' | 'present'
 }
 
 /**
- * The package spec for a command that cmd.exe will read: "launch-doctor@^0.4.0" becomes "launch-doctor@0.4", the same
- * range (0.4.x) without the "^", which cmd.exe treats as an escape character and silently drops when it isn't quoted.
+ * The package spec for a command that cmd.exe will read. An exact version ("launch-doctor@0.4.7") comes back as it
+ * is. A range written by older releases, "launch-doctor@^0.4.0", becomes "launch-doctor@0.4", the same range (0.4.x)
+ * without the "^", which cmd.exe treats as an escape character and silently drops when it isn't quoted.
  */
 export function windowsPackage(pkg: string): string {
   return pkg.replace(/@\^(\d+)\.(\d+)\.0$/, (_, major, minor) => (major === '0' ? `@0.${minor}` : `@${major}`));

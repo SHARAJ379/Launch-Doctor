@@ -210,10 +210,10 @@ test('launch-doctor init --hooks prints what it did and leaves the usual init fi
   assert.match(bad.stderr, /init only takes --hooks/);
 });
 
-test('every generated hook command is pinned to the current minor range', { skip }, () => {
-  const [major, minor] = version().split('.');
-  const range = `launch-doctor@^${major}.${minor}.0`;
+test('every generated hook command is pinned to this exact version, not a range', { skip }, () => {
+  const range = `launch-doctor@${version()}`;
   assert.equal(PIN, range);
+  assert.ok(!PIN.includes('^') && !PIN.includes('~'), PIN);
   const dir = makeRepo(PKG);
   setupHooks(dir);
   const commands = [

@@ -150,10 +150,10 @@ Every option, the exit codes and the rarely used flags (`--history-depth`, `--co
 Launch Doctor is also an MCP server, so your AI coding tool can run the checks, read the findings and fix them with you. Set it up in your project folder:
 
 ```bash
-claude mcp add launch-doctor -- npx -y "launch-doctor@^0.4.0" mcp
+claude mcp add launch-doctor -- npx -y "launch-doctor@0.4.6" mcp
 ```
 
-On native Windows (PowerShell or cmd), use `claude mcp add launch-doctor -- cmd /c npx -y launch-doctor@0.4 mcp` instead: Claude Code needs `cmd /c` there to start `npx`.
+On native Windows (PowerShell or cmd), use `claude mcp add launch-doctor -- cmd /c npx -y launch-doctor@0.4.6 mcp` instead: Claude Code needs `cmd /c` there to start `npx`.
 
 `npx launch-doctor init --mcp` prints that command and ready JSON for Cursor (`.cursor/mcp.json`) and Claude Desktop; it changes nothing. Then ask, for example:
 
