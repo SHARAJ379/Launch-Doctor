@@ -30,6 +30,14 @@ export interface Finding {
    */
   ref?: string;
   /**
+   * What this finding is about, as short print-safe strings of the form "kind:key": "key:sk_live_…exe9" (the masked
+   * hint the finding already shows; for a private key "key:private-key@<file>"), "env:VITE_OPENAI_API_KEY",
+   * "table:orders". Findings that share a subject have the same root cause, which is how the MCP fix plan groups
+   * them and how verify_fix recognises a finding that moved. Only text the finding already shows: never a secret and
+   * never a hash of one. Not part of the fingerprint or the ref. Set by the key rules and the Supabase rules only.
+   */
+  subjects?: string[];
+  /**
    * How the short terminal report shows this finding. Display only: ids, titles, fingerprints and
    * baselines never use it. Absent for most warnings, which then show their title and the start of `why`.
    */
@@ -89,6 +97,33 @@ export interface CategoryResult extends CheckOutput {
   grade: Grade | null;
 }
 
+/** What the file walk read and left out of a project scan, as counts. The folders left out are named; files are not. */
+export interface ScanCoverage {
+  /** Files the walk found (text files and others), not counting folders it left out. */
+  pathsSeen: number;
+  /** Text files read. */
+  filesRead: number;
+  bytesRead: number;
+  skipped: {
+    /** Files over 1 MB. */
+    tooLarge: number;
+    /** Files whose type is not read: images and other binaries, minified files, source maps, lock files. */
+    notText: number;
+    /** Symlinks, FIFOs and other special files. */
+    special: number;
+    /** Files and folders left out by .launchdoctorignore. */
+    ignoredByFile: number;
+    /** Text files not read because the 128 MB limit was reached. */
+    pastByteLimit: number;
+    /** Files that could not be read. */
+    unreadable: number;
+  };
+  /** Folders not entered (dependencies, build output, hidden folders): how many, and the first names. */
+  foldersLeftOut: { count: number; names: string[] };
+  /** Text files read, by extension, the most common first (at most 8). */
+  languages: { ext: string; files: number }[];
+}
+
 export interface Report {
   tool: 'launch-doctor';
   /** 'live' for `launch-doctor scan <url>`; absent for a project folder scan. */
@@ -109,6 +144,12 @@ export interface Report {
   ignoreLinesSkipped?: number;
   /** Folders left out because they are separate git repositories (they have their own .git folder). */
   nestedRepos?: string[];
+  /** What the file walk read and left out. Absent for a live site scan. */
+  coverage?: ScanCoverage;
+  /** Set with the probe option: for each path asked about, whether the scan read it ("missing" = it is not there). */
+  probed?: { path: string; status: 'read' | 'missing' | 'not-read'; reason?: string }[];
+  /** Set with the reportSilenced option: refs of findings that an ignore file or comment hid (at most 2,000). */
+  silenced?: string[];
   /**
    * Set when only some files were reported on (--changed, --staged and the hooks). The grade then
    * covers those files only, not the whole project.
@@ -157,4 +198,16 @@ export interface Options {
   history?: { depth: number };
   /** Called before each category is checked, with its name (for a progress line). */
   onProgress?: (step: string) => void;
+  /**
+   * Awaited before the file walk and before each category. The MCP server uses it to let other messages through
+   * during a long scan and to stop a cancelled scan at the next category. It changes nothing that is found or graded.
+   */
+  checkpoint?: () => Promise<void> | void;
+  /**
+   * Project-relative paths to report on: was each read by the scan, and if not, why (Report.probed). At most 20.
+   * Used by the MCP tool verify_fix, so a finding that is gone because its file was never read is not called fixed.
+   */
+  probe?: string[];
+  /** Also list the refs of findings that .launchdoctorignore or a launch-doctor-ignore comment silenced (Report.silenced). */
+  reportSilenced?: boolean;
 }

@@ -21,11 +21,20 @@ test('MCP tools refuse a path that is a link to a folder outside the server fold
   // A junction on Windows (no admin rights needed); an ordinary symlink elsewhere.
   symlinkSync(outside, join(server, 'linked'), 'junction');
 
-  for (const tool of ['scan_project', 'grade_history', 'explain_finding', 'fix_prompt']) {
-    const args = tool === 'explain_finding' || tool === 'fix_prompt' ? { path: 'linked', id: '1' } : { path: 'linked' };
-    const r = await callTool(tool, args, server);
-    assert.equal(r.isError, true, `${tool} read the folder the link points to`);
-    assert.match(r.content[0]!.text, /outside the project folder/);
+  // Every tool that takes a path, so a tool added later cannot be left out of this check.
+  assert.deepEqual(
+    mcpTools()
+      .filter((t) => !('path' in t.inputSchema.properties))
+      .map((t) => t.name)
+      .sort(),
+    ['list_checks', 'scan_url'],
+  );
+  const needed: Record<string, unknown> = { id: '1', ref: 'abcd1234', since: 'session' };
+  for (const tool of mcpTools().filter((t) => 'path' in t.inputSchema.properties)) {
+    const required = Object.fromEntries((tool.inputSchema.required ?? []).map((k) => [k, needed[k] ?? 'x']));
+    const r = await callTool(tool.name, { path: 'linked', ...required }, server);
+    assert.equal(r.isError, true, `${tool.name} read the folder the link points to`);
+    assert.match(r.content[0]!.text, /outside the project folder/, tool.name);
   }
   // A real folder inside the server folder still works.
   const ok = await callTool('scan_project', {}, server);

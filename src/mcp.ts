@@ -1,24 +1,41 @@
 import { realpathSync } from 'node:fs';
-import { isAbsolute, relative } from 'node:path';
+import { isAbsolute, relative, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
 import type { Readable, Writable } from 'node:stream';
+import { checkArgs, type ToolDef } from './args.js';
 import { shortWhere } from './checks/common.js';
 import {
   CoreError,
+  type CompareItem,
+  type CompareResult,
+  type CompareSince,
+  compareRecorded,
+  compareScans,
   coverageNotes,
+  coverageReport,
   findFinding,
   findingDetails,
+  fixPlan,
+  type GradeScope,
   gradeHistory,
+  gradePath,
+  listFindings,
+  loadBaselineEntries,
   normalizeRelative,
   projectRoot,
   promptNumber,
   rescan,
   scan,
+  sessionStart,
+  verifyFinding,
 } from './core.js';
 import { orderedFindings } from './fixes.js';
 import { describeEntry } from './grades.js';
 import { CHECKS } from './index.js';
+import { CancelledError, checkpoint, ledgerFor, type Snapshot, sharedScan } from './ledger.js';
 import { runLiveScan } from './live.js';
+import { getPrompt, PROMPTS, PromptError, SERVER_INSTRUCTIONS } from './mcp-prompts.js';
+import { closeText, errorNext, isNextStep, type NextStep, nextFor, planNext, tidy, verifyNext } from './next-step.js';
 import { nestedReposNote } from './report.js';
 import { stripControl } from './sanitize.js';
 import type { Finding, Report } from './types.js';
@@ -42,10 +59,12 @@ const DEFAULT_PROTOCOL = '2025-06-18';
 export const MAX_LISTED = 25;
 /** The most text one tool result may hold, so a big app can't flood the model's context. */
 export const MAX_TEXT = 12_000;
+/** The most structured data (as JSON text) one tool result may hold. */
+export const MAX_STRUCTURED = 60_000;
 
 interface RpcMessage {
   jsonrpc?: unknown;
-  id?: string | number | null;
+  id?: unknown;
   method?: unknown;
   params?: unknown;
 }
@@ -54,6 +73,20 @@ interface ToolResult {
   content: { type: 'text'; text: string }[];
   structuredContent?: Record<string, unknown>;
   isError?: boolean;
+}
+
+/** What a tool call may be given besides its arguments. */
+export interface ToolContext {
+  /** Aborted when the client cancels the request. */
+  signal?: AbortSignal;
+  /** The scan function: replaced in tests (to count scans, or to hand back a made-up report). */
+  scan?: typeof scan;
+}
+
+/** What a scan may be asked besides the usual: used by verify_fix. Such a scan never renumbers the last scan_project. */
+interface ScanExtra {
+  probe?: string[];
+  reportSilenced?: boolean;
 }
 
 class RpcError extends Error {
@@ -67,6 +100,9 @@ class RpcError extends Error {
 
 const UNKNOWN_METHOD = Symbol('unknown method');
 
+/** Text from a caller, cut and cleaned, for an error message. */
+const short = (text: string, max = 100): string => stripControl(text.length > max ? `${text.slice(0, max)}...` : text);
+
 const PATH_PROP = {
   type: 'string',
   description: 'Project folder inside the folder the server started in (the default). Paths outside it are refused.',
@@ -78,7 +114,7 @@ const ID_PROP = {
 const READ_ONLY = { readOnlyHint: true, idempotentHint: true, openWorldHint: false };
 
 /** The tools this server offers, with JSON Schemas for their arguments. */
-export function mcpTools() {
+export function mcpTools(): ToolDef[] {
   const categories = CHECKS.map((c) => c.id);
   return [
     {
@@ -148,7 +184,8 @@ export function mcpTools() {
       name: 'rescan',
       title: 'Check again after a fix',
       description:
-        'Checks only some files again and says which of the given findings are gone: the files of the given finding ids, the given paths, or (with neither) the files changed since the last git commit. The whole project is still read so checks across files keep working.',
+        'Checks only some files again and says which of the given findings are gone: the files of the given finding ids, the given paths, or (with neither) the files changed since the last git commit. The whole project is still read so checks across files keep working. ' +
+        'It reports only on those files, so it can miss a problem that moved to another file; to confirm that one finding is fixed, use verify_fix.',
       inputSchema: {
         type: 'object',
         properties: {
@@ -196,7 +233,167 @@ export function mcpTools() {
       inputSchema: { type: 'object', properties: {}, additionalProperties: false },
       annotations: READ_ONLY,
     },
+    {
+      name: 'list_findings',
+      title: 'List findings a page at a time',
+      description:
+        'Use this to see every finding when scan_project shows only the first 25, a page at a time. Returns ids, titles, file:line and severity only, critical first (the order of the fix prompts), with a cursor for the next page. ' +
+        'Filter by severity, category, or a file or folder. Reads the last scan of the folder (refresh: true scans again). To decide what to fix first, use fix_plan.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          path: PATH_PROP,
+          severity: { type: 'string', enum: ['critical', 'warning'], description: 'Only findings of this severity.' },
+          category: {
+            type: 'string',
+            enum: categories,
+            description: 'Only findings of this category (see list_checks).',
+          },
+          pathPrefix: {
+            type: 'string',
+            description: 'Only findings in this file or folder, relative to the project (whole path segments).',
+          },
+          limit: {
+            type: 'integer',
+            minimum: 1,
+            maximum: 50,
+            description: 'How many findings to return. Default 10, at most 50.',
+          },
+          cursor: {
+            type: 'string',
+            description: 'The nextCursor of the previous page, with the same filters. Not valid after a new scan.',
+          },
+          includeBaseline: {
+            type: 'boolean',
+            description: 'Also list findings accepted in .launchdoctor-baseline.json (they count toward the grade).',
+          },
+          refresh: { type: 'boolean', description: 'Scan the project again instead of using the last scan.' },
+        },
+        additionalProperties: false,
+      },
+      annotations: READ_ONLY,
+    },
+    {
+      name: 'fix_plan',
+      title: 'Plan the fixes in order',
+      description:
+        'Use this to decide what to fix first. Groups the findings by root cause into tasks (the same key in several files is one task; Row Level Security off plus a policy on the same table is one task), puts them in the order they must be done (rotate a leaked key before removing it from the code; server-side checks before a browser-only check is relaxed), ' +
+        'and marks each task "code change" (an AI coding tool can do it) or "needs a human" (a dashboard setting, a key rotation, legal text), with an effort band and the finding ids it covers. ' +
+        'Scans the project again on every call. Do the tasks in order; at a "needs a human" task, stop and tell the user what to do. After each fix, check it with verify_fix.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          path: PATH_PROP,
+          limit: {
+            type: 'integer',
+            minimum: 1,
+            maximum: 30,
+            description: 'How many tasks to return. Default 10, at most 30.',
+          },
+          offset: { type: 'integer', minimum: 0, description: 'Skip this many tasks, to read the rest of the plan.' },
+          includeBaseline: {
+            type: 'boolean',
+            description: 'Also plan findings accepted in .launchdoctor-baseline.json (they count toward the grade).',
+          },
+        },
+        additionalProperties: false,
+      },
+      annotations: READ_ONLY,
+    },
+    {
+      name: 'coverage',
+      title: 'What the scan checked and could not see',
+      description:
+        'Use this to know how far to trust a result: which categories ran, were skipped or could not run (with the reason), the detected stack, how many files were read and left out and why, which limits were hit, which network checks were not made, ' +
+        'the blind spots that apply to this project (the README section "What it cannot do"), and the checklist of things to verify by hand. A clean scan is not "everything is fine". Reads the last scan of the folder (refresh: true scans again).',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          path: PATH_PROP,
+          refresh: { type: 'boolean', description: 'Scan the project again instead of using the last scan.' },
+        },
+        additionalProperties: false,
+      },
+      annotations: READ_ONLY,
+    },
+    {
+      name: 'verify_fix',
+      title: 'Check that one fix worked',
+      description:
+        'Use this after fixing one finding. Scans the whole project again and answers: fixed, still_present, moved (the same problem at another line or in another file), fixed_but_new_findings (lists them), ' +
+        'or could_not_check (the rule did not run on it: its check was skipped or no longer applies, its file was not read, or the finding is now silenced; that is not proof of a fix). ' +
+        'Takes the finding id from scan_project, fix_plan or list_findings, not its number. Unlike rescan, it reads and judges the whole project.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          ref: {
+            type: 'string',
+            description:
+              'The finding id (8 letters and digits, like "3f9a1c2b"), as given by an earlier scan of this folder.',
+          },
+          path: PATH_PROP,
+        },
+        required: ['ref'],
+        additionalProperties: false,
+      },
+      annotations: READ_ONLY,
+    },
+    {
+      name: 'grade_path',
+      title: 'What holds the grade down, and the cheapest way up',
+      description:
+        'Use this to see what is holding the grade down (a critical finding keeps it at F; any warning keeps it from reaching A) and the fewest findings to fix to reach each better grade, with the resulting score. ' +
+        'The grade is worked out by the same code that grades the scan, and every answer is checked against it. Findings accepted in the baseline are included, because they count toward the grade. ' +
+        'Scans the project again on every call. scope: overall (the default), security or launch.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          path: PATH_PROP,
+          scope: {
+            type: 'string',
+            enum: ['overall', 'security', 'launch'],
+            description: 'Which grade: the overall one (default), Security, or Launch readiness.',
+          },
+        },
+        additionalProperties: false,
+      },
+      annotations: READ_ONLY,
+    },
+    {
+      name: 'compare',
+      title: 'What changed since the start, or since the last recorded grade',
+      description:
+        'Use this to see what changed. since "session": a new scan against the first scan this server made for the folder (kept in memory only). since "recorded": against what the project itself recorded, the newest grade in .launchdoctor/grades.json (grade and counts) and the findings accepted in .launchdoctor-baseline.json. ' +
+        'Returns new, fixed and unchanged findings; findings that are gone only because their check did not run are not counted as fixed. Says plainly when nothing is recorded. Scans the project again on every call.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          since: {
+            type: 'string',
+            enum: ['session', 'recorded'],
+            description: 'What to compare with: the first scan of this session, or what the project recorded.',
+          },
+          path: PATH_PROP,
+          limit: {
+            type: 'integer',
+            minimum: 1,
+            maximum: 50,
+            description: 'How many new and how many fixed findings to list. Default 10, at most 50.',
+          },
+        },
+        required: ['since'],
+        additionalProperties: false,
+      },
+      annotations: READ_ONLY,
+    },
   ];
+}
+
+let toolTable: Map<string, ToolDef> | undefined;
+/** The tool definitions by name (built once). */
+function toolDefs(): Map<string, ToolDef> {
+  toolTable ??= new Map(mcpTools().map((t) => [t.name, t]));
+  return toolTable;
 }
 
 // ---------- tool results ----------
@@ -208,12 +405,29 @@ export function capText(text: string, max = MAX_TEXT): string {
   return `${clean.slice(0, max)}\n...(cut at ${max} characters; ask about one finding with explain_finding)`;
 }
 
+/** Room kept free at the end of the text for the closing "Next:" line, so that the line is never cut off. */
+export const NEXT_ROOM = 600;
+
 function result(text: string, data: Record<string, unknown>): ToolResult {
-  return { content: [{ type: 'text', text: capText(text) }], structuredContent: data };
+  return { content: [{ type: 'text', text: capText(text, MAX_TEXT - NEXT_ROOM) }], structuredContent: data };
 }
 
 function toolError(message: string): ToolResult {
-  return { content: [{ type: 'text', text: stripControl(message) }], isError: true };
+  return { content: [{ type: 'text', text: stripControl(message).slice(0, 1000) }], isError: true };
+}
+
+/**
+ * A result whose structured data is too big to send keeps its text and loses the data, with a note saying so.
+ * Text is capped by capText, so the whole result is bounded.
+ */
+const TOO_BIG_NOTE = '\n(The structured data was too large to send. Ask for less, for example one finding at a time.)';
+
+export function capStructured(r: ToolResult): ToolResult {
+  if (!r.structuredContent || JSON.stringify(r.structuredContent).length <= MAX_STRUCTURED) return r;
+  const { structuredContent: _tooBig, ...rest } = r;
+  // The body is cut first, so that neither this note nor the closing "Next:" line (NEXT_ROOM) is cut off.
+  const body = capText(r.content[0]?.text ?? '', MAX_TEXT - NEXT_ROOM - TOO_BIG_NOTE.length);
+  return { ...rest, content: [{ type: 'text', text: `${body}${TOO_BIG_NOTE}` }] };
 }
 
 /** One line per finding: no fix prompt and no long explanation, so the list stays small. */
@@ -265,8 +479,6 @@ export function scanResult(report: Report, includeBaseline = false, extra: strin
     'Coverage:',
     ...notes.map((n) => `- ${n}`),
     ...(report.nestedRepos?.length ? [`- ${nestedReposNote(report.nestedRepos)}`] : []),
-    '',
-    'Next: explain_finding or fix_prompt with an id, apply the fix, then rescan with that id.',
   ];
   return result(lines.join('\n'), {
     grade: report.grade,
@@ -283,23 +495,6 @@ export function scanResult(report: Report, includeBaseline = false, extra: strin
   });
 }
 
-const isStringArray = (v: unknown): v is string[] => Array.isArray(v) && v.every((x) => typeof x === 'string');
-
-/** Checks the arguments by hand (no schema library), so a bad call gets a message the model can act on. */
-function badArgs(
-  args: Record<string, unknown>,
-  shape: Record<string, 'string' | 'boolean' | 'string[]'>,
-): string | null {
-  for (const key of Object.keys(args)) if (!(key in shape)) return `Unknown argument "${key}".`;
-  for (const [key, type] of Object.entries(shape)) {
-    const v = args[key];
-    if (v === undefined) continue;
-    const ok = type === 'string[]' ? isStringArray(v) : typeof v === type;
-    if (!ok) return `"${key}" must be ${type === 'string[]' ? 'a list of strings' : `a ${type}`}.`;
-  }
-  return null;
-}
-
 /** The project folder for a call: the server's folder, or a folder inside it. Never outside. */
 function rootFor(args: Record<string, unknown>, cwd: string): string {
   const base = projectRoot(cwd);
@@ -309,60 +504,69 @@ function rootFor(args: Record<string, unknown>, cwd: string): string {
   // normalizeRelative compares the paths as text. A link inside the folder (a symlink, or a junction on Windows)
   // could still lead outside it, so the real paths are compared too.
   const rel = relative(realpathSync.native(base), realpathSync.native(root));
-  if (rel.startsWith('..') || isAbsolute(rel)) throw new CoreError('usage', `${path} is outside the project folder`);
+  if (rel.startsWith('..') || isAbsolute(rel))
+    throw new CoreError('usage', `${short(path)} is outside the project folder`);
   return root;
 }
 
 /**
- * The last full scan of each folder, so explain_finding, fix_prompt and rescan can find an id without scanning again.
- * Only kept for this server process. An id or number that isn't in it gets a fresh scan; rescan doesn't change it, so
- * numbers keep meaning what the last scan_project said.
+ * A scan of a folder. Calls that ask for the same scan while one is running share it, and every finished scan goes
+ * into the folder's ledger (src/ledger.ts). Only a scan without `only` or `skip` becomes the one that the ids and
+ * numbers of explain_finding, fix_prompt and rescan refer to, so numbers keep meaning what the last scan_project said;
+ * `rescan` does not change it.
  */
-const lastScans = new Map<string, Report>();
-
-async function fullScan(root: string, args: Record<string, unknown> = {}): Promise<Report> {
-  const report = await scan({
-    root,
-    offline: true,
-    only: args.only as string[] | undefined,
-    skip: args.skip as string[] | undefined,
-    history: args.history === true,
-  });
-  if (!args.only && !args.skip) lastScans.set(root, report);
-  return report;
+async function fullScan(
+  root: string,
+  args: Record<string, unknown>,
+  ctx: ToolContext,
+  extra: ScanExtra = {},
+): Promise<Report> {
+  const only = args.only as string[] | undefined;
+  const skip = args.skip as string[] | undefined;
+  const history = args.history === true;
+  const key = `${root}\n${JSON.stringify([only ?? null, skip ?? null, history, extra])}`;
+  const run = ctx.scan ?? scan;
+  return sharedScan(
+    key,
+    async (signal) => {
+      const report = await run({
+        root,
+        offline: true,
+        only,
+        skip,
+        history,
+        ...extra,
+        checkpoint: () => checkpoint(signal),
+      });
+      const ledger = ledgerFor(root);
+      ledger.record(report, !only && !skip && !history);
+      if (!only && !skip && !extra.probe) ledger.lastShown = report;
+      return report;
+    },
+    ctx.signal,
+  );
 }
 
 /** A finding by id or number: from the last scan if it is there, otherwise from a fresh one. */
-async function lookup(root: string, id: string): Promise<{ report: Report; finding: Finding }> {
-  for (const report of [lastScans.get(root), undefined]) {
-    const r = report ?? (await fullScan(root));
+async function lookup(root: string, id: string, ctx: ToolContext): Promise<{ report: Report; finding: Finding }> {
+  for (const report of [ledgerFor(root).lastShown, undefined]) {
+    const r = report ?? (await fullScan(root, {}, ctx));
     const finding = findFinding(r, id);
     if (finding) return { report: r, finding };
     if (!report) break;
   }
-  throw new CoreError('usage', `No finding with id ${id}. Run scan_project to get the current ids.`);
+  throw new CoreError('usage', `No finding with id ${short(id, 40)}. Run scan_project to get the current ids.`);
 }
 
-async function scanProject(args: Record<string, unknown>, cwd: string): Promise<ToolResult> {
-  const problem = badArgs(args, {
-    path: 'string',
-    only: 'string[]',
-    skip: 'string[]',
-    offline: 'boolean',
-    history: 'boolean',
-    includeBaseline: 'boolean',
-  });
-  if (problem) return toolError(problem);
+async function scanProject(args: Record<string, unknown>, cwd: string, ctx: ToolContext): Promise<ToolResult> {
   const root = rootFor(args, cwd);
-  const report = await fullScan(root, args);
+  const report = await fullScan(root, args, ctx);
   if (report.filesScanned === 0) return toolError(`No project files found in ${root}.`);
   return scanResult(report, args.includeBaseline === true);
 }
 
-async function explainFinding(args: Record<string, unknown>, cwd: string): Promise<ToolResult> {
-  const problem = badArgs(args, { id: 'string', path: 'string' });
-  if (problem) return toolError(problem);
-  const { report, finding } = await lookup(rootFor(args, cwd), args.id as string);
+async function explainFinding(args: Record<string, unknown>, cwd: string, ctx: ToolContext): Promise<ToolResult> {
+  const { report, finding } = await lookup(rootFor(args, cwd), args.id as string, ctx);
   const d = findingDetails(report, finding);
   const e = d.explanation;
   const where = d.file ? shortWhere({ file: d.file, line: d.line }) : 'the whole project';
@@ -380,39 +584,32 @@ async function explainFinding(args: Record<string, unknown>, cwd: string): Promi
       : []),
     ...(d.rotate ? [`Rotate the key first: ${d.rotate}`] : []),
     ...(d.usage ? [`Check whether someone used it: ${d.usage}`] : []),
-    'The fix prompt for this finding: fix_prompt with this id.',
   ];
   return result(lines.join('\n'), { ...d });
 }
 
-async function fixPrompt(args: Record<string, unknown>, cwd: string): Promise<ToolResult> {
-  const problem = badArgs(args, { id: 'string', path: 'string' });
-  if (problem) return toolError(problem);
-  const { report, finding } = await lookup(rootFor(args, cwd), args.id as string);
+async function fixPrompt(args: Record<string, unknown>, cwd: string, ctx: ToolContext): Promise<ToolResult> {
+  const { report, finding } = await lookup(rootFor(args, cwd), args.id as string, ctx);
   const d = findingDetails(report, finding);
-  return result(
-    `Fix prompt ${d.number} (${d.title}, id ${d.ref}):\n\n${finding.fixPrompt}\n\nThen call rescan with ids ["${d.ref}"].`,
-    {
-      id: d.ref,
-      number: d.number,
-      rule: d.rule,
-      title: d.title,
-      fixPrompt: finding.fixPrompt,
-    },
-  );
+  return result(`Fix prompt ${d.number} (${d.title}, id ${d.ref}):\n\n${finding.fixPrompt}`, {
+    id: d.ref,
+    number: d.number,
+    rule: d.rule,
+    title: d.title,
+    fixPrompt: finding.fixPrompt,
+  });
 }
 
-async function rescanTool(args: Record<string, unknown>, cwd: string): Promise<ToolResult> {
-  const problem = badArgs(args, { path: 'string', ids: 'string[]', paths: 'string[]' });
-  if (problem) return toolError(problem);
+async function rescanTool(args: Record<string, unknown>, cwd: string, ctx: ToolContext): Promise<ToolResult> {
   const root = rootFor(args, cwd);
   const ids = (args.ids as string[] | undefined) ?? [];
   // Numbers are positions in the last scan: turn them into ids first.
-  const previous = lastScans.get(root) ?? (ids.length ? await fullScan(root) : undefined);
+  const previous = ledgerFor(root).lastShown ?? (ids.length ? await fullScan(root, {}, ctx) : undefined);
   const refs = ids.map((id) => (previous ? (findFinding(previous, id)?.ref ?? id) : id));
   const { report, files, fixed } = await rescan({
     root,
     offline: true,
+    checkpoint: () => checkpoint(ctx.signal),
     ...(refs.length ? { refs, previous } : {}),
     ...(args.paths ? { paths: args.paths as string[] } : {}),
   });
@@ -430,8 +627,6 @@ async function rescanTool(args: Record<string, unknown>, cwd: string): Promise<T
 }
 
 function gradesTool(args: Record<string, unknown>, cwd: string): ToolResult {
-  const problem = badArgs(args, { path: 'string' });
-  if (problem) return toolError(problem);
   const entries = gradeHistory(rootFor(args, cwd)).slice().reverse();
   const text = entries.length
     ? entries
@@ -443,8 +638,6 @@ function gradesTool(args: Record<string, unknown>, cwd: string): ToolResult {
 }
 
 async function scanUrl(args: Record<string, unknown>): Promise<ToolResult> {
-  const problem = badArgs(args, { url: 'string', skipDatabase: 'boolean' });
-  if (problem) return toolError(problem);
   if (typeof args.url !== 'string' || !args.url.trim())
     return toolError('"url" is required, for example https://myapp.com.');
   // An AI tool decides what to scan here, and a prompt injection could aim it at your network, so only public
@@ -459,26 +652,415 @@ function listChecks(): ToolResult {
   return result(text, { categories });
 }
 
-/** Run one tool. Unknown tool names are a protocol error; bad arguments are a tool error the model can fix. */
-export async function callTool(name: unknown, args: unknown, cwd = process.cwd()): Promise<ToolResult> {
+/** The newest full scan of the folder: the one the ledger holds, or a new one (with `refresh`, or when there is none). */
+async function snapshotFor(root: string, ctx: ToolContext, refresh: boolean): Promise<Snapshot> {
+  const have = ledgerFor(root).latest;
+  if (have && !refresh) return have;
+  await fullScan(root, {}, ctx);
+  return ledgerFor(root).latest as Snapshot;
+}
+
+/** A path prefix as the project sees it: an absolute path inside the folder becomes a relative one. */
+function prefixInside(root: string, prefix: string): string {
+  if (!isAbsolute(prefix)) return prefix;
+  const rel = relative(root, resolve(root, prefix));
+  if (rel === '') return '';
+  if (rel.startsWith('..') || isAbsolute(rel))
+    throw new CoreError('usage', `${short(prefix)} is outside the project folder`);
+  return rel;
+}
+
+async function listFindingsTool(args: Record<string, unknown>, cwd: string, ctx: ToolContext): Promise<ToolResult> {
+  const root = rootFor(args, cwd);
+  const snapshot = await snapshotFor(root, ctx, args.refresh === true);
+  if (snapshot.report.filesScanned === 0) return toolError(`No project files found in ${root}.`);
+  const filter = {
+    ...(args.severity ? { severity: args.severity as Finding['severity'] } : {}),
+    ...(args.category ? { category: args.category as string } : {}),
+    ...(args.pathPrefix !== undefined ? { pathPrefix: prefixInside(root, args.pathPrefix as string) } : {}),
+    includeBaseline: args.includeBaseline === true,
+  };
+  const page = listFindings(snapshot.report, snapshot.id, filter, {
+    limit: args.limit as number | undefined,
+    cursor: args.cursor as string | undefined,
+    ignoreCase: process.platform === 'win32',
+  });
+  const range = page.total ? `${page.offset + 1} to ${page.offset + page.returned} of ${page.total}` : 'none';
+  const lines = [
+    `Findings ${range}, critical first, from the scan of ${snapshot.at}.`,
+    ...(page.findings.length
+      ? page.findings.map(
+          (f) =>
+            `${f.id} [${f.severity}] ${f.title}${f.file ? ` (${shortWhere({ file: f.file, line: f.line })})` : ''}${f.baseline ? ' · in baseline' : ''}`,
+        )
+      : ['No findings match.']),
+    ...(page.hiddenBaseline
+      ? [
+          '',
+          `${plural(page.hiddenBaseline, 'finding')} accepted in .launchdoctor-baseline.json left out (set includeBaseline to list them; they still count toward the grade).`,
+        ]
+      : []),
+  ];
+  return result(lines.join('\n'), {
+    scan: { id: snapshot.id, at: snapshot.at },
+    filters: filter,
+    total: page.total,
+    hiddenBaseline: page.hiddenBaseline,
+    offset: page.offset,
+    returned: page.returned,
+    findings: page.findings,
+    ...(page.nextCursor ? { nextCursor: page.nextCursor } : {}),
+  });
+}
+
+async function fixPlanTool(args: Record<string, unknown>, cwd: string, ctx: ToolContext): Promise<ToolResult> {
+  const root = rootFor(args, cwd);
+  // The plan decides what to do next, so it never uses an old scan.
+  const report = await fullScan(root, {}, ctx);
+  if (report.filesScanned === 0) return toolError(`No project files found in ${root}.`);
+  const snapshot = ledgerFor(root).latest;
+  const plan = fixPlan(report, { includeBaseline: args.includeBaseline === true });
+  const limit = (args.limit as number | undefined) ?? 10;
+  const offset = (args.offset as number | undefined) ?? 0;
+  const page = plan.tasks.slice(offset, offset + limit);
+  const end = offset + page.length;
+  const orderOf = new Map(plan.tasks.map((t) => [t.id, t.order]));
+  const lines = [
+    `Fix plan for ${report.projectName}: grade ${report.grade}. ${plural(plan.tasks.length, 'task')}: ${plan.codeTasks} for an AI coding tool, ${plan.humanTasks} for a person.`,
+    ...(plan.notInPlan.baseline
+      ? [
+          `${plural(plan.notInPlan.baseline, 'finding')} accepted in .launchdoctor-baseline.json are not in the plan (they still count toward the grade).`,
+        ]
+      : []),
+    '',
+    ...(page.length
+      ? page.flatMap((t) => [
+          `${t.order}. [${t.kind}] ${t.title} · ${t.effort} · ${t.severity} · task ${t.id}`,
+          `   findings: ${t.refs.slice(0, 4).join(', ')}${t.refs.length > 4 || t.refsOmitted ? ', ...' : ''}${t.dependsOn.length ? ` · after task ${t.dependsOn.map((d) => orderOf.get(d)).join(', ')}` : ''}`,
+        ])
+      : ['Nothing to plan: no findings.']),
+    ...(end < plan.tasks.length
+      ? ['', `${plan.tasks.length - end} more tasks: call fix_plan with offset ${end}.`]
+      : []),
+    ...plan.notes.map((n) => `Note: ${n}`),
+  ];
+  return result(lines.join('\n'), {
+    ...(snapshot ? { scan: { id: snapshot.id, at: snapshot.at } } : {}),
+    grade: report.grade,
+    score: report.score,
+    counts: report.counts,
+    totalTasks: plan.tasks.length,
+    codeTasks: plan.codeTasks,
+    humanTasks: plan.humanTasks,
+    offset,
+    returned: page.length,
+    ...(end < plan.tasks.length ? { nextOffset: end } : {}),
+    tasks: page,
+    notInPlan: plan.notInPlan,
+    notes: plan.notes,
+    // The one next step is always the first task of the whole plan, whatever page was asked for.
+    next: planNext(plan, pathArg(args)),
+  });
+}
+
+async function coverageTool(args: Record<string, unknown>, cwd: string, ctx: ToolContext): Promise<ToolResult> {
+  const root = rootFor(args, cwd);
+  const snapshot = await snapshotFor(root, ctx, args.refresh === true);
+  const report = snapshot.report;
+  if (report.filesScanned === 0) return toolError(`No project files found in ${root}.`);
+  const c = coverageReport(report);
+  const ran = c.categories.filter((x) => x.status === 'ran');
+  const files = c.files;
+  const notRead = files
+    ? (
+        [
+          [files.skipped.tooLarge, 'over 1 MB'],
+          [files.skipped.notText, 'not text (images, minified files, source maps, lock files)'],
+          [files.skipped.special, 'links or special files'],
+          [files.skipped.ignoredByFile, 'left out by .launchdoctorignore'],
+          [files.skipped.pastByteLimit, 'past the 128 MB limit'],
+          [files.skipped.unreadable, 'could not be read'],
+        ] as const
+      )
+        .filter(([n]) => n > 0)
+        .map(([n, why]) => `${n} ${why}`)
+    : [];
+  const hit = c.limits.filter((l) => l.hit);
+  const lines = [
+    `Coverage of the scan from ${snapshot.at}: ${ran.length} of ${c.categories.length} categories ran.`,
+    ...(ran.length ? [`Ran: ${ran.map((x) => `${x.name} (${plural(x.findings, 'finding')})`).join('; ')}.`] : []),
+    ...c.categories
+      .filter((x) => x.status !== 'ran')
+      .map((x) => `Did not run: ${x.name} (${x.status.replace('_', ' ')}: ${x.reason}).`),
+    ...(files
+      ? [
+          `Files: ${files.filesRead} read of ${files.pathsSeen} found${notRead.length ? `; not read: ${notRead.join(', ')}` : ''}.`,
+          ...(files.foldersLeftOut.count
+            ? [`Folders left out: ${files.foldersLeftOut.count} (${files.foldersLeftOut.names.join(', ')}).`]
+            : []),
+        ]
+      : []),
+    `Stack: ${c.stack.length ? c.stack.join(', ') : 'none detected'}.`,
+    hit.length ? `Limits hit: ${hit.map((l) => `${l.name} (${l.limit})`).join(', ')}.` : 'No scan limit was hit.',
+    `Network: this scan made no requests.${c.network.skipped.length ? ` Not done: ${c.network.skipped.join('; ')}.` : ''} Not run: ${c.network.notRun.join('; ')}.`,
+    ...(c.partial ? [`Only ${plural(c.partial.files, 'changed file')} were reported on, not the whole project.`] : []),
+    '',
+    `What it cannot see (${c.blindSpots.length} that apply to this project):`,
+    ...c.blindSpots.map((b) => `- ${b.text}`),
+    ...(c.checklist.length
+      ? [
+          '',
+          `To check by hand (${c.checklist.length + c.checklistOmitted}):`,
+          ...c.checklist.map((m) => `- ${m.title}`),
+        ]
+      : []),
+  ];
+  // It leads back to fix_plan only while there is a code change left to make; otherwise it leads to grade_path, the end.
+  const next = nextFor('coverage', args, {}, fixPlan(report));
+  return result(lines.join('\n'), { scan: { id: snapshot.id, at: snapshot.at }, ...c, next });
+}
+
+const VERIFY_HEADLINE: Record<string, string> = {
+  fixed: 'FIXED',
+  still_present: 'STILL PRESENT',
+  moved: 'MOVED, NOT FIXED',
+  fixed_but_new_findings: 'FIXED, BUT NEW PROBLEMS',
+  could_not_check: 'COULD NOT CHECK (not proof of a fix)',
+};
+
+async function verifyFixTool(args: Record<string, unknown>, cwd: string, ctx: ToolContext): Promise<ToolResult> {
+  const root = rootFor(args, cwd);
+  const ref = String(args.ref).trim().toLowerCase();
+  if (!/^[0-9a-f]{8}$/.test(ref)) {
+    return toolError(
+      /^\d{1,4}$/.test(ref)
+        ? `verify_fix needs the finding id, not its number (${ref}): numbers change after every fix. Use the id (8 letters and digits, like "3f9a1c2b") from scan_project, fix_plan or list_findings.`
+        : '"ref" must be a finding id: 8 letters and digits, like "3f9a1c2b", from scan_project, fix_plan or list_findings.',
+    );
+  }
+  const ledger = ledgerFor(root);
+  const issued = ledger.issued.get(ref);
+  if (!issued) {
+    return toolError(
+      `Unknown id ${ref}: it is not from a scan this server made for this folder, so nothing can be said about it. Run scan_project or fix_plan first.`,
+    );
+  }
+  const base = ledger.latest?.report;
+  // The whole project again, asking which files were read and which findings were silenced, so "gone" can be told from "not looked at".
+  const after = await fullScan(root, {}, ctx, { probe: issued.file ? [issued.file] : [], reportSilenced: true });
+  if (after.filesScanned === 0) return toolError(`No project files found in ${root}.`);
+  const v = verifyFinding({ issued, base, after });
+  const where = (p: { file?: string; line?: number }) =>
+    p.file ? shortWhere({ file: p.file, line: p.line }) : 'the whole project';
+  const lines = [
+    `verify_fix ${ref}: ${VERIFY_HEADLINE[v.status]}. ${v.was.title} (${where(v.was)}).`,
+    ...(v.reason ? [`Why: ${v.reason}.`] : []),
+    ...(v.now ? [`Now at: ${where(v.now)} (id ${v.now.ref}).`] : []),
+    ...(v.newFindings.length
+      ? [
+          'New findings that may come from this fix:',
+          ...v.newFindings.map((f) => `- ${f.id} [${f.severity}] ${f.title}${f.file ? ` (${where(f)})` : ''}`),
+          ...(v.newFindingsOmitted ? [`...and ${v.newFindingsOmitted} more.`] : []),
+        ]
+      : []),
+    ...(v.otherNewFindings
+      ? [
+          `${plural(v.otherNewFindings, 'other new finding')} elsewhere in the project (not blamed on this fix): run list_findings.`,
+        ]
+      : []),
+    `Check "${v.ran.category}": ${v.ran.status.replace('_', ' ')}. Grade ${v.grade.before ? `${v.grade.before} -> ` : ''}${v.grade.after}.`,
+  ];
+  // What to do next comes from a plan of the scan that was just made, so it is never out of date.
+  const next = verifyNext(v, ref, fixPlan(after), pathArg(args));
+  return result(lines.join('\n'), { ref, ...v, next });
+}
+
+async function gradePathTool(args: Record<string, unknown>, cwd: string, ctx: ToolContext): Promise<ToolResult> {
+  const root = rootFor(args, cwd);
+  // What it takes to reach a grade depends on the project as it is now, so it never uses an old scan.
+  const report = await fullScan(root, {}, ctx);
+  if (report.filesScanned === 0) return toolError(`No project files found in ${root}.`);
+  const scope = (args.scope as GradeScope | undefined) ?? 'overall';
+  const path = gradePath(report, scope);
+  const snapshot = ledgerFor(root).latest;
+  const lines = [
+    `Grade path (${scope}) for ${report.projectName}: ${path.current ? `${path.current.grade} (${path.current.score}/100)` : 'no grade, nothing in this group applies'}.`,
+    ...path.cappedBy.map(
+      (c) =>
+        `${c.binding ? 'Holding the grade down' : 'Also'}: ${plural(c.count, `${c.reason} finding`)}; the best grade while any is left is ${c.bestGradeWhileAny}.`,
+    ),
+    '',
+    ...(path.targets.length
+      ? path.targets.flatMap((t) => [
+          `To reach ${t.grade}: fix ${plural(t.fixes, 'finding')} (${t.includes.critical} critical, ${t.includes.warning} warning${t.includes.baseline ? `, ${t.includes.baseline} in the baseline` : ''}), giving ${t.resultingGrade} (${t.resultingScore}/100).`,
+          `   ids: ${t.refs.slice(0, 8).join(', ')}${t.refs.length > 8 || t.refsOmitted ? ', ...' : ''}`,
+        ])
+      : [path.current?.grade === 'A' ? 'Already an A.' : 'No better grade could be confirmed.']),
+    '',
+    ...path.notes.map((n) => `Note: ${n}`),
+  ];
+  // The end of the flow: with no code change left its step has no tool, and tells the user the grade and what is theirs.
+  const next = nextFor('grade_path', args, { grade: path.current?.grade, score: path.current?.score }, fixPlan(report));
+  return result(lines.join('\n'), {
+    ...(snapshot ? { scan: { id: snapshot.id, at: snapshot.at } } : {}),
+    ...path,
+    next,
+  });
+}
+
+async function compareTool(args: Record<string, unknown>, cwd: string, ctx: ToolContext): Promise<ToolResult> {
+  const root = rootFor(args, cwd);
+  const since = args.since as CompareSince;
+  const limit = (args.limit as number | undefined) ?? 10;
+  // The first scan of this folder that the server made before this call, if any, is the starting point.
+  const before = ledgerFor(root).first;
+  const report = await fullScan(root, {}, ctx);
+  if (report.filesScanned === 0) return toolError(`No project files found in ${root}.`);
+  const out: CompareResult =
+    since === 'session'
+      ? before
+        ? compareScans(before.report, report, limit)
+        : sessionStart(report)
+      : compareRecorded(gradeHistory(root).at(-1), loadBaselineEntries(root), report, limit);
+  const now = out.now;
+  const place = (i: { file?: string; line?: number }) =>
+    i.file ? ` (${shortWhere({ file: i.file, line: i.line })})` : '';
+  const itemLine = (i: CompareItem) =>
+    `- ${i.id ? `${i.id} ` : ''}${i.severity ? `[${i.severity}] ` : ''}${i.title ?? i.rule}${place(i)}`;
+  const nowLine = `now ${now.grade} (${now.score}/100), ${now.counts.critical} critical, ${now.counts.warning} warnings`;
+  const lines: string[] = [];
+  if (out.status !== 'compared') {
+    lines.push(
+      `compare (${since}): ${out.status === 'nothing_recorded' ? 'nothing is recorded' : 'nothing to compare yet'}.`,
+      ...out.notes,
+      `Now: grade ${now.grade} (${now.score}/100), ${plural(now.counts.critical, 'critical problem')}, ${plural(now.counts.warning, 'warning')}.`,
+    );
+  } else {
+    const b = out.base;
+    const from = b
+      ? since === 'session'
+        ? `since the first scan of this session: ${b.grade} (${b.score}/100), ${b.counts.critical} critical, ${b.counts.warning} warnings`
+        : `since the grade recorded on ${b.at.slice(0, 10)}${b.commit ? ` (commit ${b.commit.slice(0, 7)})` : ''}: ${b.grade} (${b.score}/100), ${b.counts.critical} critical, ${b.counts.warning} warnings`
+      : `against the ${plural(out.baseline?.entries ?? 0, 'finding')} accepted in .launchdoctor-baseline.json`;
+    lines.push(`compare (${since}): ${from}; ${nowLine}.`);
+    if (out.newTotal !== undefined)
+      lines.push(`New: ${out.newTotal}. Fixed: ${out.fixedTotal}. Unchanged: ${out.unchanged}.`);
+    if (out.new?.length) {
+      lines.push('New findings:', ...out.new.map(itemLine));
+      if ((out.newTotal ?? 0) > out.new.length)
+        lines.push(`...and ${(out.newTotal ?? 0) - out.new.length} more: list_findings shows them all.`);
+    }
+    if (out.fixed?.length) {
+      lines.push('Fixed:', ...out.fixed.map(itemLine));
+      if ((out.fixedTotal ?? 0) > out.fixed.length)
+        lines.push(`...and ${(out.fixedTotal ?? 0) - out.fixed.length} more.`);
+    }
+    for (const n of out.notChecked ?? [])
+      lines.push(`Not checked, so not counted as fixed: ${plural(n.count, 'finding')} (${n.reason}).`);
+    lines.push(...out.notes.map((n) => `Note: ${n}`));
+  }
+  const snapshot = ledgerFor(root).latest;
+  const next = nextFor('compare', args, { status: out.status }, fixPlan(report));
+  return result(lines.join('\n'), {
+    ...(snapshot ? { scan: { id: snapshot.id, at: snapshot.at } } : {}),
+    ...out,
+    next,
+  });
+}
+
+/**
+ * What to tell the model about an error. A usage error (a folder that isn't there, an id that doesn't exist) is
+ * shown as it is. A program error or a failed file operation is shown with a prefix, so it is clear that it isn't
+ * something the model did wrong.
+ */
+function describeError(err: unknown): string {
+  if (err instanceof CancelledError) return err.message;
+  const e = err as { message?: unknown; code?: unknown } | null;
+  const message = typeof e?.message === 'string' ? e.message : String(err);
+  const unexpected =
+    err instanceof TypeError ||
+    err instanceof RangeError ||
+    err instanceof ReferenceError ||
+    err instanceof SyntaxError ||
+    (typeof e?.code === 'string' && /^E[A-Z]+$/.test(e.code));
+  return unexpected ? `Launch Doctor hit an unexpected problem: ${message}` : message;
+}
+
+/** The folder argument to carry into the next call, when the caller gave one. */
+const pathArg = (args: Record<string, unknown>): string | undefined =>
+  typeof args.path === 'string' && args.path !== '' && args.path !== '.' ? args.path : undefined;
+
+/** A failed call: the plain message, then one line that says to correct the call and try again. */
+function failure(tool: string, message: string): ToolResult {
+  return closeError(tool, toolError(message));
+}
+
+function closeError(tool: string, r: ToolResult): ToolResult {
+  return { ...r, content: [{ type: 'text', text: closeText(r.content[0]?.text ?? '', errorNext(tool), MAX_TEXT) }] };
+}
+
+/**
+ * Every tool result ends with one plain line, "Next: ...", and carries the same step as the last key of its structured
+ * data, `next` (src/next-step.ts). In the recorded run of the real-client check the model was given only the structured
+ * data of each result, so the step has to be in both. fix_plan, verify_fix, coverage, grade_path and compare make their
+ * own step; the other tools get one from the shape of their result. The line is never cut: if the whole were longer
+ * than MAX_TEXT, the body is cut instead.
+ */
+function finish(tool: string, params: Record<string, unknown>, raw: ToolResult, capped: ToolResult): ToolResult {
+  if (raw.isError) return closeError(tool, raw);
+  const data = raw.structuredContent ?? {};
+  const next: NextStep = tidy(isNextStep(data.next) ? data.next : nextFor(tool, params, data));
+  const out: ToolResult = {
+    content: [{ type: 'text', text: closeText(capped.content[0]?.text ?? '', next, MAX_TEXT) }],
+  };
+  if (capped.structuredContent) {
+    const { next: _own, ...rest } = capped.structuredContent;
+    out.structuredContent = { ...rest, next };
+  }
+  return out;
+}
+
+/**
+ * Run one tool. An unknown tool name is a protocol error; anything wrong with the arguments, the folder or the ids is
+ * a tool error with a plain message the model can fix. Nothing a tool throws escapes as a protocol error.
+ */
+export async function callTool(
+  name: unknown,
+  args: unknown,
+  cwd = process.cwd(),
+  ctx: ToolContext = {},
+): Promise<ToolResult> {
   const a = args === undefined || args === null ? {} : args;
-  if (typeof a !== 'object' || Array.isArray(a)) return toolError('Arguments must be an object.');
+  if (typeof a !== 'object' || Array.isArray(a)) {
+    // The name is echoed in the closing line only when it is a tool of this server, never as the client wrote it.
+    const known = typeof name === 'string' && toolDefs().has(name) ? name : 'the tool';
+    return failure(known, 'Arguments must be an object.');
+  }
   const params = a as Record<string, unknown>;
+  const def = typeof name === 'string' ? toolDefs().get(name) : undefined;
+  if (!def) throw new RpcError(-32602, `Unknown tool: ${short(String(name), 60)}`);
+  const problem = checkArgs(def.inputSchema, params);
+  if (problem) return failure(def.name, problem);
   const tools: Record<string, () => Promise<ToolResult> | ToolResult> = {
-    scan_project: () => scanProject(params, cwd),
-    explain_finding: () => explainFinding(params, cwd),
-    fix_prompt: () => fixPrompt(params, cwd),
-    rescan: () => rescanTool(params, cwd),
+    scan_project: () => scanProject(params, cwd, ctx),
+    explain_finding: () => explainFinding(params, cwd, ctx),
+    fix_prompt: () => fixPrompt(params, cwd, ctx),
+    rescan: () => rescanTool(params, cwd, ctx),
     grade_history: () => gradesTool(params, cwd),
     scan_url: () => scanUrl(params),
     list_checks: () => listChecks(),
+    list_findings: () => listFindingsTool(params, cwd, ctx),
+    fix_plan: () => fixPlanTool(params, cwd, ctx),
+    coverage: () => coverageTool(params, cwd, ctx),
+    verify_fix: () => verifyFixTool(params, cwd, ctx),
+    grade_path: () => gradePathTool(params, cwd, ctx),
+    compare: () => compareTool(params, cwd, ctx),
   };
-  const run = typeof name === 'string' && Object.hasOwn(tools, name) ? tools[name] : undefined;
-  if (!run) throw new RpcError(-32602, `Unknown tool: ${String(name)}`);
   try {
-    return await run();
+    const raw = await tools[def.name]!();
+    return finish(def.name, params, raw, capStructured(raw));
   } catch (err) {
-    return toolError((err as Error).message);
+    return failure(def.name, describeError(err));
   }
 }
 
@@ -489,16 +1071,18 @@ function negotiate(params: Record<string, unknown>) {
   const protocolVersion = typeof asked === 'string' && PROTOCOL_VERSIONS.includes(asked) ? asked : DEFAULT_PROTOCOL;
   return {
     protocolVersion,
-    capabilities: { tools: { listChanged: false } },
+    capabilities: { tools: { listChanged: false }, prompts: { listChanged: false } },
     serverInfo: { name: 'launch-doctor', title: 'Launch Doctor', version: version() },
-    instructions:
-      'Use scan_project before a launch or a big release to find leaked keys, open databases, unverified payment webhooks, unprotected AI endpoints and missing legal pages. ' +
-      'It lists findings with ids. For each one (critical first): explain_finding if unsure, fix_prompt for the change, apply it, then rescan with that id. ' +
-      'Use scan_url on the deployed site after deploying (the only tool that uses the network).',
+    instructions: SERVER_INSTRUCTIONS,
   };
 }
 
-async function dispatch(method: string, params: Record<string, unknown>, cwd: string): Promise<unknown> {
+async function dispatch(
+  method: string,
+  params: Record<string, unknown>,
+  cwd: string,
+  signal: AbortSignal | undefined,
+): Promise<unknown> {
   switch (method) {
     case 'initialize':
       return negotiate(params);
@@ -507,7 +1091,16 @@ async function dispatch(method: string, params: Record<string, unknown>, cwd: st
     case 'tools/list':
       return { tools: mcpTools() };
     case 'tools/call':
-      return callTool(params.name, params.arguments, cwd);
+      return callTool(params.name, params.arguments, cwd, { signal });
+    case 'prompts/list':
+      return { prompts: PROMPTS };
+    case 'prompts/get':
+      try {
+        return getPrompt(params.name, params.arguments);
+      } catch (err) {
+        if (err instanceof PromptError) throw new RpcError(-32602, err.message);
+        throw err;
+      }
     default:
       return UNKNOWN_METHOD;
   }
@@ -519,36 +1112,68 @@ const rpcError = (id: string | number | null, code: number, message: string) => 
   error: { code, message },
 });
 
-async function handleOne(msg: unknown, cwd: string): Promise<object | null> {
+/** A request id must be a string or a number. */
+const validId = (id: unknown): id is string | number =>
+  typeof id === 'string' || (typeof id === 'number' && Number.isFinite(id));
+
+/**
+ * The requests being worked on for one client, so `notifications/cancelled` can stop one. The answer to a cancelled
+ * request is not sent. A scan can only stop at its next checkpoint (its file walk can't be interrupted).
+ */
+export class McpSession {
+  readonly inFlight = new Map<string, AbortController>();
+
+  static key(id: string | number): string {
+    return `${typeof id}:${id}`;
+  }
+
+  cancel(requestId: unknown): void {
+    if (validId(requestId)) this.inFlight.get(McpSession.key(requestId))?.abort();
+  }
+}
+
+async function handleOne(msg: unknown, cwd: string, session?: McpSession): Promise<object | null> {
   if (!msg || typeof msg !== 'object' || Array.isArray(msg)) return rpcError(null, -32600, 'Invalid Request');
   const { id, method, params } = msg as RpcMessage;
   // A message without an id is a notification (like notifications/initialized): never answered.
   const notification = id === undefined;
-  const replyId = id ?? null;
+  if (!notification && !validId(id)) return rpcError(null, -32600, 'Invalid Request');
+  const replyId = notification ? null : (id as string | number);
   if (typeof method !== 'string') return notification ? null : rpcError(replyId, -32600, 'Invalid Request');
   if (params !== undefined && (typeof params !== 'object' || params === null)) {
     return notification ? null : rpcError(replyId, -32602, 'params must be an object');
   }
+  const p = (params ?? {}) as Record<string, unknown>;
+  if (notification) {
+    if (method === 'notifications/cancelled') session?.cancel(p.requestId);
+    return null;
+  }
+  // The client may not cancel initialize, so it gets no controller.
+  const controller = method === 'initialize' ? undefined : new AbortController();
+  const key = McpSession.key(replyId as string | number);
+  if (controller) session?.inFlight.set(key, controller);
   try {
-    const result = await dispatch(method, (params ?? {}) as Record<string, unknown>, cwd);
-    if (notification) return null;
-    if (result === UNKNOWN_METHOD) return rpcError(replyId, -32601, `Method not found: ${method}`);
+    const result = await dispatch(method, p, cwd, controller?.signal);
+    if (controller?.signal.aborted) return null;
+    if (result === UNKNOWN_METHOD) return rpcError(replyId, -32601, `Method not found: ${short(method)}`);
     return { jsonrpc: '2.0', id: replyId, result };
   } catch (err) {
-    if (notification) return null;
+    if (controller?.signal.aborted) return null;
     if (err instanceof RpcError) return rpcError(replyId, err.code, err.message);
-    return rpcError(replyId, -32603, `Internal error: ${(err as Error).message}`);
+    return rpcError(replyId, -32603, `Internal error: ${short(String((err as Error)?.message ?? err), 200)}`);
+  } finally {
+    if (controller && session?.inFlight.get(key) === controller) session.inFlight.delete(key);
   }
 }
 
 /** Handle one parsed message (or a batch). Returns what to send back, or null for nothing. */
-export async function handleMessage(msg: unknown, cwd = process.cwd()): Promise<object | null> {
+export async function handleMessage(msg: unknown, cwd = process.cwd(), session?: McpSession): Promise<object | null> {
   if (Array.isArray(msg)) {
     if (!msg.length) return rpcError(null, -32600, 'Invalid Request');
-    const replies = (await Promise.all(msg.map((m) => handleOne(m, cwd)))).filter((r) => r !== null);
+    const replies = (await Promise.all(msg.map((m) => handleOne(m, cwd, session)))).filter((r) => r !== null);
     return replies.length ? replies : null;
   }
-  return handleOne(msg, cwd);
+  return handleOne(msg, cwd, session);
 }
 
 /** Serve MCP on stdin/stdout until stdin closes. */
@@ -559,7 +1184,10 @@ export function runMcpServer(
 ): Promise<void> {
   const send = (msg: object) => output.write(`${JSON.stringify(msg)}\n`);
   const lines = createInterface({ input, crlfDelay: Number.POSITIVE_INFINITY });
+  const session = new McpSession();
   const pending = new Set<Promise<void>>();
+  // If the client has gone away there is nobody to answer: stop quietly instead of crashing on a closed pipe.
+  output.on('error', () => lines.close());
   lines.on('line', (line) => {
     if (!line.trim()) return;
     let msg: unknown;
@@ -569,9 +1197,11 @@ export function runMcpServer(
       send(rpcError(null, -32700, 'Parse error'));
       return;
     }
-    const job = handleMessage(msg, cwd).then((reply) => {
-      if (reply) send(reply);
-    });
+    const job = handleMessage(msg, cwd, session)
+      .then((reply) => {
+        if (reply) send(reply);
+      })
+      .catch(() => undefined);
     pending.add(job);
     void job.finally(() => pending.delete(job));
   });

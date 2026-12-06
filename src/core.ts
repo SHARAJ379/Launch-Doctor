@@ -14,6 +14,51 @@ import { DEFAULT_HISTORY_DEPTH } from './history.js';
 import { runDoctor } from './index.js';
 import type { Finding, Options, Report } from './types.js';
 
+export {
+  DEFAULT_LIMIT,
+  type FindingsFilter,
+  FindingsListError,
+  type FindingsPage,
+  listFindings,
+  MAX_LIMIT,
+  normalizePrefix,
+} from './findings-list.js';
+export { type CoverageCategory, type CoverageReport, coverageReport } from './coverage.js';
+export {
+  type VerifiedFinding,
+  type VerifyInput,
+  type VerifyResult,
+  type VerifyStatus,
+  verifyFinding,
+} from './verify.js';
+export { type Effort, type FixPlan, type FixPlanOptions, fixPlan, type PlanTask, type TaskKind } from './fix-plan.js';
+export { type GradeCap, type GradePath, type GradeScope, type GradeTarget, gradePath } from './grade-path.js';
+export { type BaselineEntryInfo, loadBaselineEntries } from './baseline.js';
+export {
+  type CompareBase,
+  type CompareItem,
+  type CompareResult,
+  type CompareSince,
+  type CompareState,
+  compareRecorded,
+  compareScans,
+  sessionStart,
+} from './compare.js';
+export {
+  closeText,
+  describeCall,
+  errorNext,
+  gradePathNext,
+  isNextStep,
+  type Left,
+  leftOf,
+  type NextStep,
+  nextFor,
+  planNext,
+  tidy,
+  verifyNext,
+} from './next-step.js';
+
 /** A problem the caller should explain to the user (not a crash). */
 export class CoreError extends Error {
   constructor(
@@ -39,6 +84,12 @@ export interface ScanRequest {
   /** Report only on these files (relative paths with "/"). */
   onlyFiles?: string[];
   onProgress?: (step: string) => void;
+  /** Awaited before the file walk and before each category (see Options.checkpoint). */
+  checkpoint?: () => Promise<void> | void;
+  /** Ask whether the scan read these paths (see Options.probe). */
+  probe?: string[];
+  /** Also list the refs of findings that were silenced (see Options.reportSilenced). */
+  reportSilenced?: boolean;
 }
 
 /** The folder, resolved, or a CoreError when it isn't a folder. */
@@ -61,6 +112,9 @@ export async function scan(req: ScanRequest): Promise<Report> {
     configFrom: req.configFrom,
     onlyFiles: req.onlyFiles,
     onProgress: req.onProgress,
+    checkpoint: req.checkpoint,
+    probe: req.probe,
+    reportSilenced: req.reportSilenced,
     ...(depth ? { history: { depth } } : {}),
   };
   return runDoctor(root, options);

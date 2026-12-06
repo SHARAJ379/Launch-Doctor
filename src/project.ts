@@ -1,11 +1,11 @@
-import { type Dirent, existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import { type Dirent, existsSync, lstatSync, readdirSync, readFileSync, type Stats, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, extname, join, resolve } from 'node:path';
 import { stripComments } from './comments.js';
 import { git, gitStatus, SAFE_DIFF } from './git.js';
 import { compileIgnore, type IgnoreRule, matchesGitignore, matchesIgnore } from './ignore.js';
 import { entryKind, readRegularFile } from './safe-fs.js';
-import type { Options } from './types.js';
+import type { Options, ScanCoverage } from './types.js';
 
 /** Largest .launchdoctorignore or baseline file read; anything bigger is treated as missing. */
 export const CONFIG_FILE_MAX_BYTES = 16 * 1024 * 1024;
@@ -98,8 +98,8 @@ const SKIP_FILES = new Set([
   '.launchdoctor-baseline.json',
 ]);
 
-const MAX_FILES = 20_000;
-const MAX_FILE_SIZE = 1_000_000;
+export const MAX_FILES = 20_000;
+export const MAX_FILE_SIZE = 1_000_000;
 /** Total size of the text files read in one scan (128 MB). Past it, the rest are skipped and the report says so. */
 export const MAX_TOTAL_BYTES = 128 * 1024 * 1024;
 
@@ -275,6 +275,17 @@ export class ProjectContext {
   /** Did the scan stop reading files because MAX_TOTAL_BYTES were read? */
   byteLimitReached = false;
   private bytesRead = 0;
+  /** What the walk did not read, by reason (for Report.coverage). */
+  private readonly skipCounts = {
+    tooLarge: 0,
+    notText: 0,
+    special: 0,
+    ignoredByFile: 0,
+    pastByteLimit: 0,
+    unreadable: 0,
+  };
+  /** The names of folders the walk did not enter (dependencies, build output, hidden folders). */
+  private readonly foldersLeftOut: string[] = [];
   /** Folders left out because they are separate git repositories (they have their own .git folder). */
   readonly nestedRepos: string[] = [];
   readonly deps = new Set<string>();
@@ -424,10 +435,15 @@ export class ProjectContext {
       }
       for (const entry of entries) {
         const relPath = rel ? `${rel}/${entry.name}` : entry.name;
-        if (this.isIgnoredPath(relPath)) continue;
+        if (this.isIgnoredPath(relPath)) {
+          this.skipCounts.ignoredByFile++;
+          continue;
+        }
         if (entry.isDirectory()) {
-          if (SKIP_DIRS.has(entry.name)) continue;
-          if (entry.name.startsWith('.') && entry.name !== '.github') continue;
+          if (SKIP_DIRS.has(entry.name) || (entry.name.startsWith('.') && entry.name !== '.github')) {
+            this.foldersLeftOut.push(entry.name);
+            continue;
+          }
           // Another project cloned inside this one (like a tool you're trying out) isn't part of this app.
           if (this.gitRoot && isSeparateRepo(join(abs, entry.name))) {
             this.nestedRepos.push(relPath);
@@ -436,21 +452,31 @@ export class ProjectContext {
           stack.push(relPath);
           continue;
         }
-        if (!entry.isFile()) continue;
+        if (!entry.isFile()) {
+          this.skipCounts.special++;
+          continue;
+        }
         if (this.paths.length >= this.maxFiles) {
           this.truncated = true;
           break scan; // still sort below
         }
         this.paths.push(relPath);
-        if (!shouldRead(entry.name)) continue;
+        if (!shouldRead(entry.name)) {
+          this.skipCounts.notText++;
+          continue;
+        }
         try {
           const full = join(abs, entry.name);
           const size = statSync(full).size;
-          if (size > MAX_FILE_SIZE) continue;
+          if (size > MAX_FILE_SIZE) {
+            this.skipCounts.tooLarge++;
+            continue;
+          }
           // A cap on the total read keeps memory bounded (1 GB of source used about 2 GB). The largest of the 50
           // corpus apps reads 12.7 MB, so real projects are far below it.
           if (this.bytesRead + size > this.maxBytes) {
             this.byteLimitReached = true;
+            this.skipCounts.pastByteLimit++;
             continue;
           }
           this.bytesRead += size;
@@ -460,11 +486,70 @@ export class ProjectContext {
           this.byPath.set(relPath, file);
         } catch {
           // unreadable file, skip
+          this.skipCounts.unreadable++;
         }
       }
     }
     this.paths.sort();
     this.files.sort((a, b) => a.path.localeCompare(b.path));
+  }
+
+  /**
+   * Was this path (relative to the project, with "/") read by the scan? If not, why. "missing" means it is not there.
+   * It lets a finding that is gone because it was fixed be told from one that is gone because its file was never read.
+   */
+  readStatus(relPath: string): { status: 'read' | 'missing' | 'not-read'; reason?: string } {
+    if (this.byPath.has(relPath)) return { status: 'read' };
+    const parts = relPath.split('/');
+    if (!relPath || relPath.startsWith('/') || /^[A-Za-z]:/.test(relPath) || parts.includes('..')) {
+      return { status: 'not-read', reason: 'the path is not inside the project' };
+    }
+    let stat: Stats;
+    try {
+      stat = lstatSync(join(this.root, relPath));
+    } catch {
+      return { status: 'missing' };
+    }
+    for (let i = 1; i <= parts.length; i++) {
+      if (this.isIgnoredPath(parts.slice(0, i).join('/')))
+        return { status: 'not-read', reason: 'it is left out by .launchdoctorignore' };
+    }
+    for (const dir of parts.slice(0, -1)) {
+      if (SKIP_DIRS.has(dir) || (dir.startsWith('.') && dir !== '.github'))
+        return { status: 'not-read', reason: `it is in a folder that is left out (${dir})` };
+    }
+    if (this.nestedRepos.some((r) => relPath.startsWith(`${r}/`)))
+      return { status: 'not-read', reason: 'it is in a separate git repository inside the project' };
+    if (!stat.isFile()) return { status: 'not-read', reason: 'it is a link or a special file' };
+    if (!shouldRead(parts[parts.length - 1]!))
+      return { status: 'not-read', reason: 'its type is not read (images, minified files, source maps, lock files)' };
+    if (stat.size > MAX_FILE_SIZE) return { status: 'not-read', reason: 'it is over 1 MB' };
+    if (this.truncated) return { status: 'not-read', reason: 'the scan stopped at the file limit' };
+    if (this.byteLimitReached) return { status: 'not-read', reason: 'the scan stopped at the size limit' };
+    return { status: 'not-read', reason: 'it was not read' };
+  }
+
+  /** What the file walk read and left out, as counts (see Report.coverage). */
+  coverage(): ScanCoverage {
+    const byExt = new Map<string, number>();
+    for (const f of this.files) {
+      const ext = extname(f.path).toLowerCase() || '(none)';
+      byExt.set(ext, (byExt.get(ext) ?? 0) + 1);
+    }
+    return {
+      pathsSeen: this.paths.length,
+      filesRead: this.files.length,
+      bytesRead: this.bytesRead,
+      skipped: { ...this.skipCounts },
+      foldersLeftOut: {
+        count: this.foldersLeftOut.length,
+        names: [...new Set(this.foldersLeftOut)].sort().slice(0, 12),
+      },
+      languages: [...byExt]
+        .sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0))
+        .slice(0, 8)
+        .map(([ext, files]) => ({ ext, files })),
+    };
   }
 
   private readPackages(): void {

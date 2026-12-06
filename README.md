@@ -57,7 +57,7 @@ This is the short report `npx launch-doctor --demo` prints in an 80-column termi
   ██║  ██║██║   ██║██║        ██║   ██║   ██║██╔══██╗
   ██████╔╝╚██████╔╝╚██████╗   ██║   ╚██████╔╝██║  ██║
   ╚═════╝  ╚═════╝  ╚═════╝   ╚═╝    ╚═════╝ ╚═╝  ╚═╝
-  Launch Doctor v0.4.4 · my-weekend-saas · 13 files · Vite, React, Supabase +2
+  Launch Doctor v0.4.5 · my-weekend-saas · 13 files · Vite, React, Supabase +2
 
   NOT READY TO LAUNCH: 6 critical problems
 
@@ -155,11 +155,30 @@ claude mcp add launch-doctor -- npx -y "launch-doctor@^0.4.0" mcp
 
 On native Windows (PowerShell or cmd), use `claude mcp add launch-doctor -- cmd /c npx -y launch-doctor@0.4 mcp` instead: Claude Code needs `cmd /c` there to start `npx`.
 
-`npx launch-doctor init --mcp` prints that command and ready JSON for Cursor (`.cursor/mcp.json`) and Claude Desktop; it changes nothing. Then ask:
+`npx launch-doctor init --mcp` prints that command and ready JSON for Cursor (`.cursor/mcp.json`) and Claude Desktop; it changes nothing. Then ask, for example:
 
-- *"Scan this app with Launch Doctor."* It runs `scan_project`: the two grades and a short list of findings, each with an id.
-- *"Explain finding 2."* It runs `explain_finding`: why it matters, how to confirm it, how to fix it, and when it is a false alarm.
-- *"Fix the top issue, then rescan."* It gets the fix prompt with `fix_prompt`, makes the change, and runs `rescan` on that finding to check it is gone.
+- *"Run Launch Doctor on this project and fix what you can, one task at a time."* It scans, then `fix_plan` groups the findings by root cause and puts the tasks in order (a leaked key is rotated before it is removed from the code). The AI tool does each `code change` task with `fix_prompt` and its own editing tools, checks it with `verify_fix`, and stops at a `needs a human` task (a dashboard setting, a key rotation, legal text) to tell you what to do.
+- *"What is the quickest way to get this from an F to a B?"* `grade_path` names what holds the grade down and the fewest findings to fix for each better grade.
+- *"Is this ready to launch? What could Launch Doctor not check?"* `scan_project`, then `coverage`: which checks ran, which files were left out, what it cannot see in this stack, and the checklist to do by hand.
+- *"I fixed the Stripe key. Did it work?"* `verify_fix` scans the whole project again and answers `fixed`, `still_present`, `moved`, `fixed_but_new_findings` or `could_not_check` (the check did not look at it, so it is not proof of a fix).
+
+| Tool | Use it to |
+|---|---|
+| `scan_project` | check a folder: the two grades, the counts and the first 25 findings, each with an id |
+| `list_findings` | page through every finding (filters, a cursor): ids, titles, file and line |
+| `fix_plan` | see what to fix first: tasks grouped by root cause, in order, each `code change` or `needs a human`, with an effort band |
+| `explain_finding` | understand one finding, and when it is a false alarm |
+| `fix_prompt` | get the fix for one finding, written for an AI coding tool |
+| `verify_fix` | check that one fix worked, from a whole-project read |
+| `rescan` | quickly re-check some files, or the ones changed since the last commit |
+| `grade_path` | see what holds the grade down, and the fewest fixes that reach each better grade |
+| `compare` | see what is new, fixed or unchanged since the session began, or since the last recorded grade |
+| `coverage` | see what the scan checked and could not see: categories, files, limits, blind spots, the checklist |
+| `grade_history` | read the grades saved with `--record` |
+| `scan_url` | check a deployed site from the outside (the only tool that uses the network) |
+| `list_checks` | list the categories and every finding id |
+
+Clients that support MCP prompts also offer two ready-made requests. **`fix-my-app`** runs the loop above: scan, plan, fix one task, check it with `verify_fix`, repeat, and stop at any task that needs a person. **`launch-check`** changes nothing: it scans, runs `coverage`, and lists what to check by hand and what Launch Doctor could not see. In Claude Code they are slash commands named after the server, for example `/mcp__launch-doctor__fix-my-app`. A client without prompt support loses only that shortcut: the server's own instructions describe the same loop, and every tool works on its own. `fix_plan`, `verify_fix`, `grade_path`, `compare`, `coverage`, `list_findings` and the prompts are new in 0.4.5, so they have been tried less than the older tools (see [How it is tested](#how-it-is-tested)).
 
 The server only reads your project folder, writes nothing, never returns secret values (only the file, the line and a masked hint), and uses the network only when you ask it to check a live site with `scan_url`. The tools and their options: [docs/ai-tools.md](docs/ai-tools.md#mcp-server).
 
@@ -233,7 +252,8 @@ For apps that handle significant money or sensitive personal or health data, use
 
 ## How it is tested
 
-- 433 automated tests run on every change, on Windows, macOS and Linux, with Node.js 22 and 24 (a few need FIFOs, Linux or a POSIX shell, and are skipped where those are missing).
+- 543 automated tests run on every change, on Windows, macOS and Linux, with Node.js 22 and 24 (a few need FIFOs, Linux or a POSIX shell, and are skipped where those are missing).
+- The MCP tools added in 0.4.5 (`fix_plan`, `verify_fix`, `grade_path`, `compare`, `coverage`, `list_findings`) and the two prompts are tested for bad and missing arguments, unknown and out-of-date ids, an empty folder, a folder deleted between calls, concurrent calls, a call while a scan runs, cancellation, Windows paths, and a project with 5,000 findings (every answer stays under its size cap). A seeded fuzz test sends malformed JSON-RPC and checks that the server never exits and writes only valid JSON-RPC, and `grade_path` is compared with every set of fixes on small reports, so it cannot disagree with the real grade. Eight real sessions in Claude Code on the demo app are recorded in [docs/audits/2026-12-mcp-real-client-check.md](docs/audits/2026-12-mcp-real-client-check.md). These tools have been used much less than the older checks, and not with other AI tools.
 - A stress-test harness (`scripts/stress/`, see [CONTRIBUTING.md](CONTRIBUTING.md#stress-tests)) runs Launch Doctor against hostile inputs: repositories whose git settings try to run programs, symlink loops and FIFOs, files built to make a regular expression backtrack, terminal escape sequences, hostile servers for `scan`, and MCP requests to private addresses. Before 0.4.0 it found 10 security problems; each is fixed and has a regression test, and the whole suite now passes on Windows and Linux.
 - Every check that existed in 0.2 has been confirmed against a small project (or fake site) that contains exactly that problem, and every command in this README has been run (the `scan` examples against a local test site rather than a real one).
 - The features new in 0.3.0 (the GitHub Action, the MCP server, mobile apps, and Clerk, Convex, Appwrite, Paddle and Lemon Squeezy) have their own tests and were spot-checked by hand, which found and fixed two bugs before release. They have been tried less than the older checks. Posting pull request comments is tested against a fake GitHub API; it has not yet run on many real pull requests.
