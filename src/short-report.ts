@@ -1,5 +1,6 @@
 import { shortWhere } from './checks/common.js';
 import { orderedFindings } from './fixes.js';
+import { needsScopeLine, SECURITY_GRADE_LABEL, securityScopeLine } from './coverage-blind-spots.js';
 import { GRADE_GROUPS } from './grade.js';
 import { bannerLines, bold, dim, gradeColor, green, noticeLines, red, wrap, yellow } from './report.js';
 import type { CategoryResult, Finding, GroupGrade, Report } from './types.js';
@@ -203,8 +204,11 @@ export function renderShortReport(report: Report, opts: ShortReportOptions = {})
     ...(c.critical ? [red(`${c.critical} critical`)] : []),
     ...(c.warning ? [yellow(plural(c.warning, warningWord))] : []),
   ];
-  lines.push(gradeRow('Security', report.grades?.security, parts(counts.security, 'warning')));
+  lines.push(gradeRow(SECURITY_GRADE_LABEL, report.grades?.security, parts(counts.security, 'warning')));
   lines.push(gradeRow('Launch readiness', report.grades?.launch, parts(counts.launch, 'polish item')));
+  if (needsScopeLine(report.grades?.security.grade)) {
+    lines.push(...wrap(securityScopeLine(), width - 2, '  ').map(dim));
+  }
   if (opts.lastRecorded) {
     lines.push(
       `  ${dim(`Overall grade ${report.grade} (${report.score}). Last recorded grade: ${opts.lastRecorded}`)}`,

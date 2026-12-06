@@ -1,4 +1,6 @@
 import { shortWhere } from './checks/common.js';
+import { coverageReport } from './coverage.js';
+import { needsScopeLine, SECURITY_GRADE_LABEL, securityScopeLine } from './coverage-blind-spots.js';
 import { coverageNotes, findingDetails } from './core.js';
 import { orderedFindings } from './fixes.js';
 import { STATE_DIR } from './grades.js';
@@ -33,14 +35,19 @@ export function renderReportMd(report: Report, opts: ReportMdOptions = {}): stri
     `Launch Doctor ${report.version}, ${report.generatedAt.slice(0, 10)}. ${md(report.verdict)}.`,
     '',
     g
-      ? `**Security:** ${g.security.grade ?? '-'} · **Launch readiness:** ${g.launch.grade ?? '-'} · overall ${report.grade} (${report.score}/100)`
+      ? `**${SECURITY_GRADE_LABEL}:** ${g.security.grade ?? '-'} · **Launch readiness:** ${g.launch.grade ?? '-'} · overall ${report.grade} (${report.score}/100)`
       : `**Grade:** ${report.grade} (${report.score}/100)`,
     '',
+    ...(g && needsScopeLine(g.security.grade) ? [securityScopeLine(md, mdCode), ''] : []),
     `${plural(report.counts.critical, 'critical problem')} · ${plural(report.counts.warning, 'warning')} · ${report.counts.manual} to check by hand${report.counts.baseline ? ` · ${report.counts.baseline} in the baseline` : ''}`,
     '',
     '## What was checked',
     '',
     ...coverageNotes(report).map((n) => `- ${md(n)}`),
+    '',
+    '## What it cannot see',
+    '',
+    ...coverageReport(report).blindSpots.map((b) => `- ${md(b.text)}`),
     '',
   ];
 

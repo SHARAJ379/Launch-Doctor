@@ -16,7 +16,7 @@ Launch Doctor scans your project for common problems that hurt apps after launch
 ## Quick start
 
 1. In your app's folder, run `npx launch-doctor` (Node.js 22 or newer). Try `npx launch-doctor --demo` first to see a sample app full of mistakes.
-2. Read the verdict and the two grades: Security, and Launch readiness.
+2. Read the verdict and the two grades: Security basics, and Launch readiness.
 3. Fix the problems under FIX THESE FIRST, one at a time: `npx launch-doctor prompt 1 --copy` puts the first fix prompt on your clipboard to paste into Claude Code, Cursor, Lovable or Bolt. Every prompt is also in `LAUNCH_FIXES.md`.
 4. If a key leaked, rotate it first: the report says where (a link to the provider's page when it knows one).
 5. Run `npx launch-doctor` again and watch the grade change. `--verbose` shows every finding.
@@ -38,7 +38,7 @@ The full list is in [What it cannot do](#what-it-cannot-do).
 
 ## Example output
 
-This is the short report `npx launch-doctor --demo` prints in an 80-column terminal. It shows the verdict, a Security grade and a Launch readiness grade, the three things to fix first, a one-line count of everything else, and what to do next. `--verbose` prints the full report with every category and every finding (`--ci`, `--changed`, `--staged`, `--pr-comment` and `scan <url>` always print the full report). On a real project, the Next lines also point to `LAUNCH_FIXES.md`, which starts with one prompt for all the critical problems, and to `--report`, which writes every finding explained to `.launchdoctor/report.md`. The banner only appears in an interactive terminal; in a pipe, in CI or with `--no-banner` the report starts at the "Launch Doctor" line (with `--demo`, after the "Demo:" line). In a wider terminal the header lists the whole stack instead of "+2".
+This is the short report `npx launch-doctor --demo` prints in an 80-column terminal. It shows the verdict, a Security basics grade and a Launch readiness grade, the three things to fix first, a one-line count of everything else, and what to do next. `--verbose` prints the full report with every category and every finding (`--ci`, `--changed`, `--staged`, `--pr-comment` and `scan <url>` always print the full report). On a real project, the Next lines also point to `LAUNCH_FIXES.md`, which starts with one prompt for all the critical problems, and to `--report`, which writes every finding explained to `.launchdoctor/report.md`. The banner only appears in an interactive terminal; in a pipe, in CI or with `--no-banner` the report starts at the "Launch Doctor" line (with `--demo`, after the "Demo:" line). In a wider terminal the header lists the whole stack instead of "+2".
 
 ```
 
@@ -61,7 +61,7 @@ This is the short report `npx launch-doctor --demo` prints in an 80-column termi
 
   NOT READY TO LAUNCH: 6 critical problems
 
-  Security          F   6 critical · 3 warnings
+  Security basics   F   6 critical · 3 warnings
   Launch readiness  D   13 polish items
 
   FIX THESE FIRST
@@ -113,7 +113,7 @@ Monitoring, legal, and first impressions checks run on web apps (a frontend fram
 
 ## Grading
 
-The report shows two grades: **Security** (secrets, database, access control, payments, AI costs) and **Launch readiness** (email, monitoring, legal, first impressions). Each is worked out from its categories with the same rules as the overall grade below, which `--verbose` and `--json` still show.
+The report shows two grades: **Security basics** (secrets, database, access control, payments, AI costs) and **Launch readiness** (email, monitoring, legal, first impressions). The first is called Security basics, not Security, because it never looks at XSS, SQL injection or other code vulnerabilities, or at vulnerable dependencies: an A there means the basics are in place, not that the app is secure. When it is A or B, the report says so in one line, and `--report` lists everything the scan can't see. In `--json` the field is still `grades.security`. Each is worked out from its categories with the same rules as the overall grade below, which `--verbose` and `--json` still show.
 
 - **Category score** = 100 − 50 per critical finding − 15 per warning.
   - Any critical finding caps the category at 39, which is an F.

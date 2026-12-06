@@ -1,4 +1,5 @@
 import { shortWhere } from './checks/common.js';
+import { needsScopeLine, SECURITY_GRADE_LABEL, securityScopeLine } from './coverage-blind-spots.js';
 import { md, mdCode } from './sanitize.js';
 import type { Finding, Report } from './types.js';
 
@@ -31,6 +32,21 @@ export function categoryTable(report: Report): string[] {
 }
 
 /**
+ * The two grades as Markdown, with the scope line under an A or B security grade (an A there is not "secure").
+ * Nothing for a live site scan, which has one grade.
+ */
+export function gradeLines(report: Report): string[] {
+  const g = report.grades;
+  if (!g) return [];
+  const out = [
+    `**${SECURITY_GRADE_LABEL}:** ${g.security.grade ?? '-'} · **Launch readiness:** ${g.launch.grade ?? '-'}`,
+    '',
+  ];
+  if (needsScopeLine(g.security.grade)) out.push(securityScopeLine(md, mdCode), '');
+  return out;
+}
+
+/**
  * Markdown for the GitHub Actions job summary page (the GITHUB_STEP_SUMMARY file):
  * the grade, a category table, and the critical and warning titles with file:line.
  */
@@ -44,6 +60,7 @@ export function renderStepSummary(report: Report): string {
     '',
     `**${escapeCell(report.verdict)}** · ${md(report.projectName)} · ${report.filesScanned} ${report.mode === 'live' ? 'requests' : 'files'} checked`,
     '',
+    ...gradeLines(report),
     ...categoryTable(report),
     '',
   ];
