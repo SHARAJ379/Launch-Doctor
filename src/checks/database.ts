@@ -512,7 +512,17 @@ export const databaseCheck: Check = {
     // ---- SQLite on serverless hosting ----
     const prismaSqlite = ctx.find(/provider\s*=\s*"sqlite"/, (f) => f.path.endsWith('.prisma'), 1)[0];
     const sqliteLib = ctx.usesAny(['better-sqlite3', 'sqlite3']);
-    const serverless = ctx.uses('next') || ctx.hasPath(/(^|\/)(vercel\.json|netlify\.toml)$/);
+    // Serverless hosting only when the project says so (its config file or adapter). A plain Next.js app may run on
+    // a server with a disk (a Dockerfile, a VPS, `next start`), where SQLite works, so Next.js alone is not enough.
+    const serverless =
+      ctx.hasPath(/(^|\/)(vercel\.json|netlify\.toml|serverless\.ya?ml|wrangler\.toml|amplify\.ya?ml)$/) ||
+      ctx.usesAny([
+        '@vercel/node',
+        '@netlify/functions',
+        '@opennextjs/cloudflare',
+        '@cloudflare/next-on-pages',
+        'serverless-http',
+      ]);
     if ((prismaSqlite || sqliteLib) && serverless) {
       const loc = prismaSqlite ? { file: prismaSqlite.file.path, line: prismaSqlite.line } : undefined;
       out.findings.push({
