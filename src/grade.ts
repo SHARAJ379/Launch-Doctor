@@ -22,6 +22,14 @@ export function toGrade(score: number): Grade {
   return 'F';
 }
 
+/** The verdict when nothing was found: a statement about this scan, not about the app. */
+export const CLEAN_VERDICT = 'Nice work: no problems found in what this scan checked';
+
+/** The verdict with warnings and no critical issue. An A needs every warning fixed, so that is the number. */
+export function warningsVerdict(warnings: number): string {
+  return `Almost ready: fix ${plural(warnings, 'thing')} to get an A`;
+}
+
 export function overall(categories: CategoryResult[]) {
   const scored = categories.filter((c) => c.applicable && c.score !== null);
   const totalWeight = scored.reduce((sum, c) => sum + c.weight, 0);
@@ -43,8 +51,8 @@ export function overall(categories: CategoryResult[]) {
     critical > 0
       ? `Not ready to launch: fix ${plural(critical, 'critical issue')} first`
       : warning > 0
-        ? `Almost ready: ${plural(warning, 'thing')} to improve`
-        : 'Looks ready to launch';
+        ? warningsVerdict(warning)
+        : CLEAN_VERDICT;
 
   return { score, grade: toGrade(score), verdict, counts: { critical, warning, manual, baseline: 0 } };
 }

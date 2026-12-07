@@ -55,7 +55,7 @@ test('a well-prepared app has no critical issues and no warnings', async () => {
   assert.deepEqual(ids(report), [], `unexpected findings: ${ids(report).join(', ')}`);
   assert.equal(report.counts.critical, 0);
   assert.equal(report.grade, 'A');
-  assert.match(report.verdict, /ready to launch/);
+  assert.equal(report.verdict, 'Nice work: no problems found in what this scan checked');
 });
 
 test('passed checks are reported so people see what they got right', async () => {

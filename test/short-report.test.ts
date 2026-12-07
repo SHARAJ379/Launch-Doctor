@@ -67,7 +67,7 @@ function readNumbers(text: string) {
   const n = (line: string, re: RegExp) => Number(re.exec(line)?.[1] ?? 0);
   return {
     verdictCritical: num(/NOT READY TO LAUNCH: (\d+) critical problems?/),
-    verdictToFix: num(/NOT READY TO LAUNCH: (\d+) problems? to fix/),
+    verdictToFix: num(/Almost ready: fix (\d+) things? to get an A/),
     securityCritical: n(security, /(\d+) critical/),
     securityWarnings: n(security, /(\d+) warnings?/),
     launchCritical: n(launch, /(\d+) critical/),
@@ -147,10 +147,36 @@ test('FIX THESE FIRST shows criticals first, numbered like LAUNCH_FIXES.md', asy
   }
 });
 
-test('a clean project gets the Ready verdict, with what was and was not checked', async () => {
+test('warnings without a critical problem: the verdict counts all of them, baselined ones too', async () => {
+  const warningsOnly = async (keep: number, baselined: number) => {
+    const report = (await variations()).find(([label]) => label === 'warnings only')![1];
+    let left = keep;
+    for (const c of report.categories) c.findings = c.findings.filter(() => left-- > 0);
+    for (const f of report.categories.flatMap((c) => c.findings).slice(0, baselined)) f.baseline = true;
+    return plain(renderShortReport(report));
+  };
+  const one = await warningsOnly(1, 0);
+  assert.match(one, /Almost ready: fix 1 thing to get an A\n/);
+  assert.doesNotMatch(one, /NOT READY|\.launchdoctor-baseline\.json/);
+  for (const baselined of [1, 3]) {
+    const text = await warningsOnly(3, baselined);
+    assert.match(text, /Almost ready: fix 3 things to get an A\n {2}The baseline/, `${baselined} baselined`);
+    assert.doesNotMatch(text, /NOT READY|Nice work/);
+  }
+});
+
+test('a critical problem in the baseline keeps NOT READY, even with new warnings', async () => {
+  const report = await demoReport();
+  for (const f of report.categories.flatMap((c) => c.findings)) f.baseline = f.severity === 'critical';
+  const text = plain(renderShortReport(report));
+  assert.match(text, /NOT READY TO LAUNCH: \d+ critical problems are in your baseline/);
+  assert.doesNotMatch(text, /Almost ready/);
+});
+
+test('a clean project gets the clean verdict, with what was and was not checked', async () => {
   const report = (await variations()).find(([label]) => label === 'nothing')![1];
   const text = plain(renderShortReport(report));
-  assert.match(text, /Ready, as far as Launch Doctor can tell/);
+  assert.match(text, /Nice work: no problems found in what this scan checked/);
   assert.match(text, /Checked secrets, database, access control, .* in 13 files\./s);
   assert.ok(
     text
@@ -265,7 +291,7 @@ test('a project in a language the checks do not read gets an explanation, not a 
   assert.equal(res.status, 0, res.stderr);
   assert.match(res.stdout, /This looks like a Rust project \(Cargo\.toml\)/);
   assert.match(res.stdout, /npx launch-doctor scan https:\/\/your-site\.com/);
-  assert.doesNotMatch(res.stdout, /Security|NOT READY|Ready, as far/);
+  assert.doesNotMatch(res.stdout, /Security|NOT READY|Almost ready|Nice work/);
   // --json and --ci still grade it as before.
   assert.ok(JSON.parse(run([dir, '--json']).stdout).grade);
   // With something to fix (a leaked key), the report is shown as usual.

@@ -29,7 +29,7 @@ test('C1: problems hidden by the baseline are named in the headline, never "Read
   assert.equal(run([dir, '--update-baseline', '--no-file']).status, 0);
   const r = run([dir, '--no-file']);
   assert.match(r.stdout, /NOT READY TO LAUNCH: 1 critical problem is in your baseline/);
-  assert.doesNotMatch(r.stdout, /Ready, as far as Launch Doctor can tell/);
+  assert.doesNotMatch(r.stdout, /Nice work|Almost ready/);
   for (const line of r.stdout.split('\n').filter((l) => /all good/.test(l))) {
     assert.match(line, /\sA\s+all good/, `"all good" next to a grade below A: ${line}`);
   }
@@ -66,7 +66,7 @@ test('M1: MCP scan_project refuses only/skip that leave no category', async () =
     const r = await callTool('scan_project', args, dir);
     assert.equal(r.isError, true, JSON.stringify(args));
     assert.match(text(r), /leave no category to run/);
-    assert.doesNotMatch(text(r), /100\/100|ready to launch/i);
+    assert.doesNotMatch(text(r), /100\/100|ready to launch|Nice work|Almost ready/i);
   }
 });
 
@@ -80,7 +80,7 @@ test('M2: rescan with no changed files says nothing changed and shows the last f
   assert.notEqual(r.isError, true);
   assert.match(text(r), /^Nothing changed since the last scan/);
   assert.match(text(r), /Security basics F/, 'the last full result, not A');
-  assert.doesNotMatch(text(r), /100\/100|Looks ready to launch/);
+  assert.doesNotMatch(text(r), /100\/100|Nice work/);
   assert.equal((r.structuredContent as { unchanged?: boolean }).unchanged, true);
 });
 

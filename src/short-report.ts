@@ -1,7 +1,7 @@
 import { shortWhere } from './checks/common.js';
 import { orderedFindings } from './fixes.js';
 import { needsScopeLine, SECURITY_GRADE_LABEL, securityScopeLine } from './coverage-blind-spots.js';
-import { GRADE_GROUPS } from './grade.js';
+import { CLEAN_VERDICT, GRADE_GROUPS, warningsVerdict } from './grade.js';
 import { bannerLines, bold, dim, gradeColor, green, noticeLines, red, wrap, yellow } from './report.js';
 import type { CategoryResult, Finding, GroupGrade, Report } from './types.js';
 import { ISSUES_LIST_URL, plural } from './util.js';
@@ -181,28 +181,31 @@ export function renderShortReport(report: Report, opts: ShortReportOptions = {})
   lines.push(headerLine(report, width), ...noticeLines(report), '');
 
   // 1. Verdict
-  const warnings = counts.security.warning + counts.launch.warning;
+  // Problems hidden by the baseline still count in the grades, so they count here too.
+  const all = orderedFindings(report);
+  const hidden = all.filter((f) => f.baseline);
+  const hiddenCritical = hidden.filter((f) => f.severity === 'critical').length;
+  const warnings = all.filter((f) => f.severity === 'warning').length;
+  const baselineNote = () =>
+    wrap(
+      'The baseline (.launchdoctor-baseline.json) hides problems you accepted earlier; they still count in the grades. List them with --no-baseline.',
+      width - 2,
+      '  ',
+    ).map(dim);
   if (counts.critical) {
     lines.push(`  ${bold(red(`NOT READY TO LAUNCH: ${plural(counts.critical, 'critical problem')}`))}`);
+  } else if (hiddenCritical) {
+    // Before the warnings: a hidden critical problem is still an F.
+    const verb = hiddenCritical === 1 ? 'is' : 'are';
+    lines.push(
+      `  ${bold(red(`NOT READY TO LAUNCH: ${plural(hiddenCritical, 'critical problem')} ${verb} in your baseline`))}`,
+    );
+    lines.push(...baselineNote());
   } else if (warnings) {
-    lines.push(`  ${bold(yellow(`NOT READY TO LAUNCH: ${plural(warnings, 'problem')} to fix`))}`);
-  } else if (counts.baseline) {
-    // Problems hidden by the baseline still count: never call the project ready because they are not listed.
-    const hidden = orderedFindings(report).filter((f) => f.baseline);
-    const crit = hidden.filter((f) => f.severity === 'critical').length;
-    const n = crit || hidden.length;
-    lines.push(
-      `  ${bold(red(`NOT READY TO LAUNCH: ${plural(n, crit ? 'critical problem' : 'problem')} ${n === 1 ? 'is' : 'are'} in your baseline`))}`,
-    );
-    lines.push(
-      ...wrap(
-        'The baseline (.launchdoctor-baseline.json) hides problems you accepted earlier; they still count in the grades. List them with --no-baseline.',
-        width - 2,
-        '  ',
-      ).map(dim),
-    );
+    lines.push(`  ${bold(yellow(warningsVerdict(warnings)))}`);
+    if (hidden.length) lines.push(...baselineNote());
   } else {
-    lines.push(`  ${bold(green('Ready, as far as Launch Doctor can tell'))}`);
+    lines.push(`  ${bold(green(CLEAN_VERDICT))}`);
     const ran = report.categories.filter((c) => c.applicable && !c.skipped).map((c) => SHORT_NAMES[c.id] ?? c.name);
     const checked = ran.length
       ? `Checked ${list(ran)} in ${plural(report.filesScanned, 'file')}.`
