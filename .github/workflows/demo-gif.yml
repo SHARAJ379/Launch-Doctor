@@ -26,10 +26,16 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
+      # Without a path the action only installs VHS (with ttyd, ffmpeg and the fonts).
       - uses: charmbracelet/vhs-action@0aaf74bab0f8f2acdeb31659800925cce8923073 # v3.0.0
         with:
-          path: docs/demo/demo.tape
           install-fonts: 'true'
+      # Launch Doctor hides its banner when CI or GITHUB_ACTIONS is set (shouldShowBanner in
+      # src/banner.ts). The action empties CI, but GITHUB_ACTIONS stays "true", so remove both for
+      # VHS and the shell it records. The banner's other conditions (a terminal at least 53 columns
+      # wide) come from the tape. The tape shows the banner first, then scrolls to the verdict.
+      - name: Record the demo GIF
+        run: env -u CI -u GITHUB_ACTIONS vhs docs/demo/demo.tape
       - name: Check the GIF size
         run: |
           SIZE=$(stat -c %s docs/demo/demo.gif)
