@@ -177,8 +177,9 @@ export function needsScopeLine(grade: string | null | undefined): boolean {
 }
 
 /**
- * One plain line for under an A or B security grade: what the grade covers, the blind spots it never covers (from
- * BLIND_SPOTS, so it says no more than docs/limits.md), and the command to see the rest.
+ * The text under an A or B security grade: an A is not proof of security, what the grade covers, the blind spots it
+ * never covers (from BLIND_SPOTS, so it says no more than docs/limits.md), and the command to see the rest. It fits
+ * 3 lines of 80 columns with no room to spare (test/security-label.test.ts).
  */
 export function securityScopeLine(
   text: (t: string) => string = (t) => t,
@@ -187,8 +188,8 @@ export function securityScopeLine(
   const notes = BLIND_SPOTS.flatMap((b) => (b.gradeNote ? [b.gradeNote] : []));
   return (
     text(
-      `${SECURITY_GRADE_LABEL} means keys, database rules, access, payments and AI costs; ` +
-        `not ${notes.join(', or ')}. More: `,
+      'An A is not proof your app is secure. It looks for mistakes in keys, database rules, access, ' +
+        `payments and AI costs, not ${notes.join(', or ')}. More: `,
     ) + command(SEE_BLIND_SPOTS)
   );
 }

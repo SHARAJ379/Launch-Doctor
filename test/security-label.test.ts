@@ -5,6 +5,7 @@ import { createDemoProject } from '../src/demo.js';
 import { type PrContext, placeFindings, renderPrComment } from '../src/github.js';
 import { runDoctor } from '../src/index.js';
 import { renderReportMd } from '../src/report-md.js';
+import { wrap } from '../src/report.js';
 import { renderShortReport } from '../src/short-report.js';
 import { renderStepSummary } from '../src/summary.js';
 import type { Report } from '../src/types.js';
@@ -60,8 +61,15 @@ test('an A or B security grade carries the blind-spot line; C to F do not', asyn
 
 test('the blind-spot line names what the grade never covers, from BLIND_SPOTS', () => {
   const line = securityScopeLine();
-  for (const phrase of ['XSS', 'SQL injection', 'dependencies', SEE_BLIND_SPOTS])
+  for (const phrase of ['not proof your app is secure', 'XSS', 'SQL injection', 'dependencies', SEE_BLIND_SPOTS])
     assert.ok(line.includes(phrase), phrase);
+});
+
+test('the blind-spot line fits 3 lines of 80 columns, with the command whole', () => {
+  const lines = wrap(securityScopeLine(), 78, '  ');
+  assert.ok(lines.length <= 3, lines.join('\n'));
+  for (const l of lines) assert.ok(l.length <= 80, `too wide: ${l}`);
+  assert.ok(lines.at(-1)?.endsWith(SEE_BLIND_SPOTS), lines.join('\n'));
 });
 
 test('--json keeps the grades.security field and its grading', async () => {
