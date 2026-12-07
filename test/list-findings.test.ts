@@ -9,7 +9,8 @@ import { makeProject } from './helpers.js';
 import { syntheticReport } from './synthetic.js';
 
 const text = (r: { content: { text: string }[] }) => r.content[0]!.text;
-const data = (r: { structuredContent?: Record<string, unknown> }) => r.structuredContent as Record<string, any>; // biome-ignore lint/suspicious/noExplicitAny: the shape of each result is asserted by the test
+// biome-ignore lint/suspicious/noExplicitAny: the shape of each result is asserted by the test
+const data = (r: { structuredContent?: Record<string, unknown> }) => r.structuredContent as Record<string, any>;
 
 const leaky = () =>
   makeProject({

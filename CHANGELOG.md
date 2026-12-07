@@ -7,11 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.9] - 2026-12-07
+
 ### Changed
 
 - **Clearer wording around the grades.** A clean scan says "Nice work: no problems found in what this scan checked". Warnings with no critical problem no longer say "NOT READY TO LAUNCH": with a B they say "Almost ready: fix N things to get an A", and with a C or D "Getting there: fix N things to get an A" (the lower of the two grades decides). N counts every warning, including those in your baseline. A critical problem, new or in the baseline, still says it is not ready. The line under an A or B security grade now starts "An A is not proof your app is secure". The new verdicts are used in the terminal, `report.md`, `LAUNCH_FIXES.md`, PR comments, the job summary, MCP results, live scans and the `verdict` field of `--json`. Grades and the `--ci` exit code are unchanged.
 - **A shorter README** (319 lines down to about 130). The details moved, unchanged, into `docs/`: the full limits ("Read this first" and "What it cannot do") into the new [docs/limits.md](docs/limits.md), the checks table, grading and network use into [docs/how-it-works.md](docs/how-it-works.md), the example report and the command table into [docs/cli.md](docs/cli.md), "How it is tested" into [docs/accuracy.md](docs/accuracy.md), the MCP example requests into [docs/ai-tools.md](docs/ai-tools.md) and the done list into [docs/roadmap.md](docs/roadmap.md). The `coverage` MCP tool's description now points to docs/limits.md.
-- **The README's pinned versions are checked.** `npm test` now fails if the MCP command (`launch-doctor@x.y.z`) or the Action (`SHARAJ379/Launch-Doctor@vx.y.z`) in the README differs from the version in `package.json`. The release steps in CONTRIBUTING.md and the pull request template now say to update them.
+- **Pinned versions are checked.** `npm test` now fails if a pinned version (`launch-doctor@x.y.z` or `SHARAJ379/Launch-Doctor@vx.y.z`) in the README, `docs/ci.md` or `docs/ai-tools.md` differs from the version in `package.json`. The release steps in CONTRIBUTING.md and the pull request template now say to update them.
 
 ## [0.4.8] - 2026-12-06
 
@@ -383,7 +385,8 @@ First release.
 - `.launchdoctorignore` for silencing findings by id or skipping paths.
 - Support for JavaScript / TypeScript and Python projects.
 
-[Unreleased]: https://github.com/SHARAJ379/Launch-Doctor/compare/v0.4.8...HEAD
+[Unreleased]: https://github.com/SHARAJ379/Launch-Doctor/compare/v0.4.9...HEAD
+[0.4.9]: https://github.com/SHARAJ379/Launch-Doctor/compare/v0.4.8...v0.4.9
 [0.4.8]: https://github.com/SHARAJ379/Launch-Doctor/compare/v0.4.7...v0.4.8
 [0.4.7]: https://github.com/SHARAJ379/Launch-Doctor/compare/v0.4.6...v0.4.7
 [0.4.6]: https://github.com/SHARAJ379/Launch-Doctor/compare/v0.4.5...v0.4.6
