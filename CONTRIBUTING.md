@@ -93,7 +93,7 @@ action.yml        the GitHub Action (builds from source, then runs the CLI with 
 5. **Can't tell from code?** Add a `manual` checklist item instead of guessing.
 6. **Test it.** Add a test in `test/` with `makeProject({...})`. Cover the case that should be reported and a close case that shouldn't. For bug fixes, add a regression test to `test/regressions.test.ts`.
 7. **Run it on real apps.** A rule that is quiet on small test projects can still raise false alarms on real code. Before opening a pull request, run `node scripts/corpus.mjs diff` (see below) and look at every new finding. If one is a false alarm, fix the rule, lower it to a warning or a checklist item, or drop it.
-8. **Document it.** Update the "What it checks" table in `README.md` and add a line under "Unreleased" in `CHANGELOG.md`.
+8. **Document it.** Update the "What it checks" table in `docs/how-it-works.md` (and the short list in `README.md` if a category changes) and add a line under "Unreleased" in `CHANGELOG.md`.
 
 ## Testing against real apps
 
@@ -159,7 +159,7 @@ On GitHub Actions the environment holds `GITHUB_STEP_SUMMARY` and `GITHUB_OUTPUT
 - [ ] `npm test` passes
 - [ ] New behaviour has tests (bug fixes have a regression test)
 - [ ] New finding ids are added to the check's `ids` array
-- [ ] `README.md` (the "What it checks" table) and `docs/cli.md` (the CLI reference) updated if behaviour or flags changed
+- [ ] `docs/how-it-works.md` (the "What it checks" table), `docs/limits.md` (with `src/coverage-blind-spots.ts`) and `docs/cli.md` (the CLI reference) updated if behaviour or flags changed
 - [ ] `CHANGELOG.md` has a line under "Unreleased"
 - [ ] No real-looking secrets in test data
 

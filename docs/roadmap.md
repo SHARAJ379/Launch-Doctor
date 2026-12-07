@@ -4,6 +4,15 @@
 
 This page lists what comes after the 0.5.0 engine rewrite. The rewrite itself (a parser, a project model and a rule engine, phases R0 to R8) is described in [architecture.md](architecture.md). What Launch Doctor checks today, mapped to the OWASP Top 10, and what it does not check, is in [coverage.md](coverage.md).
 
+## Done so far
+
+- [x] Live URL inspection (`launch-doctor scan <url>`: exposed `.env`, source maps, security headers, open Supabase tables via anonymous key)
+- [x] GitHub Action that posts a summary and inline fix prompts on pull requests ([Pull request comments](ci.md#pull-request-comments))
+- [x] Model Context Protocol (MCP) server for direct Claude Code and Cursor integration ([MCP server](ai-tools.md#mcp-server))
+- [x] Extended provider coverage (Clerk, Convex, Appwrite, Lemon Squeezy, Paddle)
+- [x] Mobile framework support (Expo, React Native)
+- [x] Grade history, a README badge and weekly monitoring ([Grade history and badge](configuration.md#grade-history-and-badge), [Scheduled monitoring](ci.md#scheduled-monitoring))
+
 ## The rule that comes first
 
 **No new integrations or features until 0.5.0 (R1 to R8) is merged, with one exception: the [Quick wins](#quick-wins) milestone.** Bug fixes and security fixes are not features and are not blocked. Everything else on this page waits, so the engine rewrite is not built on a moving target and every later feature is written once, on the new engine. Writing and agreeing the plans on this page is allowed; building them is not.

@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **A shorter README** (319 lines down to about 130). The details moved, unchanged, into `docs/`: the full limits ("Read this first" and "What it cannot do") into the new [docs/limits.md](docs/limits.md), the checks table, grading and network use into [docs/how-it-works.md](docs/how-it-works.md), the example report and the command table into [docs/cli.md](docs/cli.md), "How it is tested" into [docs/accuracy.md](docs/accuracy.md), the MCP example requests into [docs/ai-tools.md](docs/ai-tools.md) and the done list into [docs/roadmap.md](docs/roadmap.md). The `coverage` MCP tool's description now points to docs/limits.md.
+
 ## [0.4.8] - 2026-12-06
 
 From a pedantic review of 0.4.7 (every CLI flag, MCP tool, rule and workflow) and from the false alarms measured in [docs/accuracy.md](docs/accuracy.md).

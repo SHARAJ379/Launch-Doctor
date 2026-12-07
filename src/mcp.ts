@@ -307,7 +307,7 @@ export function mcpTools(): ToolDef[] {
       title: 'What the scan checked and could not see',
       description:
         'Use this to know how far to trust a result: which categories ran, were skipped or could not run (with the reason), the detected stack, how many files were read and left out and why, which limits were hit, which network checks were not made, ' +
-        'the blind spots that apply to this project (the README section "What it cannot do"), and the checklist of things to verify by hand. A clean scan is not "everything is fine". Reads the last scan of the folder (refresh: true scans again).',
+        'the blind spots that apply to this project (the "What it cannot do" list in docs/limits.md), and the checklist of things to verify by hand. A clean scan is not "everything is fine". Reads the last scan of the folder (refresh: true scans again).',
       inputSchema: {
         type: 'object',
         properties: {

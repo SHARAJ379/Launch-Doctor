@@ -169,10 +169,10 @@ test('blind spots: the ones for every project, and the ones for this stack and t
   assert.ok(spotIds(unknownStack).includes('stack-python'), 'without counters every stack entry is shown');
 });
 
-test('the blind-spot table and the README section "What it cannot do" say the same things', () => {
-  const readme = readFileSync(fileURLToPath(new URL('../../README.md', import.meta.url)), 'utf8');
+test('the blind-spot table and the section "What it cannot do" in docs/limits.md say the same things', () => {
+  const readme = readFileSync(fileURLToPath(new URL('../../docs/limits.md', import.meta.url)), 'utf8');
   const start = readme.indexOf('## What it cannot do');
-  assert.ok(start >= 0, 'the README has the section');
+  assert.ok(start >= 0, 'docs/limits.md has the section');
   const end = readme.indexOf('\n## ', start + 5);
   const strip = (t: string) => t.replace(/[`*]/g, '');
   const bullets = readme
@@ -184,12 +184,12 @@ test('the blind-spot table and the README section "What it cannot do" say the sa
   for (const b of bullets)
     assert.ok(
       BLIND_SPOTS.some((s) => b.includes(strip(s.readme))),
-      `no blind-spot entry for the README bullet: ${b.slice(0, 90)}`,
+      `no blind-spot entry for the docs/limits.md bullet: ${b.slice(0, 90)}`,
     );
   for (const s of BLIND_SPOTS)
     assert.ok(
       bullets.some((b) => b.includes(strip(s.readme))),
-      `the README has no bullet with "${s.readme}" (entry ${s.id})`,
+      `docs/limits.md has no bullet with "${s.readme}" (entry ${s.id})`,
     );
   assert.equal(new Set(BLIND_SPOTS.map((s) => s.id)).size, BLIND_SPOTS.length, 'ids are unique');
   for (const s of BLIND_SPOTS) assert.ok(s.text.length > 20 && s.text.length <= 320, s.id);

@@ -1,0 +1,54 @@
+# Limits: what Launch Doctor cannot do
+
+Part of the [Launch Doctor](../README.md) documentation.
+
+## Read this first
+
+Launch Doctor is a **quick checklist with teeth, not a security audit**. Please trust it accordingly:
+
+- **It reads your code with pattern rules.** It does not run your app, log in, or understand your business logic. It will sometimes flag code that is fine (a false alarm) and sometimes miss a real problem.
+- **It cannot see your production settings.** Environment variables in Vercel or Netlify, and settings in the Supabase, Firebase or Stripe dashboards, are invisible to it. A typo in a production key or URL will not be caught.
+- **A grade A means "none of the problems we look for were found"**, not "your app is secure".
+- **It is new.** Version 0.x, first released in November 2026, maintained by one person. The checks are tested (see [How it is tested](accuracy.md#how-it-is-tested)), but it has not yet been used on many real projects, so expect rough edges and please [report them](https://github.com/SHARAJ379/Launch-Doctor/issues).
+
+The full list is in [What it cannot do](#what-it-cannot-do).
+
+## What it cannot do
+
+Launch Doctor is useful because it is fast and specific. That also means it has clear blind spots. If any of these matter for your app, use another tool or a human review as well.
+
+**Fast mode and hooks check less than a full scan**
+- `--changed`, `--staged` and the hooks report only on the files that changed, so project-wide problems and anything caused by a change in another file are missed. See [Hooks and fast mode](ai-tools.md#hooks-and-fast-mode) for the list. They are a safety net while you work, not a replacement for a full run before launch.
+
+**It doesn't see your running app or your production settings**
+- Production environment variables (Vercel, Netlify, Render and others) are invisible. A malformed URL, a wrong key or a bad model name in production will not be caught.
+- Settings made in the Supabase, Firebase or Stripe dashboards are invisible. Tables created in the Supabase dashboard (rather than in SQL migrations in your repo) can't be checked for Row Level Security from the code, so you only get a reminder (`scan` can at least test whether they can be read on your live site). The same goes for Storage buckets made public in the dashboard: you get a checklist item to review them.
+- It doesn't run your app, call your API or read your logs (apart from the `GET` requests of `scan`), so errors that only happen at runtime are not found.
+
+**It doesn't do a full security review**
+- Its authorization checks (the `access` category) look for specific, common patterns, not every way access control can fail. They follow one handler at a time: a sign-in check, an owner filter or a permission check done somewhere they can't see (a shared data-access layer, a database rule set up in a dashboard, an ORM extension) is invisible to them, so they may raise a false alarm. Endpoints that are meant to be public (sign-in, webhooks, `subscribe`, `contact_submit`, `newsletter_signup`, `join_waitlist` and similar forms) are skipped by name or URL, but only when the name is the action itself: `subscribers_delete`, `contacts_export` or `feedback_admin_list`, or anything else that also says delete, update, edit, export, list, admin, remove or all, is still checked. A handler that compares the wrong ids, checks the wrong role, or writes something harmless-looking next to the real query may pass. Express handlers are only analysed when they are written inside the `app.get(...)` / `router.post(...)` call; handlers defined in another file and registered by name are not followed. Sign-in middleware added with `app.use(...)` covers only the routes registered after it in the same file; middleware registered in another file is not tracked. A sign-in helper only counts when it appears in the code (an import alone doesn't count), but a call whose result is never checked still counts. Apart from that, the access-control rules it understands are Supabase RLS in SQL files, Firebase rules files, Appwrite permissions, and whether Convex functions check who is calling.
+- It doesn't look for XSS, SQL injection, CSRF, SSRF or similar code-level vulnerabilities.
+- It doesn't check your dependencies for known vulnerabilities. Use `npm audit`, `pip-audit` or Dependabot for that.
+- It is not a penetration test, and its legal-page checks are reminders, not legal advice.
+
+**It decides by patterns, so it can be wrong both ways**
+- Logins, rate limiters and webhook checks are recognised by common names and libraries. Code written in an unusual way may be reported as missing (a false alarm), and code that only looks right may pass (a miss).
+- Route analysis follows local imports 2 levels deep. Dynamic imports and unusual route shapes may not be followed.
+- API-only backends can get legal-page warnings (privacy policy, terms) that may not apply to them.
+- A folder with very little code (for example only a README) can get an A, because there was nothing to find.
+
+**Coverage depends on your stack**
+- **Deepest:** JavaScript and TypeScript web apps (Next.js, Vite/React, Express and similar), with Supabase, Firebase, Prisma, Stripe, Razorpay, and the common AI and email providers.
+- **Good:** Python (FastAPI, Flask, Django): secrets, AI costs, Stripe webhooks, Supabase and the web-app checks. Clerk, Convex, Appwrite, Paddle and Lemon Squeezy have their own checks (new in 0.3.0, so less tried than the ones above).
+- **Mobile (new in 0.3.0):** Expo and React Native apps get mobile versions of the checks. Launch Doctor reads the Expo config (`app.json`, `app.config.*`), `AndroidManifest.xml` and `Info.plist`; Gradle and Xcode project files are not read, and native Swift, Kotlin and Java code is not scanned at all.
+- **Basic:** Ruby, PHP and Go are scanned for hard-coded secrets and a few patterns, but their frameworks and dependency files are not understood.
+
+**It skips some files**
+- `node_modules`, `dist`, `build`, `out`, `coverage`, `vendor`, `venv`, `target`, `generated` and a few other build or dependency folders, and hidden folders other than `.github` (such as `.venv`, `.next` and Launch Doctor's own `.launchdoctor`).
+- Files over 1 MB, minified `.min.js` files, source maps and binary files.
+- Everything after the first 20,000 files, or after 128 MB of text in total (the report says when either happens).
+- Symlinks, FIFOs and other special files.
+
+For apps that handle significant money or sensitive personal or health data, use Launch Doctor as a first pass and get a human security review.
+
+The same limits mapped to the OWASP Top 10 are in [coverage.md](coverage.md). The `coverage` MCP tool reports the ones that apply to a project.
