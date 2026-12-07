@@ -1,10 +1,10 @@
 # Launch Doctor report for Django-SAAS-Boilerplate
 
-Launch Doctor 0.0.0, 2026-01-01. Almost ready: 7 things to improve.
+Launch Doctor 0.0.0, 2026-01-01. Almost ready: fix 7 things to get an A.
 
 **Security basics:** B · **Launch readiness:** B · overall B (89/100)
 
-Security basics means keys, database rules, access, payments and AI costs; not XSS, SQL injection or other code vulnerabilities, or vulnerable dependencies. More: `npx launch-doctor --report`
+An A is not proof your app is secure. It looks for mistakes in keys, database rules, access, payments and AI costs, not XSS, SQL injection or other code vulnerabilities, or vulnerable dependencies. More: `npx launch-doctor --report`
 
 0 critical problems · 7 warnings · 10 to check by hand
 
