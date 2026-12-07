@@ -96,3 +96,20 @@ test('README links to sections that moved into docs/ point to the new files', ()
     assert.ok(headings.has(m[1]!), `README links to #${m[1]}, which is not a heading in the README`);
   }
 });
+
+test('the versions pinned in the README match package.json', () => {
+  const readme = readFileSync(root('README.md'), 'utf8');
+  const { version } = JSON.parse(readFileSync(root('package.json'), 'utf8')) as { version: string };
+  const npmPins = [...readme.matchAll(/launch-doctor@(\d+\.\d+\.\d+)/g)].map((m) => m[1]);
+  const actionPins = [...readme.matchAll(/SHARAJ379\/Launch-Doctor@v(\d+\.\d+\.\d+)/g)].map((m) => m[1]);
+  // If either list is empty, the README's setup lines changed shape: update this test, don't drop the check.
+  assert.ok(npmPins.length > 0, 'README has no launch-doctor@x.y.z pin (the MCP command)');
+  assert.ok(actionPins.length > 0, 'README has no SHARAJ379/Launch-Doctor@vx.y.z pin (the Action)');
+  for (const pin of [...npmPins, ...actionPins]) {
+    assert.equal(
+      pin,
+      version,
+      `README pins ${pin}, but package.json is ${version}: update the README's pinned versions`,
+    );
+  }
+});

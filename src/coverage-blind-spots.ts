@@ -1,10 +1,10 @@
 import type { Report } from './types.js';
 
 /**
- * What Launch Doctor cannot see, one entry for each bullet of the README section "What it cannot do", with a rule for
- * when it applies to a scan. The MCP tool `coverage` shows the entries that apply, so a clean result is not read as
- * "everything is fine". test/coverage.test.ts checks both ways that this table and the README section match: a bullet
- * with no entry, or an entry whose phrase is not in the README, fails the build. The README is not read at run time.
+ * What Launch Doctor cannot see, one entry for each bullet of the section "What it cannot do" in docs/limits.md, with a
+ * rule for when it applies to a scan. The MCP tool `coverage` shows the entries that apply, so a clean result is not
+ * read as "everything is fine". test/coverage.test.ts checks both ways that this table and that section match: a bullet
+ * with no entry, or an entry whose phrase is not on the page, fails the build. The page is not read at run time.
  */
 
 export interface BlindSpotContext {
@@ -17,9 +17,9 @@ export interface BlindSpotContext {
 
 export interface BlindSpot {
   id: string;
-  /** What the person is told: short, and the same claim as the README, never a bigger one. */
+  /** What the person is told: short, and the same claim as docs/limits.md, never a bigger one. */
   text: string;
-  /** A phrase of the README bullet this entry restates (without the Markdown marks `` ` `` and `*`). */
+  /** A phrase of the docs/limits.md bullet this entry restates (without the Markdown marks `` ` `` and `*`). */
   readme: string;
   /**
    * For the blind spots the security grade never covers: how they are named in the one line printed under an A or B
@@ -178,7 +178,7 @@ export function needsScopeLine(grade: string | null | undefined): boolean {
 
 /**
  * One plain line for under an A or B security grade: what the grade covers, the blind spots it never covers (from
- * BLIND_SPOTS, so it says no more than the README), and the command to see the rest.
+ * BLIND_SPOTS, so it says no more than docs/limits.md), and the command to see the rest.
  */
 export function securityScopeLine(
   text: (t: string) => string = (t) => t,

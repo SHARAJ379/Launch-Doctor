@@ -2,7 +2,7 @@
 
 **Launch Doctor does not cover the OWASP Top 10, or any other standard, in full. A clean report means the specific checks listed here found nothing. It does not mean the project is secure.**
 
-This page maps the checks to the [OWASP Top 10 (2021 edition)](https://owasp.org/Top10/) so you can see where the tool helps and where you need something else. It is a map of what exists, not a compliance statement. The README's "What it cannot do" section is the short version of this page.
+This page maps the checks to the [OWASP Top 10 (2021 edition)](https://owasp.org/Top10/) so you can see where the tool helps and where you need something else. It is a map of what exists, not a compliance statement. [What it cannot do](limits.md#what-it-cannot-do) is the short version of this page.
 
 How to read it:
 

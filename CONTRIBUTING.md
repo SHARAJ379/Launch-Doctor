@@ -93,7 +93,7 @@ action.yml        the GitHub Action (builds from source, then runs the CLI with 
 5. **Can't tell from code?** Add a `manual` checklist item instead of guessing.
 6. **Test it.** Add a test in `test/` with `makeProject({...})`. Cover the case that should be reported and a close case that shouldn't. For bug fixes, add a regression test to `test/regressions.test.ts`.
 7. **Run it on real apps.** A rule that is quiet on small test projects can still raise false alarms on real code. Before opening a pull request, run `node scripts/corpus.mjs diff` (see below) and look at every new finding. If one is a false alarm, fix the rule, lower it to a warning or a checklist item, or drop it.
-8. **Document it.** Update the "What it checks" table in `README.md` and add a line under "Unreleased" in `CHANGELOG.md`.
+8. **Document it.** Update the "What it checks" table in `docs/how-it-works.md` (and the short list in `README.md` if a category changes) and add a line under "Unreleased" in `CHANGELOG.md`.
 
 ## Testing against real apps
 
@@ -159,13 +159,13 @@ On GitHub Actions the environment holds `GITHUB_STEP_SUMMARY` and `GITHUB_OUTPUT
 - [ ] `npm test` passes
 - [ ] New behaviour has tests (bug fixes have a regression test)
 - [ ] New finding ids are added to the check's `ids` array
-- [ ] `README.md` (the "What it checks" table) and `docs/cli.md` (the CLI reference) updated if behaviour or flags changed
+- [ ] `docs/how-it-works.md` (the "What it checks" table), `docs/limits.md` (with `src/coverage-blind-spots.ts`) and `docs/cli.md` (the CLI reference) updated if behaviour or flags changed
 - [ ] `CHANGELOG.md` has a line under "Unreleased"
 - [ ] No real-looking secrets in test data
 
 ## Releasing
 
-1. Move the "Unreleased" notes in `CHANGELOG.md` under a new `## [x.y.z] - YYYY-MM-DD` heading, update the links at the bottom, and set the same version in `package.json` (`npm version x.y.z --no-git-tag-version`).
+1. Move the "Unreleased" notes in `CHANGELOG.md` under a new `## [x.y.z] - YYYY-MM-DD` heading, update the links at the bottom, and set the same version in `package.json` (`npm version x.y.z --no-git-tag-version`). In the same change, set the pinned versions in `README.md` to `x.y.z`: the MCP command (`launch-doctor@x.y.z`) and the Action (`SHARAJ379/Launch-Doctor@vx.y.z`). Do the same in `docs/ci.md` and `docs/ai-tools.md`. `npm test` fails if the README's pins differ from `package.json`.
 2. Merge that to `main`, then tag the merge commit and push the tag: `git tag vx.y.z && git push origin vx.y.z`.
 3. The Release workflow tests the tag, publishes to npm first (so a failed publish leaves no GitHub release and does not move `v0`), then creates the GitHub release from the CHANGELOG section and moves the `v0` tag so `uses: SHARAJ379/Launch-Doctor@v0` gets the new version. It publishes with [trusted publishing](https://docs.npmjs.com/trusted-publishers): the workflow proves who it is to npm with a short-lived GitHub token, so no npm token is stored anywhere, and the package gets a provenance statement that links it to the tag and the run. A version that is already on npm is skipped, so a re-run is safe.
 
@@ -180,4 +180,4 @@ A release is only done when every box is ticked. Publishing by hand from a lapto
 - [ ] `npm view launch-doctor@<version> dist.attestations` prints a provenance statement (a `url` and a `provenance` entry with predicate type `https://slsa.dev/provenance/v1`). Empty output means the release is not done.
 - [ ] `npm view launch-doctor dist-tags.latest` is the new version.
 - [ ] Every GitHub Action in `.github/workflows/` and `action.yml` is still pinned by commit SHA with its tag in a comment (Dependabot updates both).
-- [ ] The version strings in `docs/ci.md`, `docs/ai-tools.md` and the README's MCP setup are the new version (`npm test` checks the CI example).
+- [ ] The pinned versions in `README.md` (the MCP command `launch-doctor@x.y.z` and the Action `SHARAJ379/Launch-Doctor@vx.y.z`), `docs/ci.md` and `docs/ai-tools.md` are the new version. `npm test` checks the README's pins against `package.json`, and checks that the CI example matches the `init` template.

@@ -2,6 +2,23 @@
 
 Part of the [Launch Doctor](../README.md) documentation.
 
+## Commands at a glance
+
+| Command | What it does |
+|---|---|
+| `npx launch-doctor [folder]` | Check a project: the short report, and `LAUNCH_FIXES.md` with a fix prompt for every problem |
+| `npx launch-doctor --verbose` | The full report: every category and every finding |
+| `npx launch-doctor --report` | Write `.launchdoctor/report.md`: every finding explained, with its fix prompt number |
+| `npx launch-doctor explain <n>` | What finding n means, how to confirm it and how to fix it |
+| `npx launch-doctor --demo` | Check a built-in sample app full of mistakes |
+| `npx launch-doctor prompt <n> --copy` | Copy fix prompt n to the clipboard |
+| `npx launch-doctor --ci` | Exit with code 1 on critical problems, for CI |
+| `npx launch-doctor scan <url>` | Check your deployed site from the outside |
+| `npx launch-doctor init` | Create `.launchdoctorignore` and a GitHub Actions workflow |
+| `npx launch-doctor init --mcp` | Print the setup for Claude Code, Cursor and Claude Desktop |
+| `npx launch-doctor init --hooks` | Check every AI edit and every commit (`--upgrade` moves them to a new version) |
+
+## Full reference
 
 ```
 npx launch-doctor [folder] [options]
@@ -68,3 +85,56 @@ Category ids for `--only` and `--skip`: `secrets`, `database`, `access`, `paymen
 | `0` | The scan finished (and with `--ci`, no findings at or above `--fail-on`) |
 | `1` | `--ci` was given and there are findings at or above `--fail-on` (baseline findings excluded); also when Node.js is older than 22 |
 | `2` | Usage error (unknown flag, invalid argument, folder not found, no project files in the folder) or a crash |
+
+## Example output
+
+This is the short report `npx launch-doctor --demo` prints in an 80-column terminal. It shows the verdict, a Security basics grade and a Launch readiness grade, the three things to fix first, a one-line count of everything else, and what to do next. `--verbose` prints the full report with every category and every finding (`--ci`, `--changed`, `--staged`, `--pr-comment` and `scan <url>` always print the full report). On a real project, the Next lines also point to `LAUNCH_FIXES.md`, which starts with one prompt for all the critical problems, and to `--report`, which writes every finding explained to `.launchdoctor/report.md`. The banner only appears in an interactive terminal; in a pipe, in CI or with `--no-banner` the report starts at the "Launch Doctor" line (with `--demo`, after the "Demo:" line). In a wider terminal the header lists the whole stack instead of "+2".
+
+```
+
+  Demo: scanning a sample app with the usual weekend-project mistakes…
+
+  ██╗      █████╗ ██╗   ██╗███╗   ██╗ ██████╗██╗  ██╗
+  ██║     ██╔══██╗██║   ██║████╗  ██║██╔════╝██║  ██║
+  ██║     ███████║██║   ██║██╔██╗ ██║██║     ███████║
+  ██║     ██╔══██║██║   ██║██║╚██╗██║██║     ██╔══██║
+  ███████╗██║  ██║╚██████╔╝██║ ╚████║╚██████╗██║  ██║
+  ╚══════╝╚═╝  ╚═╝ ╚═════╝ ╚═╝  ╚═══╝ ╚═════╝╚═╝  ╚═╝
+
+  ██████╗  ██████╗  ██████╗████████╗ ██████╗ ██████╗
+  ██╔══██╗██╔═══██╗██╔════╝╚══██╔══╝██╔═══██╗██╔══██╗
+  ██║  ██║██║   ██║██║        ██║   ██║   ██║██████╔╝
+  ██║  ██║██║   ██║██║        ██║   ██║   ██║██╔══██╗
+  ██████╔╝╚██████╔╝╚██████╗   ██║   ╚██████╔╝██║  ██║
+  ╚═════╝  ╚═════╝  ╚═════╝   ╚═╝    ╚═════╝ ╚═╝  ╚═╝
+  Launch Doctor v0.4.8 · my-weekend-saas · 13 files · Vite, React, Supabase +2
+
+  NOT READY TO LAUNCH: 6 critical problems
+
+  Security basics   F   6 critical · 3 warnings
+  Launch readiness  D   13 polish items
+
+  FIX THESE FIRST
+
+  1. Anyone can use your Stripe account: the live secret key is in your code
+     src/lib/stripe.ts:1  sent to every visitor's browser
+     Rotate the key first: https://dashboard.stripe.com/apikeys
+
+  2. Anyone can run up your OpenAI bill: the key is public in your website
+     .env:3  VITE_OPENAI_API_KEY is copied into your site's JavaScript
+     Rotate the key first: https://platform.openai.com/api-keys
+
+  3. Anyone can read, change or delete every row in the profiles table
+     supabase/migrations/20260101000000_init.sql:1  Row Level Security is off
+
+  Also: 3 more critical · 3 warnings · 13 polish items · 14 to check yourself
+
+  Next
+    npx launch-doctor prompt 1 --demo --copy   copy the fix prompt for 1
+    npx launch-doctor --demo --verbose         the full report
+    On your own project, every fix prompt is saved to LAUNCH_FIXES.md.
+
+  Wrong finding? https://github.com/SHARAJ379/Launch-Doctor/issues
+```
+
+`npx launch-doctor prompt 1 --copy` puts fix prompt 1 on the clipboard and tells you which finding it is for. In an empty folder, or in a project in a language the checks don't read (Rust, Java, .NET and so on), Launch Doctor explains that instead of showing a grade.

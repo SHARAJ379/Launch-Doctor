@@ -4,7 +4,7 @@ import { CONFIG_FILE_MAX_BYTES } from './project.js';
 import { entryKind, pathInside, readRegularFile, writeRegularFile } from './safe-fs.js';
 import { version } from './version.js';
 
-/** The same workflow as the README's "CI integration" example. */
+/** The same workflow as the example in docs/ci.md (test/cli.test.ts checks that they match). */
 export const WORKFLOW_TEMPLATE = `name: Launch Doctor
 on: [pull_request]
 jobs:
