@@ -1,10 +1,10 @@
 # Launch Doctor report for build-a-saas-app-with-flask
 
-Launch Doctor 0.0.0, 2026-01-01. Looks ready to launch.
+Launch Doctor 0.0.0, 2026-01-01. Nice work: no problems found in what this scan checked.
 
 **Security basics:** A · **Launch readiness:** - · overall A (100/100)
 
-Security basics means keys, database rules, access, payments and AI costs; not XSS, SQL injection or other code vulnerabilities, or vulnerable dependencies. More: `npx launch-doctor --report`
+An A is not proof your app is secure. It looks for mistakes in keys, database rules, access, payments and AI costs, not XSS, SQL injection or other code vulnerabilities, or vulnerable dependencies. More: `npx launch-doctor --report`
 
 0 critical problems · 0 warnings · 2 to check by hand
 
