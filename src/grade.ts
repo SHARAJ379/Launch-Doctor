@@ -25,12 +25,17 @@ export function toGrade(score: number): Grade {
 /** The verdict when nothing was found: a statement about this scan, not about the app. */
 export const CLEAN_VERDICT = 'Nice work: no problems found in what this scan checked';
 
-/** The verdict with warnings and no critical issue. An A needs every warning fixed, so that is the number. */
-export function warningsVerdict(warnings: number): string {
-  return `Almost ready: fix ${plural(warnings, 'thing')} to get an A`;
+/**
+ * The verdict with warnings and no critical issue. An A needs every warning fixed, so that is the number. `grades`
+ * are the grades shown with it: "Almost ready" is only for a B, so one C or D among them reads "Getting there".
+ */
+export function warningsVerdict(warnings: number, grades: (Grade | null | undefined)[]): string {
+  const lead = grades.some((g) => g === 'C' || g === 'D') ? 'Getting there' : 'Almost ready';
+  return `${lead}: fix ${plural(warnings, 'thing')} to get an A`;
 }
 
-export function overall(categories: CategoryResult[]) {
+/** The score of a list of categories and the counts behind it. */
+function tally(categories: CategoryResult[]) {
   const scored = categories.filter((c) => c.applicable && c.score !== null);
   const totalWeight = scored.reduce((sum, c) => sum + c.weight, 0);
   let score = totalWeight
@@ -47,14 +52,22 @@ export function overall(categories: CategoryResult[]) {
   if (critical > 0) score = Math.min(score, CRITICAL_CAP);
   else if (warning > 0) score = Math.min(score, 89);
 
+  return { score, grade: toGrade(score), counts: { critical, warning, manual, baseline: 0 } };
+}
+
+export function overall(categories: CategoryResult[]) {
+  const { score, grade, counts } = tally(categories);
+  // A live-site scan has neither of the two groups, so there the overall grade decides.
+  const groups = Object.values(GRADE_GROUPS).map((ids) => groupGrade(categories, ids).grade);
+
   const verdict =
-    critical > 0
-      ? `Not ready to launch: fix ${plural(critical, 'critical issue')} first`
-      : warning > 0
-        ? warningsVerdict(warning)
+    counts.critical > 0
+      ? `Not ready to launch: fix ${plural(counts.critical, 'critical issue')} first`
+      : counts.warning > 0
+        ? warningsVerdict(counts.warning, [grade, ...groups])
         : CLEAN_VERDICT;
 
-  return { score, grade: toGrade(score), verdict, counts: { critical, warning, manual, baseline: 0 } };
+  return { score, grade, verdict, counts };
 }
 
 /** The two headline grades: the categories each one covers. */
@@ -67,7 +80,7 @@ export const GRADE_GROUPS = {
 export function groupGrade(categories: CategoryResult[], ids: readonly string[]): GroupGrade {
   const group = categories.filter((c) => ids.includes(c.id));
   if (!group.some((c) => c.applicable && c.score !== null)) return { score: null, grade: null };
-  const { score, grade } = overall(group);
+  const { score, grade } = tally(group);
   return { score, grade };
 }
 

@@ -6,12 +6,13 @@ import { fileURLToPath } from 'node:url';
 import { fingerprint } from '../src/baseline.js';
 import { createDemoProject } from '../src/demo.js';
 import { renderFixes } from '../src/fixes.js';
+import { CLEAN_VERDICT, GRADE_GROUPS, groupGrade, overall, scoreCategory, toGrade } from '../src/grade.js';
 import { runDoctor } from '../src/index.js';
 import { ProjectContext } from '../src/project.js';
 import { md } from '../src/sanitize.js';
 import { clipboardTools, copyToClipboard, promptFor } from '../src/prompt.js';
 import { renderShortReport, shortCounts } from '../src/short-report.js';
-import type { Report } from '../src/types.js';
+import type { Grade, Report, Severity } from '../src/types.js';
 import { makeProject } from './helpers.js';
 
 const CLI = fileURLToPath(new URL('../src/cli.js', import.meta.url));
@@ -67,7 +68,7 @@ function readNumbers(text: string) {
   const n = (line: string, re: RegExp) => Number(re.exec(line)?.[1] ?? 0);
   return {
     verdictCritical: num(/NOT READY TO LAUNCH: (\d+) critical problems?/),
-    verdictToFix: num(/Almost ready: fix (\d+) things? to get an A/),
+    verdictToFix: num(/(?:Almost ready|Getting there): fix (\d+) things? to get an A/),
     securityCritical: n(security, /(\d+) critical/),
     securityWarnings: n(security, /(\d+) warnings?/),
     launchCritical: n(launch, /(\d+) critical/),
@@ -153,6 +154,8 @@ test('warnings without a critical problem: the verdict counts all of them, basel
     let left = keep;
     for (const c of report.categories) c.findings = c.findings.filter(() => left-- > 0);
     for (const f of report.categories.flatMap((c) => c.findings).slice(0, baselined)) f.baseline = true;
+    // The demo's own grades would not match the few findings kept.
+    report.grades = { security: { score: 85, grade: 'B' }, launch: { score: 100, grade: 'A' } };
     return plain(renderShortReport(report));
   };
   const one = await warningsOnly(1, 0);
@@ -164,6 +167,67 @@ test('warnings without a critical problem: the verdict counts all of them, basel
     assert.doesNotMatch(text, /NOT READY|Nice work/);
   }
 });
+
+/**
+ * The demo report cut down to these findings in one security category (secrets) and one launch category (legal), then
+ * graded by the real grading code.
+ */
+async function graded(security: Severity[], launch: Severity[] = []): Promise<Report> {
+  const report = await demoReport();
+  const wanted: Record<string, Severity[]> = { secrets: security, legal: launch };
+  report.categories = report.categories
+    .filter((c) => c.id in wanted)
+    .map((c) => {
+      const findings = wanted[c.id]!.map((severity) => ({ ...c.findings[0]!, severity }));
+      const score = scoreCategory({ ...c, findings });
+      return { ...c, applicable: true, findings, score, grade: toGrade(score) };
+    });
+  assert.equal(report.categories.length, 2);
+  Object.assign(report, overall(report.categories));
+  report.grades = {
+    security: groupGrade(report.categories, GRADE_GROUPS.security),
+    launch: groupGrade(report.categories, GRADE_GROUPS.launch),
+  };
+  return report;
+}
+
+const W: Severity = 'warning';
+const GRADE_CASES: [string, Severity[], Severity[], Grade, Grade, string, string][] = [
+  // name, security findings, launch findings, security grade, launch grade, terminal verdict, report.verdict
+  ['A', [], [], 'A', 'A', CLEAN_VERDICT, CLEAN_VERDICT],
+  ['B', [W], [], 'B', 'A', 'Almost ready: fix 1 thing to get an A', 'Almost ready: fix 1 thing to get an A'],
+  ['C', [W, W], [], 'C', 'A', 'Getting there: fix 2 things to get an A', 'Getting there: fix 2 things to get an A'],
+  ['D', [W, W, W], [], 'D', 'A', 'Getting there: fix 3 things to get an A', 'Getting there: fix 3 things to get an A'],
+  [
+    'a B next to a D',
+    [W],
+    [W, W, W],
+    'B',
+    'D',
+    'Getting there: fix 4 things to get an A',
+    'Getting there: fix 4 things to get an A',
+  ],
+  [
+    'F',
+    ['critical'],
+    [],
+    'F',
+    'A',
+    'NOT READY TO LAUNCH: 1 critical problem',
+    'Not ready to launch: fix 1 critical issue first',
+  ],
+];
+
+for (const [name, security, launch, securityGrade, launchGrade, terminal, verdict] of GRADE_CASES) {
+  test(`the verdict for ${name}`, async () => {
+    const report = await graded(security, launch);
+    assert.equal(report.grades?.security.grade, securityGrade);
+    assert.equal(report.grades?.launch.grade, launchGrade);
+    assert.equal(report.verdict, verdict);
+    const text = plain(renderShortReport(report));
+    assert.ok(text.includes(`\n  ${terminal}\n`), text);
+  });
+}
 
 test('a critical problem in the baseline keeps NOT READY, even with new warnings', async () => {
   const report = await demoReport();
@@ -291,7 +355,7 @@ test('a project in a language the checks do not read gets an explanation, not a 
   assert.equal(res.status, 0, res.stderr);
   assert.match(res.stdout, /This looks like a Rust project \(Cargo\.toml\)/);
   assert.match(res.stdout, /npx launch-doctor scan https:\/\/your-site\.com/);
-  assert.doesNotMatch(res.stdout, /Security|NOT READY|Almost ready|Nice work/);
+  assert.doesNotMatch(res.stdout, /Security|NOT READY|Almost ready|Getting there|Nice work/);
   // --json and --ci still grade it as before.
   assert.ok(JSON.parse(run([dir, '--json']).stdout).grade);
   // With something to fix (a leaked key), the report is shown as usual.

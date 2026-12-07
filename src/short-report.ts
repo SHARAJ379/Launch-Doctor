@@ -202,7 +202,8 @@ export function renderShortReport(report: Report, opts: ShortReportOptions = {})
     );
     lines.push(...baselineNote());
   } else if (warnings) {
-    lines.push(`  ${bold(yellow(warningsVerdict(warnings)))}`);
+    const grades = [report.grades?.security.grade, report.grades?.launch.grade];
+    lines.push(`  ${bold(yellow(warningsVerdict(warnings, grades)))}`);
     if (hidden.length) lines.push(...baselineNote());
   } else {
     lines.push(`  ${bold(green(CLEAN_VERDICT))}`);
