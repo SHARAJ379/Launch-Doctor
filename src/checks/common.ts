@@ -61,3 +61,23 @@ export function noteCut(out: CheckOutput, id: string, shown: number, all: readon
   if (last.display) last.display = { ...last.display, title: last.display.title + more };
   last.fixPrompt += `\nThe same problem is also here, so fix these too: ${rest.join('; ')}.`;
 }
+
+const MIDDLEWARE_FILE = /(^|\/)(?:src\/)?(middleware|proxy)\.(t|j)s$/;
+/** A file of this name in a helper folder is imported by the middleware, it is not one. */
+const HELPER_FOLDER = /(^|\/)(?:utils?|libs?|helpers|services|supabase|shared|common)\//;
+
+/**
+ * The app's middleware files, each with the code of the helper it hands the request to (Supabase's updateSession in
+ * utils/supabase/middleware.ts, say). The helper alone protects nothing: the middleware decides where it runs.
+ */
+export function middlewareSources(ctx: ProjectContext): { file: SourceFile; code: string }[] {
+  const named = ctx.files.filter((f) => MIDDLEWARE_FILE.test(f.path));
+  const helpers = named.filter((f) => HELPER_FOLDER.test(f.path));
+  return named
+    .filter((f) => !HELPER_FOLDER.test(f.path))
+    .map((file) => {
+      const code = ctx.codeOf(file);
+      const delegates = /from\s+["'][^"'\n]*\/(?:middleware|proxy)["']/.test(code);
+      return { file, code: [code, ...(delegates ? helpers.map((h) => ctx.codeOf(h)) : [])].join('\n') };
+    });
+}

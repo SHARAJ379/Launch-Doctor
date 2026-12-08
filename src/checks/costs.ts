@@ -9,6 +9,7 @@ import {
   clientCode,
   emptyOutput,
   isRouteLike,
+  middlewareSources,
   notApplicable,
   noteCut,
   serverCode,
@@ -140,9 +141,7 @@ export function middlewareBlocksApi(f: SourceFile, code = f.content): boolean {
 
 /** Does a middleware file with this kind of code run on the handler's URL path? */
 function middlewareCovers(ctx: ProjectContext, h: RouteHandler, pattern: RegExp): boolean {
-  return ctx.files.some((f) => {
-    if (!/(^|\/)(?:src\/)?(middleware|proxy)\.(t|j)s$/.test(f.path)) return false;
-    const code = ctx.codeOf(f);
+  return middlewareSources(ctx).some(({ code }) => {
     if (!pattern.test(code)) return false;
     return matcherCovers(matcherEntries(code), h.urlPath) !== false;
   });
@@ -201,7 +200,7 @@ export const costsCheck: Check = {
     if (!browserHits.length) out.passed.push('Paid AI APIs are only called from your server');
 
     // 2. AI endpoints that anyone can call
-    const middlewareProtects = ctx.files.some((f) => middlewareBlocksApi(f, ctx.codeOf(f)));
+    const middlewareProtects = middlewareSources(ctx).some((m) => middlewareBlocksApi(m.file, m.code));
     // Route files with exported handlers are judged one handler at a time (what the handler itself,
     // or the local modules it imports, does). Everything else keeps the older whole-file check.
     const handlers = ctx.files.filter((f) => server(f) && isRouteLike(f)).flatMap((f) => handlersOf(ctx, f));

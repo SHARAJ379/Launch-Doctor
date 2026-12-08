@@ -1,7 +1,7 @@
 import { bodyAfterParams, edgeUnits, findUnits, type Unit } from '../access.js';
 import { AUTH_CHECK_RE, detectAuth } from '../detect.js';
 import type { ProjectContext, SourceFile } from '../project.js';
-import { matchBracket, matcherCovers, matcherToRegExp, withoutImports } from '../routes.js';
+import { matchBracket, matcherCovers, withoutImports } from '../routes.js';
 import type { Check, CheckOutput, Location } from '../types.js';
 import { lineTextAt } from '../util.js';
 import {
@@ -14,6 +14,7 @@ import {
   where,
   NEW_MIGRATION,
   noteCut,
+  middlewareSources,
 } from './common.js';
 import { replaySql } from './sql-replay.js';
 import { MIDDLEWARE_BLOCKS, matcherEntries } from './costs.js';
@@ -33,7 +34,7 @@ const MAX_PER_ID = 5;
 
 /** Sign-in helpers beyond the shared AUTH_CHECK_RE (getCurrentUser(), requireOrgMember(), ...). */
 const AUTH_EXTRA =
-  /\b(?:get|require|ensure|assert|check|verify|validate|fetch|load|must)(?:Current|Signed[iI]n|LoggedIn|Authed)?(?:User|Session|Auth|Viewer|Member|Account|Me)\w*\s*\(|\bgetClaims\s*\(|\bauthenticate\w*\s*\(|\bauth\.protect\s*\(/;
+  /\b(?:get|require|ensure|assert|check|verify|validate|fetch|load|must)(?:Current|Signed[iI]n|LoggedIn|Authed)?(?:User|Session|Auth|Viewer|Member|Account|Me)\w*\s*\(|\bgetClaims\s*\(|\bauthenticate\w*\s*\(|\bauth\.protect\s*\(|\b(?:validate|verify|require|check)_?(?:api|API|Api)_?[kK]ey\w*\s*\(/;
 const PY_AUTH =
   /(?:Depends|Security)\(\s*[\w.]*(?:user|auth|current|session|token|login|verify|jwt|principal|account|member|admin|claims)\w*|\bcurrent_user\b|\bget_jwt_identity\s*\(|\bverify_jwt_in_request\s*\(|\brequest\.user\b|\bg\.user\b|\bsession\[\s*["']user/i;
 
@@ -590,24 +591,37 @@ function mailsCaller(u: Unit): number | null {
 
 // ---------- middleware ----------
 
-function isMiddlewareFile(f: SourceFile): boolean {
-  return /(^|\/)(?:src\/)?(middleware|proxy)\.(t|j)s$/.test(f.path);
+/** A blocking middleware runs on this URL path. */
+/**
+ * The middleware says it leaves this URL alone: every matcher excludes its first segment ("/((?!api|...).*)"), or the
+ * code returns early for it. A Supabase Edge Function is not served by the app's middleware at all.
+ */
+function middlewareSkips(code: string, urlPath: string | null): boolean {
+  const first = /^\/([\w-]+)/.exec(urlPath ?? '')?.[1];
+  if (!first) return false;
+  if (first === 'functions') return true;
+  const excluded = new RegExp(`\\(\\?!(?:[^()]*\\|)?${first}(?:[|/)])`);
+  const entries = matcherEntries(code);
+  if (entries?.length && entries.every((e) => excluded.test(e))) return true;
+  // if (pathname.startsWith('/api/') || ...) { return NextResponse.next() }
+  return new RegExp(
+    `(?<![!\\w])[\\w.]{1,60}\\.startsWith\\(\\s*["'\`]/${first}/?["'\`]\\s*\\)[^;{]{0,300}\\{?\\s*return\\s+NextResponse\\.next\\(`,
+  ).test(code);
 }
 
-/** A blocking middleware runs on this URL path. */
 function middlewareCovers(ctx: ProjectContext, urlPath: string | null): boolean {
-  return ctx.files.some((f) => {
-    if (!isMiddlewareFile(f)) return false;
-    const code = ctx.codeOf(f);
-    return MIDDLEWARE_BLOCKS.test(code) && matcherCovers(matcherEntries(code), urlPath) !== false;
+  return middlewareSources(ctx).some(({ code }) => {
+    return (
+      MIDDLEWARE_BLOCKS.test(code) &&
+      !middlewareSkips(code, urlPath) &&
+      matcherCovers(matcherEntries(code), urlPath) !== false
+    );
   });
 }
 
 /** A blocking middleware runs on every page (so on the pages that Server Actions post to). */
 function middlewareCoversPages(ctx: ProjectContext): boolean {
-  return ctx.files.some((f) => {
-    if (!isMiddlewareFile(f)) return false;
-    const code = ctx.codeOf(f);
+  return middlewareSources(ctx).some(({ code }) => {
     if (!MIDDLEWARE_BLOCKS.test(code)) return false;
     // Protection limited to some routes ("if (isProtectedRoute(req)) auth.protect()") doesn't cover every page.
     if (/createRouteMatcher|isProtectedRoute/.test(code) && !/isPublicRoute/.test(code)) return false;
@@ -615,7 +629,7 @@ function middlewareCoversPages(ctx: ProjectContext): boolean {
     if (entries === null) return true;
     // The matcher has to run on ordinary pages, not just /api or /dashboard.
     const pages = ['/', '/settings', '/account/profile'];
-    return pages.every((p) => entries.some((e) => matcherToRegExp(e)?.test(p)));
+    return pages.every((p) => matcherCovers(entries, p) !== false);
   });
 }
 
