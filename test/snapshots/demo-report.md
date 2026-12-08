@@ -96,7 +96,7 @@ Launch Doctor 0.0.0, 2026-01-01. Not ready to launch: fix 6 critical issues firs
 
 **How to confirm:** In the dashboard under Authentication &gt; Policies, look for the policy named in the finding and check its USING and WITH CHECK expressions.
 
-**How to fix:** Replace it with a policy that checks ownership, for example "using \(auth.uid\(\) = user\_id\)".
+**How to fix:** In a new migration, replace it with a policy that checks ownership, for example "using \(auth.uid\(\) = user\_id\)".
 
 **False alarm?** A table that really is meant to be written by anyone \(a public guestbook\) is rare; add rate limits and if it really is fine, add the rule id to .launchdoctorignore or put a launch-doctor-ignore comment on the line.
 

@@ -2,6 +2,7 @@ import type { ProjectContext, SourceFile } from '../project.js';
 import type { Location } from '../types.js';
 import { lineAt } from '../util.js';
 import { appCode, at } from './common.js';
+import { openness, replaySql } from './sql-replay.js';
 
 /** A Supabase Storage bucket that is set to public somewhere in the repo. */
 export interface PublicBucket {
@@ -94,42 +95,61 @@ const unquote = (v: string) =>
     .replace(/^'(.*)'$/s, '$1')
     .trim();
 
-/** The text inside "using ( ... )" or "with check ( ... )", with balanced parentheses. */
-function clause(body: string, keyword: RegExp): string | null {
-  const m = keyword.exec(body);
-  if (!m) return null;
-  let i = m.index + m[0].length;
-  while (/\s/.test(body[i] ?? '')) i++;
-  if (body[i] !== '(') return null;
-  let depth = 0;
-  for (let j = i; j < body.length; j++) {
-    if (body[j] === '(') depth++;
-    else if (body[j] === ')' && --depth === 0) return body.slice(i + 1, j).trim();
-  }
-  return null;
-}
-
 /**
- * Is this policy condition open to anyone? "true", or only a bucket check like
- * "bucket_id = 'avatars'", says nothing about who the caller is.
+ * Is this policy condition open to anyone? "true" (or a tautology, or only "is signed in"), or only a bucket check
+ * like "bucket_id = 'avatars'", says nothing about whose file it is.
  */
-function openCondition(cond: string): { open: boolean; buckets: string[] } {
+function openCondition(cond: string): { open: boolean; signedIn: boolean; buckets: string[] } {
   let c = cond.trim();
   while (/^\(([\s\S]*)\)$/.test(c)) c = c.slice(1, -1).trim();
-  if (/^true$/i.test(c)) return { open: true, buckets: [] };
+  const whole = openness(cond);
+  if (whole) return { open: true, signedIn: whole === 'signed-in', buckets: [] };
   const buckets: string[] = [];
-  const parts = c.split(/\s+and\s+/i);
-  for (const raw of parts) {
+  let signedIn = false;
+  for (const raw of c.split(/\s+and\s+/i)) {
     let p = raw.trim();
     while (/^\(([\s\S]*)\)$/.test(p)) p = p.slice(1, -1).trim();
     const m = /^bucket_id\s*=\s*'([^']+)'(?:::text)?$/i.exec(p);
-    if (!m) return { open: false, buckets: [] };
-    buckets.push(m[1]!);
+    if (m) {
+      buckets.push(m[1]!);
+      continue;
+    }
+    const part = openness(raw);
+    if (!part) return { open: false, signedIn: false, buckets: [] };
+    signedIn ||= part === 'signed-in';
   }
-  return { open: true, buckets };
+  return { open: true, signedIn, buckets };
 }
 
-function analyzeSql(file: SourceFile, buckets: PublicBucket[], policies: OpenStoragePolicy[]): void {
+/** create policy "..." on storage.objects for insert to anon with check (bucket_id = 'avatars'); */
+function openStoragePolicies(files: SourceFile[]): OpenStoragePolicy[] {
+  const out: OpenStoragePolicy[] = [];
+  for (const p of replaySql(files).policies) {
+    if (p.schema !== 'storage' || p.table !== 'objects' || p.restrictive) continue;
+    if (p.command === 'select') continue; // reading files is what a public bucket is for; covered by the bucket item
+    const conds = [p.using, p.check].filter((c): c is string => c !== null);
+    if (!conds.length) continue;
+    const checks = conds.map(openCondition);
+    if (!checks.every((c) => c.open)) continue;
+    // No "to ..." clause means the policy applies to everyone, signed out too.
+    const bySignIn = checks.every((c) => c.signedIn);
+    const toEveryone = !bySignIn && (!p.roles.length || p.roles.some((r) => r === 'anon' || r === 'public'));
+    const signedIn = !toEveryone && (bySignIn || p.roles.includes('authenticated'));
+    if (!toEveryone && !signedIn) continue;
+    // Signed-in users uploading files is normal; replacing or deleting everyone's files is not.
+    if (signedIn && p.command === 'insert') continue;
+    out.push({
+      name: p.name,
+      buckets: [...new Set(checks.flatMap((c) => c.buckets))],
+      insertOnly: p.command === 'insert',
+      signedIn,
+      loc: p.loc,
+    });
+  }
+  return out;
+}
+
+function analyzeSql(file: SourceFile, buckets: PublicBucket[]): void {
   const sql = stripSqlComments(file.content);
   let m: RegExpExecArray | null;
 
@@ -157,35 +177,6 @@ function analyzeSql(file: SourceFile, buckets: PublicBucket[], policies: OpenSto
   while ((m = updateRe.exec(sql))) {
     buckets.push({ name: m[1]!, loc: { file: file.path, line: lineAt(sql, m.index) } });
   }
-
-  // create policy "..." on storage.objects for insert to anon with check (bucket_id = 'avatars');
-  const policyRe = /create\s+policy\s+("([^"]+)"|(\w+))\s+on\s+"?storage"?\s*\.\s*"?objects"?([\s\S]*?);/gi;
-  while ((m = policyRe.exec(sql))) {
-    const body = m[4] ?? '';
-    const rolesMatch = /\bto\s+((?:"?\w+"?\s*,\s*)*"?\w+"?)/i.exec(body);
-    const roles = rolesMatch ? rolesMatch[1]!.split(',').map((r) => r.replace(/"/g, '').trim().toLowerCase()) : [];
-    // No "to ..." clause means the policy applies to everyone, signed out too.
-    const toEveryone = !roles.length || roles.some((r) => r === 'anon' || r === 'public');
-    const signedIn = !toEveryone && roles.includes('authenticated');
-    if (!toEveryone && !signedIn) continue;
-    const command = /\bfor\s+(all|select|insert|update|delete)\b/i.exec(body)?.[1]?.toLowerCase() ?? 'all';
-    if (command === 'select') continue; // reading files is what a public bucket is for; covered by the bucket item
-    // Signed-in users uploading files is normal; replacing or deleting everyone's files is not.
-    if (signedIn && command === 'insert') continue;
-    const conds = [clause(body, /\busing\b/i), clause(body, /\bwith\s+check\b/i)].filter(
-      (c): c is string => c !== null,
-    );
-    if (!conds.length) continue;
-    const checks = conds.map(openCondition);
-    if (!checks.every((c) => c.open)) continue;
-    policies.push({
-      name: m[2] ?? m[3] ?? 'policy',
-      buckets: [...new Set(checks.flatMap((c) => c.buckets))],
-      insertOnly: command === 'insert',
-      signedIn,
-      loc: { file: file.path, line: lineAt(sql, m.index) },
-    });
-  }
 }
 
 /** [storage.buckets.avatars] ... public = true in supabase/config.toml */
@@ -208,10 +199,10 @@ const USES_STORAGE = /\.storage\s*\.\s*(?:from|createBucket|updateBucket|listBuc
 
 export function analyzeStorage(ctx: ProjectContext) {
   const buckets: PublicBucket[] = [];
-  const policies: OpenStoragePolicy[] = [];
+  const policies = openStoragePolicies(ctx.files);
   for (const f of ctx.files) {
     const lower = f.path.toLowerCase();
-    if (lower.endsWith('.sql')) analyzeSql(f, buckets, policies);
+    if (lower.endsWith('.sql')) analyzeSql(f, buckets);
     else if (/(^|\/)supabase\/config\.toml$/.test(lower)) analyzeConfig(f, buckets);
   }
   for (const m of ctx.findCode(CODE_BUCKET, appCode, 20)) buckets.push({ name: m.match[2]!, loc: at(m) });

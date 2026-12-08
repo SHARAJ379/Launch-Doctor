@@ -146,7 +146,8 @@ export const RULE_EXPLANATIONS: Record<string, RuleExplanation> = {
       'A policy with "true" as its rule lets anyone, even signed-out visitors, add, edit or delete rows. It is as open as having no RLS at all.',
     howToConfirm:
       'In the dashboard under Authentication > Policies, look for the policy named in the finding and check its USING and WITH CHECK expressions.',
-    howToFix: 'Replace it with a policy that checks ownership, for example "using (auth.uid() = user_id)".',
+    howToFix:
+      'In a new migration, replace it with a policy that checks ownership, for example "using (auth.uid() = user_id)".',
     falsePositiveHint: `A table that really is meant to be written by anyone (a public guestbook) is rare; add rate limits and ${IGNORE_HINT.charAt(0).toLowerCase()}${IGNORE_HINT.slice(1)}`,
   },
   'supabase-signed-in-write-policy': {
