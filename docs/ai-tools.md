@@ -36,7 +36,7 @@ This sets up three things, merging into files you already have (it never replace
 | `.cursor/hooks.json` | A Cursor `stop` hook. When the agent finishes, Launch Doctor checks the files changed since the last commit and, if it finds problems, sends them back to the agent as a follow-up message. (Cursor's `afterFileEdit` hook is not used: its documentation doesn't say that its output reaches the agent.) |
 | `.git/hooks/pre-commit` (or wherever `core.hooksPath` points) | Checks the staged files before each commit. Only critical problems stop the commit; it prints nothing when all is well. Skip it once with `git commit --no-verify`. If the tool itself fails (for example npx can't reach npm), you see the error and the commit goes ahead. An existing shell hook keeps its content and the check is added at the top; a hook written in another language is left alone. |
 
-The hooks run `npx --yes "launch-doctor@X.Y.Z"`, pinned to the exact version that wrote them (for example `launch-doctor@0.4.9`), so a hook never runs a release that was published after you set it up. Older releases wrote a minor range (`launch-doctor@^0.4.0`); those hooks still work and are recognised. npx uses your installed copy if it matches, and otherwise downloads that version from npm the first time. To move them to a newer version, run `npx launch-doctor@<version> init --hooks --upgrade`: it changes only the launch-doctor command in each hook, prints the lines before and after, and leaves your other hooks alone. Hooks installed without a version are reported, not rewritten. Everything else stays local.
+The hooks run `npx --yes "launch-doctor@X.Y.Z"`, pinned to the exact version that wrote them (for example `launch-doctor@0.4.10`), so a hook never runs a release that was published after you set it up. Older releases wrote a minor range (`launch-doctor@^0.4.0`); those hooks still work and are recognised. npx uses your installed copy if it matches, and otherwise downloads that version from npm the first time. To move them to a newer version, run `npx launch-doctor@<version> init --hooks --upgrade`: it changes only the launch-doctor command in each hook, prints the lines before and after, and leaves your other hooks alone. Hooks installed without a version are reported, not rewritten. Everything else stays local.
 
 **`--changed` and `--staged`** are the fast mode the hooks use. You can run them yourself too:
 
@@ -63,13 +63,13 @@ Run a full `npx launch-doctor` before you launch, and keep `--ci` on pull reques
 **Claude Code:**
 
 ```bash
-claude mcp add launch-doctor -- npx -y "launch-doctor@0.4.9" mcp
+claude mcp add launch-doctor -- npx -y "launch-doctor@0.4.10" mcp
 ```
 
 On native Windows (PowerShell or cmd, not WSL), Claude Code needs `cmd /c` to start `npx`, and the version is written without the `^`, which cmd drops:
 
 ```powershell
-claude mcp add launch-doctor -- cmd /c npx -y launch-doctor@0.4.9 mcp
+claude mcp add launch-doctor -- cmd /c npx -y launch-doctor@0.4.10 mcp
 ```
 
 **Cursor** (`.cursor/mcp.json`) and other tools that use the same format:
@@ -77,7 +77,7 @@ claude mcp add launch-doctor -- cmd /c npx -y launch-doctor@0.4.9 mcp
 ```json
 {
   "mcpServers": {
-    "launch-doctor": { "command": "npx", "args": ["-y", "launch-doctor@0.4.9", "mcp"] }
+    "launch-doctor": { "command": "npx", "args": ["-y", "launch-doctor@0.4.10", "mcp"] }
   }
 }
 ```
