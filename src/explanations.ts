@@ -269,8 +269,9 @@ export const RULE_EXPLANATIONS: Record<string, RuleExplanation> = {
     title: 'Anyone can send email from your domain',
     whyItMatters: 'Bots use an open mail route to send spam, which costs money and ruins your sending reputation.',
     howToConfirm: 'Call the route with curl and your own second address. If the mail arrives, anyone can do it.',
-    howToFix: 'Require sign-in and mail only that person, or add a captcha and a rate limit.',
-    falsePositiveHint: `A rate limit set up at your host or gateway can't be seen from the code. ${IGNORE_HINT}`,
+    howToFix:
+      'Require sign-in and mail only that person, or add a captcha. A rate limit helps but is not enough alone.',
+    falsePositiveHint: `A captcha or bot check set up at your host or gateway can't be seen from the code. ${IGNORE_HINT}`,
   },
   'hardcoded-fallback-secret': {
     title: 'Secret written into the code',

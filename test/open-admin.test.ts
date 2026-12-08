@@ -92,6 +92,25 @@ export async function POST(req: Request) {
   });
   const open = of(await scan(mail('[email]'), { resend: '^4' }), 'open-email-relay');
   assert.equal(open[0]?.severity, 'warning');
+  // A rate limit only slows the spam: still flagged. A verified captcha is not.
+  const guarded = (line: string) => {
+    const files = mail('email');
+    files['app/api/send/route.ts'] = files['app/api/send/route.ts'].replace(
+      'await resend',
+      `${line}
+  await resend`,
+    );
+    return files;
+  };
+  const limited = await scan(guarded('await ratelimit.limit(ip);'), { resend: '^4' });
+  assert.equal(of(limited, 'open-email-relay').length, 1);
+  const human = await scan(
+    guarded('if (!(await verifyTurnstile(token))) return new Response(null, { status: 400 });'),
+    {
+      resend: '^4',
+    },
+  );
+  assert.deepEqual(of(human, 'open-email-relay'), []);
   // A contact form that mails its owner is fine.
   assert.deepEqual(of(await scan(mail("'owner@example.com'"), { resend: '^4' }), 'open-email-relay'), []);
 });
