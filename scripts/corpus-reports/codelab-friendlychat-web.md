@@ -22,6 +22,9 @@ Launch Doctor 0.0.0, 2026-01-01. Not ready to launch: fix 8 critical issues firs
 - It does not check your dependencies for known vulnerabilities: use npm audit, pip-audit or Dependabot.
 - It is not a penetration test, and its legal-page checks are reminders, not legal advice.
 - Logins, rate limiters and webhook checks are recognised by common names and libraries, so code written in an unusual way can be reported as missing \(a false alarm\) and code that only looks right can pass \(a miss\).
+- The admin-key and open-mail checks look at one handler and what it calls, so a gateway or private network can mean a false alarm; mail sent by calling a provider HTTP API directly is not recognised.
+- SQL rules are read from the files in the repository, not from the database: dashboard changes and SQL built at run time are not seen, and migrations are ordered by file name.
+- Instruction-like names from the project are withheld by a list of phrases, which cannot catch every wording; the "untrusted data" label is the main protection.
 - Route analysis follows local imports 2 levels deep; dynamic imports and unusual route shapes may not be followed.
 - API-only backends can get legal-page warnings \(privacy policy, terms\) that may not apply to them.
 - JavaScript and TypeScript web apps \(Next.js, Vite/React, Express and similar, with Supabase, Firebase, Prisma, Stripe, Razorpay and the common AI and email providers\) are covered the deepest.
@@ -165,7 +168,7 @@ Launch Doctor 0.0.0, 2026-01-01. Not ready to launch: fix 8 critical issues firs
 
 **Where:** the whole project · **Rule:** `no-error-tracking` · **Id:** `80636efe`
 
-**This finding:** When your app breaks for a user, you won't know unless they bother to tell you. Most people don't — they just leave. We looked for an error tracker \(Sentry, PostHog, Bugsnag, Rollbar, Datadog and others\) in your dependencies and found none.
+**This finding:** When your app breaks for a user, you won't know unless they bother to tell you. Most people don't — they just leave. We looked for code that uses an error tracker \(Sentry, PostHog, Bugsnag, Rollbar, Datadog and others\) and found none.
 
 **Why it matters:** When something breaks for users, nobody tells you. You find out from a refund request or a bad review, days later.
 

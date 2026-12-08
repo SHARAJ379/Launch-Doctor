@@ -24,6 +24,8 @@ An A is not proof your app is secure. It looks for mistakes in keys, not XSS, SQ
 - It does not check your dependencies for known vulnerabilities: use npm audit, pip-audit or Dependabot.
 - It is not a penetration test, and its legal-page checks are reminders, not legal advice.
 - Logins, rate limiters and webhook checks are recognised by common names and libraries, so code written in an unusual way can be reported as missing \(a false alarm\) and code that only looks right can pass \(a miss\).
+- The admin-key and open-mail checks look at one handler and what it calls, so a gateway or private network can mean a false alarm; mail sent by calling a provider HTTP API directly is not recognised.
+- Instruction-like names from the project are withheld by a list of phrases, which cannot catch every wording; the "untrusted data" label is the main protection.
 - Route analysis follows local imports 2 levels deep; dynamic imports and unusual route shapes may not be followed.
 - JavaScript and TypeScript web apps \(Next.js, Vite/React, Express and similar, with Supabase, Firebase, Prisma, Stripe, Razorpay and the common AI and email providers\) are covered the deepest.
 - Python \(FastAPI, Flask, Django\) is covered for secrets, AI costs, Stripe webhooks, Supabase and the web-app checks, less deeply than JavaScript and TypeScript.
