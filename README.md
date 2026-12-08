@@ -27,13 +27,15 @@ All commands and options, and a full example report: [docs/cli.md](docs/cli.md).
 
 ## What it checks
 
-- **Keys:** provider API keys and private keys written in code, secrets in public variables (`VITE_`, `NEXT_PUBLIC_` and similar), committed `.env` files.
-- **Database rules:** Supabase Row Level Security and policies, Supabase Storage, Firebase rules, Convex and Appwrite permissions.
-- **Access patterns:** endpoints that change data without checking who is calling, and records loaded by id without an owner check, one handler at a time.
+- **Keys:** provider API keys and private keys written in code, secrets with a value written in as a fallback (`process.env.JWT_SECRET || "..."`) or as a constant, secrets in public variables (`VITE_`, `NEXT_PUBLIC_` and similar), committed `.env` files.
+- **Database rules:** Supabase Row Level Security and policies (your SQL migrations are read in order, so a later `drop policy` or `alter policy` counts), Supabase Storage, Firebase rules, Convex and Appwrite permissions.
+- **Access patterns:** handlers anyone can call that use your admin key (the Supabase service role, `auth.admin.*`) or send email to any address, endpoints that change data without checking who is calling, and records loaded by id without an owner check, one handler at a time.
 - **Payments:** Stripe, Lemon Squeezy and Paddle webhooks that don't verify the signature, or verify the wrong body; Razorpay payments never verified on the server.
 - **AI costs:** paid AI endpoints anyone can call, with no sign-in or rate limit, and AI keys used from the browser.
 - **Launch readiness:** email sender setup, error tracking, legal pages, account deletion, template leftovers.
 - **Your live site:** `npx launch-doctor scan https://myapp.com` checks the deployed site for exposed files, source maps, keys in the JavaScript and open Supabase tables. Only scan sites you own ([details](docs/live-scan.md)).
+
+What could not be checked is shown as **not checked**, never as passed.
 
 Every check, and how the grades are worked out: [docs/how-it-works.md](docs/how-it-works.md).
 

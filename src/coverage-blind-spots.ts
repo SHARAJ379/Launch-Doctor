@@ -92,6 +92,24 @@ export const BLIND_SPOTS: BlindSpot[] = [
     applies: always,
   },
   {
+    id: 'admin-mail-depth',
+    text: 'The admin-key and open-mail checks look at one handler and what it calls, so a gateway or private network can mean a false alarm; mail sent by calling a provider HTTP API directly is not recognised.',
+    readme: 'The admin-key and open-mail checks look at one handler and what it calls',
+    applies: (c) => c.ran.has('access'),
+  },
+  {
+    id: 'sql-replay',
+    text: 'SQL rules are read from the files in the repository, not from the database: dashboard changes and SQL built at run time are not seen, and migrations are ordered by file name.',
+    readme: 'The SQL replay reads the files in your repository, not your database',
+    applies: (c) => c.ran.has('database'),
+  },
+  {
+    id: 'untrusted-names',
+    text: 'Instruction-like names from the project are withheld by a list of phrases, which cannot catch every wording; the "untrusted data" label is the main protection.',
+    readme: 'Withholding instruction-like names uses a list of phrases',
+    applies: always,
+  },
+  {
     id: 'route-depth',
     text: 'Route analysis follows local imports 2 levels deep; dynamic imports and unusual route shapes may not be followed.',
     readme: 'Route analysis follows local imports 2 levels deep',
@@ -105,8 +123,8 @@ export const BLIND_SPOTS: BlindSpot[] = [
   },
   {
     id: 'tiny-project',
-    text: 'A folder with very little code (for example only a README) can get an A, because there was nothing to find.',
-    readme: 'A folder with very little code',
+    text: 'A small project can get an A because there was little to find; only a folder with next to no code is left ungraded.',
+    readme: 'A folder with next to no code is not graded',
     applies: (c) => c.report.filesScanned < 5,
   },
   {

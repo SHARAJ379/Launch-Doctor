@@ -33,9 +33,12 @@ Launch Doctor is useful because it is fast and specific. That also means it has 
 
 **It decides by patterns, so it can be wrong both ways**
 - Logins, rate limiters and webhook checks are recognised by common names and libraries. Code written in an unusual way may be reported as missing (a false alarm), and code that only looks right may pass (a miss).
+- The admin-key and open-mail checks look at one handler and what it calls. A gateway, a private network or a check done where the code can't be followed is invisible, so they can raise a false alarm. Mail sent by calling a provider's HTTP API directly is not recognised.
+- The SQL replay reads the files in your repository, not your database: changes made in the dashboard, and anything done by SQL built at run time, are not seen. Migrations are ordered by file name.
+- Withholding instruction-like names uses a list of phrases, which cannot catch every wording. The "untrusted data" label is the main protection.
 - Route analysis follows local imports 2 levels deep. Dynamic imports and unusual route shapes may not be followed.
 - API-only backends can get legal-page warnings (privacy policy, terms) that may not apply to them.
-- A folder with very little code (for example only a README) can get an A, because there was nothing to find.
+- A folder with next to no code is not graded. A small project can still get an A because there was little to find.
 
 **Coverage depends on your stack**
 - **Deepest:** JavaScript and TypeScript web apps (Next.js, Vite/React, Express and similar), with Supabase, Firebase, Prisma, Stripe, Razorpay, and the common AI and email providers.
