@@ -1,7 +1,9 @@
 import { isAbsolute, relative, resolve } from 'node:path';
 import { changedFiles } from './changed.js';
+import { shortWhere } from './checks/common.js';
 import { runDoctor } from './index.js';
 import type { Finding, Report } from './types.js';
+import { fenceUntrusted, neutralise, UNTRUSTED_NOTE } from './untrusted.js';
 
 export type HookKind = 'claude' | 'cursor';
 
@@ -33,21 +35,20 @@ export function renderHookMessage(findings: Finding[], scope: string): string {
     `Launch Doctor found ${findings.length === 1 ? 'a problem' : `${findings.length} problems`} in ${scope}:`,
     '',
   ];
-  findings.slice(0, MAX_FINDINGS).forEach((f, i) => {
-    const where = f.location ? ` (${f.location.file}${f.location.line ? `:${f.location.line}` : ''})` : '';
-    lines.push(
-      `${i + 1}. [${f.severity}] ${f.title}${where} [rule: ${f.id}${f.ref ? ` · id ${f.ref}` : ''}]`,
-      `   Why: ${f.why}`,
-      `   Fix: ${f.fixPrompt}`,
-      '',
-    );
+  // What was found and where holds names from the project, so it sits in a labelled fence; the fixes follow it.
+  const shown = findings.slice(0, MAX_FINDINGS);
+  const found = shown.map((f, i) => {
+    const where = f.location ? ` (${shortWhere(f.location)})` : '';
+    return `${i + 1}. [${f.severity}] ${f.title}${where} [rule: ${f.id}${f.ref ? ` · id ${f.ref}` : ''}]\n   Why: ${f.why}`;
   });
+  lines.push(UNTRUSTED_NOTE, fenceUntrusted(found.join('\n')), '');
+  for (const [i, f] of shown.entries()) lines.push(`${i + 1}. Fix: ${f.fixPrompt}`, '');
   if (findings.length > MAX_FINDINGS)
     lines.push(`...and ${findings.length - MAX_FINDINGS} more. Run "npx launch-doctor --changed" to see them all.`, '');
   lines.push(
     'Please fix these. If one is a false alarm, do not silence it yourself: tell the user why, and let them decide whether to add a launch-doctor-ignore comment.',
   );
-  return lines.join('\n');
+  return neutralise(lines.join('\n'));
 }
 
 function parse(stdin: string): Record<string, unknown> {

@@ -3,6 +3,7 @@ import { isCodeFile, isTestPath, type Match, type ProjectContext, type SourceFil
 export { isRouteLike } from '../project.js';
 
 import type { CheckOutput, Location } from '../types.js';
+import { neutralise } from '../untrusted.js';
 
 export function emptyOutput(): CheckOutput {
   return { applicable: true, findings: [], passed: [], manual: [] };
@@ -19,13 +20,15 @@ export function at(m: Match): Location {
 /** "src/app.ts (line 4)": for sentences and prompts. */
 export function where(loc?: Location): string {
   if (!loc) return '';
-  return loc.line ? `${loc.file} (line ${loc.line})` : loc.file;
+  const file = neutralise(loc.file);
+  return loc.line ? `${file} (line ${loc.line})` : file;
 }
 
 /** "src/app.ts:4": for lists and headings (clickable in most editors). */
 export function shortWhere(loc?: Location): string {
   if (!loc) return '';
-  return loc.line ? `${loc.file}:${loc.line}` : loc.file;
+  const file = neutralise(loc.file);
+  return loc.line ? `${file}:${loc.line}` : file;
 }
 
 /** App code we care about: real source files, not tests. */

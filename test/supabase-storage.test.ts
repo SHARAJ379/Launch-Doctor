@@ -36,7 +36,7 @@ test('a public bucket whose name suggests private files is a warning', async () 
   assert.match(f[0]!.title, /"invoices" is public/);
   assert.deepEqual(f[0]!.location, { file: 'supabase/migrations/001_storage.sql', line: 1 });
   assert.match(f[0]!.fixPrompt, /createSignedUrl/);
-  assert.match(f[0]!.fixPrompt, /supabase\/migrations\/001_storage\.sql \(line 1\)/);
+  assert.match(f[0]!.fixPrompt, /`supabase\/migrations\/001_storage\.sql` \(line 1\)/);
   // The public, harmless-looking bucket is listed on the checklist; the private one isn't public at all.
   assert.match(manual(r, 'supabase-storage-dashboard')!.title, /buckets: logos\./);
 });
