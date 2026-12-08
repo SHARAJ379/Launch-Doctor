@@ -84,12 +84,20 @@ export function shortCounts(report: Report): ShortCounts {
   };
 }
 
-function gradeRow(label: string, g: GroupGrade | undefined, parts: string[], hidden = 0): string {
+function gradeRow(
+  label: string,
+  g: GroupGrade | undefined,
+  parts: string[],
+  hidden = 0,
+  unchecked: string[] = [],
+): string {
   const letter = g?.grade ? bold(gradeColor(g.grade)(g.grade)) : dim('-');
   // "all good" only next to an A: a lower grade with nothing listed means its findings are in the baseline.
   const quiet =
     g?.grade === 'A'
-      ? green('all good')
+      ? unchecked.length
+        ? dim(`nothing found (not checked: ${unchecked.join(', ')})`)
+        : green('all good')
       : dim(hidden ? `${plural(hidden, 'finding')} in your baseline` : 'see --verbose');
   const summary = !g?.grade ? dim('not checked') : parts.length ? parts.join(dim(' · ')) : quiet;
   return `  ${label.padEnd(18)}${letter}   ${summary}`;
@@ -156,6 +164,9 @@ function commandRows(rows: [string, string][], width: number): string[] {
 function notChecked(report: Report): string[] {
   const out: string[] = [];
   const byId = new Map(report.categories.map((c) => [c.id, c] as [string, CategoryResult]));
+  // Email is named below, with what to do about it.
+  for (const c of report.categories)
+    if (c.notChecked && c.id !== 'email') out.push((SHORT_NAMES[c.id] ?? c.name).toString());
   for (const c of report.categories) if (c.skipped) out.push(`${SHORT_NAMES[c.id] ?? c.name} (skipped)`);
   const email = byId.get('email');
   const dns = email?.manual.find((m) => m.id === 'email-dns');
@@ -206,8 +217,10 @@ export function renderShortReport(report: Report, opts: ShortReportOptions = {})
     lines.push(`  ${bold(yellow(warningsVerdict(warnings, grades)))}`);
     if (hidden.length) lines.push(...baselineNote());
   } else {
-    lines.push(`  ${bold(green(CLEAN_VERDICT))}`);
-    const ran = report.categories.filter((c) => c.applicable && !c.skipped).map((c) => SHORT_NAMES[c.id] ?? c.name);
+    lines.push(`  ${bold(report.ungraded ? yellow(report.verdict) : green(CLEAN_VERDICT))}`);
+    const ran = report.categories
+      .filter((c) => c.applicable && !c.skipped && !c.notChecked)
+      .map((c) => SHORT_NAMES[c.id] ?? c.name);
     const checked = ran.length
       ? `Checked ${list(ran)} in ${plural(report.filesScanned, 'file')}.`
       : `Checked ${plural(report.filesScanned, 'file')}.`;
@@ -232,12 +245,17 @@ export function renderShortReport(report: Report, opts: ShortReportOptions = {})
     report.categories
       .filter((c) => ids.includes(c.id))
       .reduce((n, c) => n + c.findings.filter((f) => f.baseline).length, 0);
+  const uncheckedIn = (ids: readonly string[]) =>
+    report.categories
+      .filter((c) => ids.includes(c.id) && (c.notChecked || c.skipped))
+      .map((c) => SHORT_NAMES[c.id] ?? c.name);
   lines.push(
     gradeRow(
       SECURITY_GRADE_LABEL,
       report.grades?.security,
       parts(counts.security, 'warning'),
       hiddenIn(GRADE_GROUPS.security),
+      uncheckedIn(GRADE_GROUPS.security),
     ),
   );
   lines.push(
@@ -246,14 +264,15 @@ export function renderShortReport(report: Report, opts: ShortReportOptions = {})
       report.grades?.launch,
       parts(counts.launch, 'polish item'),
       hiddenIn(GRADE_GROUPS.launch),
+      uncheckedIn(GRADE_GROUPS.launch),
     ),
   );
   if (needsScopeLine(report.grades?.security.grade)) {
-    lines.push(...wrap(securityScopeLine(), width - 2, '  ').map(dim));
+    lines.push(...wrap(securityScopeLine(report), width - 2, '  ').map(dim));
   }
   if (opts.lastRecorded) {
     lines.push(
-      `  ${dim(`Overall grade ${report.grade} (${report.score}). Last recorded grade: ${opts.lastRecorded}`)}`,
+      `  ${dim(`Overall grade ${report.ungraded ? '-' : `${report.grade} (${report.score})`}. Last recorded grade: ${opts.lastRecorded}`)}`,
     );
   }
   lines.push('');

@@ -403,6 +403,10 @@ test('an old LAUNCH_FIXES.md is rewritten with "All clear" when nothing is left 
   const { fileURLToPath } = await import('node:url');
   const dir = makeProject({
     'notes.md': '# Notes\n',
+    // Some code: a folder with next to none is not graded "All clear".
+    'a.js': 'export const a = 1;\n',
+    'b.js': 'export const b = 2;\n',
+    'c.js': 'export const c = 3;\n',
     '.launchdoctorignore': 'separate-keys\n',
     'LAUNCH_FIXES.md': '# Launch Doctor fixes\n\nOLD PROBLEM THAT WAS FIXED\n',
   });

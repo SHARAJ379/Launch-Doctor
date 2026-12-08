@@ -182,14 +182,27 @@ export function needsScopeLine(grade: string | null | undefined): boolean {
  * 3 lines of 80 columns with no room to spare (test/security-label.test.ts).
  */
 export function securityScopeLine(
+  report?: Pick<Report, 'categories'>,
   text: (t: string) => string = (t) => t,
   command: (c: string) => string = (c) => c,
 ): string {
   const notes = BLIND_SPOTS.flatMap((b) => (b.gradeNote ? [b.gradeNote] : []));
+  const ran = report?.categories
+    .filter((c) => c.applicable && !c.skipped && !c.notChecked)
+    .flatMap((c) => (Object.hasOwn(SCOPE_WORDS, c.id) ? [SCOPE_WORDS[c.id]!] : []));
+  const all = ran ?? Object.values(SCOPE_WORDS);
+  const words = all.length < 2 ? (all[0] ?? 'nothing') : `${all.slice(0, -1).join(', ')} and ${all.at(-1)}`;
   return (
     text(
-      'An A is not proof your app is secure. It looks for mistakes in keys, database rules, access, ' +
-        `payments and AI costs, not ${notes.join(', or ')}. More: `,
+      `An A is not proof your app is secure. It looks for mistakes in ${words}, not ${notes.join(', or ')}. More: `,
     ) + command(SEE_BLIND_SPOTS)
   );
 }
+
+const SCOPE_WORDS: Record<string, string> = {
+  secrets: 'keys',
+  database: 'database rules',
+  access: 'access',
+  payments: 'payments',
+  costs: 'AI costs',
+};

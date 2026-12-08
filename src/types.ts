@@ -93,6 +93,10 @@ export interface CategoryResult extends CheckOutput {
   weight: number;
   /** True when the category was left out with --only / --skip. */
   skipped?: boolean;
+  /** The category applies, but nothing in it could be checked: it has no grade and is not "all good". */
+  notChecked?: true;
+  /** In a scan of changed files only: how many problems it has in other files. */
+  outside?: number;
   score: number | null;
   grade: Grade | null;
 }
@@ -136,6 +140,8 @@ export interface Report {
   truncated: boolean;
   /** Set when --history did not read all of it: what to tell the user. */
   historyCut?: string;
+  /** There was too little to check, so `grade` and `score` say nothing and are not shown. */
+  ungraded?: true;
   /** Set when the scan stopped reading files after 128 MB of text (some files were not checked). */
   byteLimitReached?: true;
   /** Findings and checklist items silenced by .launchdoctorignore or inline launch-doctor-ignore comments. */

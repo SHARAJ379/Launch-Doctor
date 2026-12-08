@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { gradeText } from './grade.js';
 import { isAbsolute, relative } from 'node:path';
 import { htmlCommentSafe, md, mdCode } from './sanitize.js';
 import { categoryTable, escapeCell, gradeLines } from './summary.js';
@@ -244,7 +245,7 @@ function renderPrCommentListing(report: Report, placement: Placement, ctx: PrCon
 
   const out = [
     SUMMARY_MARKER,
-    `## Launch Doctor: grade ${report.grade}`,
+    `## Launch Doctor: grade ${gradeText(report)}`,
     '',
     `**${escapeCell(report.verdict)}** · ${report.filesScanned} files checked`,
     '',

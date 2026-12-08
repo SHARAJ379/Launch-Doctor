@@ -25,6 +25,12 @@ export function toGrade(score: number): Grade {
 /** The verdict when nothing was found: a statement about this scan, not about the app. */
 export const CLEAN_VERDICT = 'Nice work: no problems found in what this scan checked';
 
+/** The verdict for a folder with next to no code: finding nothing there means nothing. */
+export const TOO_LITTLE_VERDICT = 'Too little code here to judge: finding no problems does not mean the app is ready';
+
+/** The overall grade as shown: "-" when the scan had too little to grade. */
+export const gradeText = (report: Pick<Report, 'grade' | 'ungraded'>): string => (report.ungraded ? '-' : report.grade);
+
 /**
  * The verdict with warnings and no critical issue. An A needs every warning fixed, so that is the number. `grades`
  * are the grades shown with it: "Almost ready" is only for a B, so one C or D among them reads "Getting there".

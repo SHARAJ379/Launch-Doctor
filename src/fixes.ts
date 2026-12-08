@@ -1,4 +1,5 @@
 import { shortWhere } from './checks/common.js';
+import { gradeText } from './grade.js';
 import { md, mdCode } from './sanitize.js';
 import type { Finding, Report } from './types.js';
 import { ISSUES_URL, plural } from './util.js';
@@ -64,7 +65,7 @@ export function renderFixes(report: Report): string {
   const out: string[] = [
     `# Launch Doctor fixes for ${md(report.projectName)}`,
     '',
-    `**Grade: ${report.grade}** · ${report.verdict} · ${plural(critical.length, 'critical issue')} · ${plural(warnings.length, 'warning')} · checked ${date}`,
+    `**Grade: ${gradeText(report)}** · ${report.verdict} · ${plural(critical.length, 'critical issue')} · ${plural(warnings.length, 'warning')} · checked ${date}`,
     '',
     ...(report.historyCut ? [`**${md(report.historyCut)}**`, ''] : []),
   ];
@@ -101,7 +102,11 @@ export function renderFixes(report: Report): string {
   }
 
   if (!ordered.length) {
-    out.push('## All clear - nothing to fix', '', 'Launch Doctor found no problems in your code this time.', '');
+    out.push(
+      ...(report.ungraded
+        ? ['## Nothing to judge', '', report.verdict, '']
+        : ['## All clear - nothing to fix', '', 'Launch Doctor found no problems in your code this time.', '']),
+    );
   }
 
   let n = 1;

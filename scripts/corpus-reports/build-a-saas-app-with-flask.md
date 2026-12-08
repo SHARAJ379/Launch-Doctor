@@ -4,7 +4,7 @@ Launch Doctor 0.0.0, 2026-01-01. Nice work: no problems found in what this scan 
 
 **Security basics:** A · **Launch readiness:** - · overall A (100/100)
 
-An A is not proof your app is secure. It looks for mistakes in keys, database rules, access, payments and AI costs, not XSS, SQL injection or other code vulnerabilities, or vulnerable dependencies. More: `npx launch-doctor --report`
+An A is not proof your app is secure. It looks for mistakes in keys, not XSS, SQL injection or other code vulnerabilities, or vulnerable dependencies. More: `npx launch-doctor --report`
 
 0 critical problems · 0 warnings · 2 to check by hand
 
@@ -33,7 +33,7 @@ An A is not proof your app is secure. It looks for mistakes in keys, database ru
 
 ## No problems found
 
-None of the problems Launch Doctor looks for were found.
+None of the problems Launch Doctor looks for were found in what was checked.
 
 ## Check by hand (2)
 
