@@ -11,6 +11,7 @@ import { category, fakeKey, makeProject } from './helpers.js';
 
 const scan = (files: Record<string, string>, options: Parameters<typeof runDoctor>[1] = {}) =>
   runDoctor(makeProject(files), { offline: true, useGit: false, ...options });
+// biome-ignore lint/suspicious/noControlCharactersInRegex: strips the terminal colours
 const plain = (s: string) => s.replace(/\u001b\[[0-9;]*m/g, '');
 const PKG = JSON.stringify({ name: 'app', dependencies: { next: '^16', react: '^19', resend: '^4' } });
 const APP = {
