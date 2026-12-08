@@ -9,7 +9,7 @@ A pre-launch checkup for apps built with AI coding tools: one command, an A-F gr
 
 ![Launch Doctor demo: npx launch-doctor --demo, then npx launch-doctor prompt 1 --demo](https://raw.githubusercontent.com/SHARAJ379/Launch-Doctor/main/docs/demo/demo.gif)
 
-Launch Doctor reads your project and looks for the mistakes that hurt apps after launch: leaked API keys, databases anyone can read, endpoints that let one user reach another user's data, payments that can be faked, AI endpoints that can run up your bill, emails that land in spam, and missing legal pages. It is built for people who ship with AI coding tools and may not read every line of generated code. Each finding is explained in plain English, with a prompt you can paste into Claude Code, Cursor, Lovable or Bolt. It needs no account, and your code never leaves your machine.
+Launch Doctor is for people who ship with AI coding tools and may not read every line of the generated code. Each problem is explained in plain English, with a prompt you can paste into Claude Code, Cursor, Lovable or Bolt. It needs no account, and your code never leaves your machine.
 
 ## Quick start
 
@@ -21,16 +21,18 @@ npx launch-doctor --demo    # see the report for a sample app full of mistakes
 npx launch-doctor init      # add a .launchdoctorignore file and a GitHub Actions workflow
 ```
 
-The report shows a verdict, two grades (Security basics and Launch readiness) and the problems to fix first. `npx launch-doctor prompt 1 --copy` copies the first fix prompt, and every prompt is also saved to `LAUNCH_FIXES.md`. If a key leaked, rotate it first; the report says where. Run it again to see the grade change.
+The report shows a verdict, two grades (Security basics and Launch readiness) and the problems to fix first. `npx launch-doctor prompt 1 --copy` copies the first fix prompt, and every prompt is also saved to `LAUNCH_FIXES.md`. That file lists your app's weak spots, so Launch Doctor adds it to your `.gitignore` by default. If a key leaked, rotate it first; the report says where. Run it again to see the grade change.
 
 All commands and options, and a full example report: [docs/cli.md](docs/cli.md).
 
 ## What it checks
 
+Launch Doctor reads your project and looks for common mistakes that hurt apps after launch: leaked keys, open database rules, unprotected endpoints, unverified payment messages, AI endpoints that can run up your bill, email setup that lands in spam, and missing legal pages. It matches known patterns, so it finds many of these, not all of them.
+
 - **Keys:** provider API keys and private keys written in code, secrets with a value written in as a fallback (`process.env.JWT_SECRET || "..."`) or as a constant, secrets in public variables (`VITE_`, `NEXT_PUBLIC_` and similar), committed `.env` files.
 - **Database rules:** Supabase Row Level Security and policies (your SQL migrations are read in order, so a later `drop policy` or `alter policy` counts), Supabase Storage, Firebase rules, Convex and Appwrite permissions.
 - **Access patterns:** handlers anyone can call that use your admin key (the Supabase service role, `auth.admin.*`) or send email to any address, endpoints that change data without checking who is calling, and records loaded by id without an owner check, one handler at a time.
-- **Payments:** Stripe, Lemon Squeezy and Paddle webhooks that don't verify the signature, or verify the wrong body; Razorpay payments never verified on the server.
+- **Payments:** Stripe, Lemon Squeezy and Paddle webhooks that don't verify the signature, or verify the wrong body; Razorpay payments never verified on the server. Prices and amounts are not checked: a price set in the browser is not caught.
 - **AI costs:** paid AI endpoints anyone can call, with no sign-in or rate limit, and AI keys used from the browser.
 - **Launch readiness:** email sender setup, error tracking, legal pages, account deletion, template leftovers.
 - **Your live site:** `npx launch-doctor scan https://myapp.com` checks the deployed site for exposed files, source maps, keys in the JavaScript and open Supabase tables. Only scan sites you own ([details](docs/live-scan.md)).
