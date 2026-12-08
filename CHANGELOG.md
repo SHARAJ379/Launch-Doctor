@@ -7,6 +7,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.11] - 2026-12-08
+
+A small release about trust and safety. No new checks, and grades do not change.
+
+### If you used 0.4.10 or earlier
+
+- **Check that `LAUNCH_FIXES.md` is not in your repository.** It lists your app's weak spots, and nothing kept it out of git. In each project run `git ls-files LAUNCH_FIXES.md LAUNCH_FIXES_LIVE.md`. If a name is printed, the file is committed: run `git rm --cached <name>` and commit. Copies in earlier commits stay in the history, so if the repository is public, fix what the file lists. If nothing is printed, run `git log --all --oneline -- LAUNCH_FIXES.md` to see whether it was ever committed. The next scan that writes the file adds it to your `.gitignore`.
+- **If you installed hooks, run `npx launch-doctor@0.4.11 init --hooks --upgrade`.** Hooks you already have keep the old behaviour until you do. A commit made when Launch Doctor could not run (offline with nothing cached, for example) was blocked with "found critical problems", although nothing was checked. It now goes ahead and says the check was skipped.
+
+### Fixed
+
+- **`LAUNCH_FIXES.md` is kept out of git.** Writing it, or `LAUNCH_FIXES_LIVE.md`, adds the name to `.gitignore`; `init` adds both. If git already tracks the file, you get a warning with the command to stop tracking it. A `.gitignore` that is a link is not written to.
+- **The pre-commit hook blocks only for problems it found.** It adds `--pre-commit`, which exits with 42 instead of 1, and blocks only on that. For every other failure (npm unreachable, no `npx`, Node.js older than 22, a crash) the commit goes ahead and the hook prints `Launch Doctor check skipped: could not run` with the reason. `--ci` still exits with 1.
+- **`init --hooks --upgrade` rewrites the whole block** between Launch Doctor's markers in the pre-commit hook, not only the version number. A hook without the markers, or with an edited block, is left alone and named.
+
+### Changed
+
+- **The docs say when the AI hooks really run.** Claude Code: after `Write`, `Edit` or `MultiEdit`, on that one file, so shell-made changes and notebook edits are not checked. Cursor: only when the agent finishes, on every file changed since the last commit.
+- **The README promises less.** A price set in the browser is not caught: payment checks cover webhook signatures and Razorpay server verification.
+- Tests no longer depend on the terminal's colour settings.
+
 ## [0.4.10] - 2026-12-08
 
 The main rule: Launch Doctor must never say "all good" about something that is open or was not checked. From a review of 0.4.9 on five apps it had not seen.
@@ -417,7 +438,8 @@ First release.
 - `.launchdoctorignore` for silencing findings by id or skipping paths.
 - Support for JavaScript / TypeScript and Python projects.
 
-[Unreleased]: https://github.com/SHARAJ379/Launch-Doctor/compare/v0.4.10...HEAD
+[Unreleased]: https://github.com/SHARAJ379/Launch-Doctor/compare/v0.4.11...HEAD
+[0.4.11]: https://github.com/SHARAJ379/Launch-Doctor/compare/v0.4.10...v0.4.11
 [0.4.10]: https://github.com/SHARAJ379/Launch-Doctor/compare/v0.4.9...v0.4.10
 [0.4.9]: https://github.com/SHARAJ379/Launch-Doctor/compare/v0.4.8...v0.4.9
 [0.4.8]: https://github.com/SHARAJ379/Launch-Doctor/compare/v0.4.7...v0.4.8

@@ -109,7 +109,7 @@ This is the short report `npx launch-doctor --demo` prints in an 80-column termi
   ██║  ██║██║   ██║██║        ██║   ██║   ██║██╔══██╗
   ██████╔╝╚██████╔╝╚██████╗   ██║   ╚██████╔╝██║  ██║
   ╚═════╝  ╚═════╝  ╚═════╝   ╚═╝    ╚═════╝ ╚═╝  ╚═╝
-  Launch Doctor v0.4.10 · my-weekend-saas · 13 files · Vite, React, Supabase +2
+  Launch Doctor v0.4.11 · my-weekend-saas · 13 files · Vite, React, Supabase +2
 
   NOT READY TO LAUNCH: 6 critical problems
 
