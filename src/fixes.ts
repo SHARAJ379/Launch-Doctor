@@ -66,6 +66,7 @@ export function renderFixes(report: Report): string {
     '',
     `**Grade: ${report.grade}** · ${report.verdict} · ${plural(critical.length, 'critical issue')} · ${plural(warnings.length, 'warning')} · checked ${date}`,
     '',
+    ...(report.historyCut ? [`**${md(report.historyCut)}**`, ''] : []),
   ];
   if (allCritical) {
     out.push(

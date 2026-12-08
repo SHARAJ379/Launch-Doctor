@@ -1,4 +1,19 @@
-import { closeSync, constants, fstatSync, lstatSync, mkdirSync, openSync, readFileSync, writeFileSync } from 'node:fs';
+import { randomBytes } from 'node:crypto';
+import {
+  accessSync,
+  chmodSync,
+  closeSync,
+  constants,
+  fstatSync,
+  linkSync,
+  lstatSync,
+  mkdirSync,
+  openSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { join, relative } from 'node:path';
 
 /**
@@ -39,26 +54,66 @@ export function readRegularFile(path: string, maxBytes: number): string | null {
 /**
  * Write `content` to `path`, which must be a regular file or not exist yet. A symlink planted in a project (say,
  * LAUNCH_FIXES.md pointing at ~/.bashrc) would otherwise make a scan overwrite a file outside it, so a link, FIFO,
- * device or folder there is refused with an error instead. Where the OS supports it, the file is also opened
- * without following links or blocking.
+ * device or folder there is refused with an error instead.
+ *
+ * The content goes to a temp file in the same folder, which is then renamed over `path`: a reader, or a second scan,
+ * sees the old file or the new one, never half of one.
  */
 export function writeRegularFile(path: string, content: string): void {
   const kind = entryKind(path);
   if (kind !== 'file' && kind !== 'missing') {
     throw new Error('it is a link or a special file, not a regular file, so it was not overwritten');
   }
-  const flags =
-    constants.O_WRONLY |
-    constants.O_CREAT |
-    constants.O_TRUNC |
-    (constants.O_NOFOLLOW ?? 0) |
-    (constants.O_NONBLOCK ?? 0);
-  const fd = openSync(path, flags, 0o666);
+  let mode: number | undefined;
+  if (kind === 'file') {
+    const st = lstatSync(path);
+    // Renaming over a read-only file would succeed on Linux and macOS; it was refused before, so it still is.
+    accessSync(path, constants.W_OK);
+    mode = st.mode & 0o7777;
+  }
+  const temp = writeTemp(path, content);
   try {
-    if (!fstatSync(fd).isFile()) throw new Error('it is not a regular file, so it was not overwritten');
-    writeFileSync(fd, content);
+    if (mode !== undefined) chmodSync(temp, mode);
+    renameOver(temp, path);
+  } catch (err) {
+    rmSync(temp, { force: true });
+    throw err;
+  }
+}
+
+/** Create `path` with `content`, or fail with EEXIST when something is already there. */
+export function createRegularFile(path: string, content: string): void {
+  const temp = writeTemp(path, content);
+  try {
+    try {
+      linkSync(temp, path); // appears complete, and never replaces
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code === 'EEXIST') throw err;
+      // A filesystem without hard links.
+      writeFileSync(path, content, { flag: 'wx' });
+    }
   } finally {
-    closeSync(fd);
+    rmSync(temp, { force: true });
+  }
+}
+
+function writeTemp(path: string, content: string): string {
+  const temp = `${path}.${process.pid}-${randomBytes(4).toString('hex')}.tmp`;
+  writeFileSync(temp, content, { flag: 'wx', mode: 0o666 });
+  return temp;
+}
+
+/** On Windows a rename fails for a moment while another process (a scanner, an editor) has the target open. */
+function renameOver(from: string, to: string): void {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      renameSync(from, to);
+      return;
+    } catch (err) {
+      const code = (err as NodeJS.ErrnoException).code ?? '';
+      if (attempt >= 50 || !['EPERM', 'EACCES', 'EBUSY'].includes(code)) throw err;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, Math.min(5 + attempt * 5, 50));
+    }
   }
 }
 

@@ -91,6 +91,7 @@ export async function runDoctor(root: string, options: Options = {}): Promise<Re
   /** Findings that an ignore file or comment hid, kept only to report their refs (Options.reportSilenced). */
   const silenced: Finding[] = [];
 
+  let historyCut: string | undefined;
   for (const check of CHECKS) {
     const wanted = (!options.only || options.only.includes(check.id)) && !options.skip?.includes(check.id);
     if (!wanted) {
@@ -120,12 +121,15 @@ export async function runDoctor(root: string, options: Options = {}): Promise<Re
       } else {
         const history = await scanHistory(ctx, options.history.depth);
         out.findings.push(...history.findings);
-        if (!history.findings.length) {
+        // A scan that was cut short has not looked everywhere, so it never says that no keys were found.
+        if (history.unread) historyCut = "Git history not checked (this repository's settings make git unsafe to run).";
+        else if (history.truncated) {
+          historyCut = `The git history scan stopped early because the history is very large: only the newest ${plural(history.commitsScanned, 'commit')} were checked, some only in part. Older commits were not checked for keys.`;
+        } else if (!history.findings.length) {
           out.passed.push(
             `No removed keys found in the last ${plural(history.commitsScanned, 'commit')} of git history`,
           );
         }
-        if (history.truncated) out.passed.push('Git history scan stopped early because the history is very large');
       }
     }
     // Reporting on some files only: keep findings in those files. "Passed" lines and the checklist describe
@@ -187,6 +191,7 @@ export async function runDoctor(root: string, options: Options = {}): Promise<Re
     filesScanned: ctx.files.length,
     truncated: ctx.truncated,
     ...(ctx.byteLimitReached ? { byteLimitReached: true as const } : {}),
+    ...(historyCut ? { historyCut } : {}),
     ignored,
     unknownIgnoreIds,
     ...(ctx.ignoreLinesSkipped ? { ignoreLinesSkipped: ctx.ignoreLinesSkipped } : {}),

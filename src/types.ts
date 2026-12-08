@@ -134,6 +134,8 @@ export interface Report {
   stack: string[];
   filesScanned: number;
   truncated: boolean;
+  /** Set when --history did not read all of it: what to tell the user. */
+  historyCut?: string;
   /** Set when the scan stopped reading files after 128 MB of text (some files were not checked). */
   byteLimitReached?: true;
   /** Findings and checklist items silenced by .launchdoctorignore or inline launch-doctor-ignore comments. */
