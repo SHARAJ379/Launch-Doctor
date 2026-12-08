@@ -1,4 +1,5 @@
 import type { Report } from './types.js';
+import { fenceValues, neutralise, neutraliseDeep, UNTRUSTED_NOTE } from './untrusted.js';
 
 /**
  * Text taken from scanned files (file names, table names, package names, URLs) ends up in finding titles and
@@ -38,7 +39,26 @@ function deepStrip<T>(value: T): T {
 
 /** The report with control characters removed from every string, for every output (terminal, JSON, Markdown). */
 export function sanitizeReport(report: Report): Report {
-  return deepStrip(report);
+  const clean = deepStrip(report);
+  // Prose may quote names from the project. Paths in `location` stay as they are, so files can still be found; the
+  // places that print them go through shortWhere() or neutralise their whole output.
+  clean.projectName = neutralise(clean.projectName);
+  clean.unknownIgnoreIds = clean.unknownIgnoreIds.map(neutralise);
+  if (clean.nestedRepos) clean.nestedRepos = clean.nestedRepos.map(neutralise);
+  for (const c of clean.categories) {
+    if (c.note) c.note = neutralise(c.note);
+    c.passed = c.passed.map(neutralise);
+    c.manual = neutraliseDeep(c.manual);
+    for (const f of c.findings) {
+      f.title = neutralise(f.title);
+      f.why = neutralise(f.why);
+      if (f.display) f.display = neutraliseDeep(f.display);
+      const file = f.location?.file;
+      f.fixPrompt = neutralise(f.fixPrompt);
+      if (file) f.fixPrompt = `${fenceValues(f.fixPrompt, [neutralise(file)])}\n\n${UNTRUSTED_NOTE}`;
+    }
+  }
+  return clean;
 }
 
 /** An @mention can't notify anyone once a zero-width space follows the @. */

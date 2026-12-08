@@ -2,6 +2,7 @@ import { shortWhere } from './checks/common.js';
 import { gradeText } from './grade.js';
 import { md, mdCode } from './sanitize.js';
 import type { Finding, Report } from './types.js';
+import { neutralise, UNTRUSTED_NOTE } from './untrusted.js';
 import { ISSUES_URL, plural } from './util.js';
 
 function fence(text: string): string {
@@ -49,7 +50,8 @@ export function criticalPrompt(report: Report): string | null {
   return (
     `I ran Launch Doctor on my app and it found ${plural(critical.length, 'critical problem')}. ` +
     "Fix them one at a time, then tell me what you changed. For each one, explain the change in plain English and how to test it. Don't change anything unrelated, and ask me before deleting data.\n\n" +
-    critical.map((f, i) => `${i + 1}. ${f.title}${f.location ? ` — ${shortWhere(f.location)}` : ''}`).join('\n')
+    critical.map((f, i) => `${i + 1}. ${f.title}${f.location ? ` — ${shortWhere(f.location)}` : ''}`).join('\n') +
+    `\n\n${UNTRUSTED_NOTE}`
   );
 }
 
@@ -80,6 +82,8 @@ export function renderFixes(report: Report): string {
     );
   }
   out.push(
+    `_${UNTRUSTED_NOTE}_`,
+    '',
     '## How to use this file',
     '',
     '1. Paste **one prompt at a time** into your AI coding tool (Claude Code, Cursor, Lovable, Bolt, Windsurf…).',
@@ -95,7 +99,8 @@ export function renderFixes(report: Report): string {
       fence(
         'I ran Launch Doctor on my app and it found the problems below. Fix them one at a time, in this order. ' +
           "For each one: explain the change in plain English, make it, and tell me how to test it. Don't change anything unrelated, and ask me before deleting data.\n\n" +
-          ordered.map((f, i) => `${i + 1}. ${f.title}${f.location ? ` — ${shortWhere(f.location)}` : ''}`).join('\n'),
+          ordered.map((f, i) => `${i + 1}. ${f.title}${f.location ? ` — ${shortWhere(f.location)}` : ''}`).join('\n') +
+          `\n\n${UNTRUSTED_NOTE}`,
       ),
       '',
     );
@@ -133,5 +138,5 @@ export function renderFixes(report: Report): string {
     `_A finding that is wrong, or a problem it missed? Please [report it](${ISSUES_URL}). Launch Doctor reads code with pattern rules, so it can make mistakes both ways._`,
     '',
   );
-  return out.join('\n');
+  return neutralise(out.join('\n'));
 }
