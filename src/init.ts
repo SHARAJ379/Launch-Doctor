@@ -1,5 +1,6 @@
 import { join } from 'node:path';
 import { CONFIG_FILE_MAX_BYTES } from './project.js';
+import { git } from './git.js';
 import { createRegularFile, entryKind, pathInside, readRegularFile, writeRegularFile } from './safe-fs.js';
 import { version } from './version.js';
 
@@ -179,22 +180,61 @@ export function runInit(root: string, { monitor = false } = {}): InitResult {
 /** The line init adds to .gitignore, so .launchdoctor/ (grades, badge, report.md) is not committed by accident. */
 export const GITIGNORE_LINE = '.launchdoctor/';
 
+/** The fix-prompt files: each is a list of the app's weak spots, so it must not end up in a public repository. */
+export const FIXES_FILE = 'LAUNCH_FIXES.md';
+export const LIVE_FIXES_FILE = 'LAUNCH_FIXES_LIVE.md';
+
+/** Everything "init" keeps out of git. */
+export const INIT_IGNORES = [GITIGNORE_LINE, FIXES_FILE, LIVE_FIXES_FILE];
+
 /**
- * Add .launchdoctor/ to the project's .gitignore (creating the file if there is none). Returns what happened. A
- * .gitignore that is a link or a special file is left alone, like every file Launch Doctor writes.
+ * Add `line` to the project's .gitignore (creating the file if there is none). Only ever appends. Returns what
+ * happened. A "!" line for the same name is the user's choice to commit it, so it counts as present. A .gitignore that
+ * is a link, a special file or not UTF-8 is left alone, like every file Launch Doctor writes.
  */
-export function ensureGitignore(root: string): 'created' | 'updated' | 'present' | 'skipped' {
+export function ensureGitignore(root: string, line = GITIGNORE_LINE): 'created' | 'updated' | 'present' | 'skipped' {
   const path = join(root, '.gitignore');
   const kind = entryKind(path);
   if (kind === 'missing') {
-    writeRegularFile(path, `${GITIGNORE_LINE}\n`);
+    writeRegularFile(path, `${line}\n`);
     return 'created';
   }
   const text = kind === 'file' ? readRegularFile(path, CONFIG_FILE_MAX_BYTES) : null;
-  if (text === null) return 'skipped';
-  if (/^\/?\.launchdoctor\/?\s*$/m.test(text)) return 'present';
-  writeRegularFile(path, `${text}${text === '' || text.endsWith('\n') ? '' : '\n'}${GITIGNORE_LINE}\n`);
+  // U+FFFD: the bytes were not UTF-8, and writing the text back would change the user's lines.
+  if (text === null || text.includes('\uFFFD')) return 'skipped';
+  const name = line.replace(/\/$/, '').replace(/\./g, '\\.');
+  if (new RegExp(`^\uFEFF?!?/?${name}${line.endsWith('/') ? '/?' : ''}[ \\t\\r]*$`, 'm').test(text)) return 'present';
+  const eol = text.includes('\r\n') ? '\r\n' : '\n';
+  writeRegularFile(path, `${text}${text === '' || text.endsWith('\n') ? '' : eol}${line}${eol}`);
   return 'updated';
+}
+
+/**
+ * Keep a fix-prompt file that was just written in `dir` out of git. Returns the lines to tell the user: that
+ * .gitignore changed or could not be, and, when git already tracks the file, how to stop tracking it. Never throws:
+ * the scan and its report matter more.
+ */
+export function keepOutOfGit(dir: string, file: string): string[] {
+  const notes: string[] = [];
+  try {
+    const result = ensureGitignore(dir, file);
+    if (result === 'created' || result === 'updated') {
+      notes.push(`Added ${file} to .gitignore: it lists your app's weak spots, so don't commit it.`);
+    } else if (result === 'skipped') {
+      notes.push(`Left .gitignore alone (a link, a special file or not UTF-8): add ${file} to it yourself.`);
+    }
+  } catch (err) {
+    notes.push(`Couldn't add ${file} to .gitignore (${(err as Error).message}): add it yourself.`);
+  }
+  // Exit code 0 only when the file is in the index. Outside a git repository, git fails.
+  if (git(dir, ['ls-files', '--error-unmatch', '--', file]) !== null) {
+    notes.push(
+      `WARNING: ${file} is already tracked by git, so .gitignore does not hide it. In ${dir}, run:`,
+      `  git rm --cached ${file}`,
+      'Then commit. Copies in earlier commits stay in the history.',
+    );
+  }
+  return notes;
 }
 
 /**
