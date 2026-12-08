@@ -37,6 +37,7 @@ npx launch-doctor hook <claude|cursor>
 | `--domain <domain>` | auto-detected | Domain you send email from; checks SPF, DKIM and DMARC |
 | `--out <file>` | `LAUNCH_FIXES.md` in the project | Where to save the fix prompts |
 | `--no-file` | off | Don't write the fix prompts file |
+| `--pre-commit` | off | With `--ci`, exit 42 instead of 1 for problems, so the git hook can tell them from a failure to run |
 | `--json` | off | Print the full report as JSON (no fix file unless `--out` is given) |
 | `--sarif <file>` | off | Also write a SARIF 2.1.0 file for GitHub code scanning |
 | `--pr-comment` | off | On a GitHub pull request, post a summary comment and inline fix prompts (see [Pull request comments](ci.md#pull-request-comments)) |
@@ -84,6 +85,7 @@ Category ids for `--only` and `--skip`: `secrets`, `database`, `access`, `paymen
 |---|---|
 | `0` | The scan finished (and with `--ci`, no findings at or above `--fail-on`) |
 | `1` | `--ci` was given and there are findings at or above `--fail-on` (baseline findings excluded); also when Node.js is older than 22 |
+| `42` | The same, with `--pre-commit` added (the git hook uses this) |
 | `2` | Usage error (unknown flag, invalid argument, folder not found, no project files in the folder) or a crash |
 
 ## Example output

@@ -130,27 +130,41 @@ export function shellQuote(value: string): string {
 }
 
 /**
- * The block added to the pre-commit hook. Only exit code 1 (critical problems in the staged files)
- * stops the commit. If the tool itself fails (no network for npx, for example) the commit goes ahead.
+ * The exit code "--pre-commit" gives for critical problems, in place of the 1 that --ci uses. npm, npx and an old
+ * Node.js also exit with 1 when they can't run Launch Doctor at all, so the hook can't read 1 as "problems found".
  */
-export function preCommitBlock(projectDir: string): string {
-  // "./" keeps a folder named like an option ("-x", "--ci") from being read as one.
-  const dir = projectDir ? ` ${shellQuote(projectDir.startsWith('-') ? `./${projectDir}` : projectDir)}` : '';
+export const PRE_COMMIT_EXIT_CODE = 42;
+
+/**
+ * The block added to the pre-commit hook. Only PRE_COMMIT_EXIT_CODE stops the commit. Any other failure (no network
+ * for npx, no npx, an old Node.js, a crash) lets the commit go ahead and says that it was not checked.
+ * `args` is what follows the package on the command line.
+ */
+function hookBlock(args: string): string {
   return [
     MARK_START,
-    '# Quiet when everything is fine: the report is only shown if something is wrong.',
-    `launch_doctor_output=$(npx --yes "${pinnedPackage()}"${dir} --staged --ci --no-file 2>&1)`,
-    'launch_doctor_status=$?',
-    'if [ "$launch_doctor_status" -ne 0 ]; then',
+    '# Quiet when everything is fine: something is only printed when the commit has problems or was not checked.',
+    'launch_doctor_status=0',
+    // "||" keeps a hook that runs with "set -e" from stopping here.
+    `launch_doctor_output=$(npx --yes "${pinnedPackage()}"${args} 2>&1) || launch_doctor_status=$?`,
+    `if [ "$launch_doctor_status" -eq ${PRE_COMMIT_EXIT_CODE} ]; then`,
     '  printf "%s\\n" "$launch_doctor_output" >&2',
-    'fi',
-    'if [ "$launch_doctor_status" -eq 1 ]; then',
     '  echo "Launch Doctor found critical problems in the files you are committing. Fix them, or commit anyway with: git commit --no-verify" >&2',
     '  exit 1',
+    'elif [ "$launch_doctor_status" -ne 0 ]; then',
+    '  echo "Launch Doctor check skipped: could not run (exit code $launch_doctor_status). This commit was not checked. Reason:" >&2',
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: shell syntax, not a JavaScript template
+    '  printf "%s\\n" "${launch_doctor_output:-no output}" >&2',
     'fi',
     MARK_END,
     '',
   ].join('\n');
+}
+
+export function preCommitBlock(projectDir: string): string {
+  // "./" keeps a folder named like an option ("-x", "--ci") from being read as one.
+  const dir = projectDir ? ` ${shellQuote(projectDir.startsWith('-') ? `./${projectDir}` : projectDir)}` : '';
+  return hookBlock(`${dir} --staged --ci --no-file --pre-commit`);
 }
 
 /** A hook script a POSIX shell can run (so the block can be added to it). */
@@ -280,6 +294,54 @@ function upgradeText(
   return { file, before, after, text: out.join('\n') };
 }
 
+/** The command line of a pre-commit block: the package, then its arguments (the folder and the flags). */
+const BLOCK_COMMAND =
+  /^launch_doctor_output=\$\(npx (?:--yes )?"?(launch-doctor(?:@[^\s"]+)?)"?(.*) 2>&1\)(?: \|\| launch_doctor_status=\$\?)?\s*$/;
+
+/**
+ * Upgrade the pre-commit hook: rewrite the lines between the markers init --hooks added, keeping the folder and flags
+ * of the command that is there. Nothing outside the markers changes.
+ */
+function upgradeBlock(file: string, text: string, result: HookUpgradeResult): HookChange | null {
+  const lines = text.split('\n');
+  const skip = (why: string) => {
+    result.skipped.push([file, why]);
+    return null;
+  };
+  const start = lines.findIndex((l) => l.includes(MARK_START));
+  if (start < 0) {
+    return skip(
+      text.includes('launch-doctor')
+        ? 'it mentions launch-doctor but has no markers from "init --hooks", so it was left alone'
+        : 'no launch-doctor hook in it',
+    );
+  }
+  const end = lines.findIndex((l, i) => i > start && l.includes(MARK_END));
+  if (end < 0) return skip('the launch-doctor block has no end marker, so it was left alone');
+  const old = lines.slice(start + 1, end);
+  const command = old.map((l) => BLOCK_COMMAND.exec(l)).find((m) => m !== null);
+  if (!command) {
+    return skip('the launch-doctor block was edited, so it was left alone: delete it and run "init --hooks"');
+  }
+  const [, spec, args] = command;
+  if (!spec!.includes('@')) {
+    result.unpinned.push(file);
+    return null;
+  }
+  const eol = lines[start]!.endsWith('\r') ? '\r' : '';
+  const fresh = hookBlock(/\s--pre-commit(?:\s|$)/.test(args!) ? args! : `${args} --pre-commit`)
+    .split('\n')
+    .slice(1, -2)
+    .map((l) => `${l}${eol}`);
+  if (fresh.join('\n') === old.join('\n')) {
+    result.current.push([file, pinnedPackage()]);
+    return null;
+  }
+  const only = (from: string[], other: string[]) => from.filter((l) => !other.includes(l)).map((l) => l.trim());
+  lines.splice(start + 1, old.length, ...fresh);
+  return { file, before: only(old, fresh), after: only(fresh, old), text: lines.join('\n') };
+}
+
 /** The text of a hook file, or a reason it was skipped. */
 function readHookFile(path: string, rel: string, result: HookUpgradeResult): string | null {
   const kind = entryKind(path);
@@ -294,8 +356,9 @@ function readHookFile(path: string, rel: string, result: HookUpgradeResult): str
 
 /**
  * `init --hooks --upgrade`: move the hooks that init --hooks installed onto this exact version
- * (launch-doctor@^0.4.0 or launch-doctor@0.4.7 becomes launch-doctor@0.4.8, say). Only the launch-doctor command changes: other hooks,
- * other settings and the files' formatting are left alone. Hooks installed without a version are reported, not
+ * (launch-doctor@^0.4.0 or launch-doctor@0.4.7 becomes launch-doctor@0.4.8, say). In the JSON files only the
+ * launch-doctor command changes; in the pre-commit hook the whole block between the markers is rewritten. Other
+ * hooks, other settings and the files' formatting are left alone. Hooks installed without a version are reported, not
  * rewritten. With dryRun, nothing is written.
  */
 export function upgradeHooks(root: string, { dryRun = false } = {}): HookUpgradeResult {
@@ -331,16 +394,8 @@ export function upgradeHooks(root: string, { dryRun = false } = {}): HookUpgrade
     const shown = relative(root, path).replace(/\\/g, '/');
     const rel = shown.startsWith('..') || isAbsolute(shown) ? path : shown;
     const text = readHookFile(path, rel, result);
-    if (text !== null) {
-      // Only the lines inside the block init --hooks added.
-      const lines = text.split('\n');
-      const start = lines.findIndex((l) => l.includes(MARK_START));
-      const end = lines.findIndex((l, i) => i > start && l.includes(MARK_END));
-      const inBlock = (line: string, i: number) =>
-        start >= 0 && end > start && i > start && i < end && /\bnpx\b.*\blaunch-doctor\b/.test(line);
-      const change = upgradeText(rel, text, inBlock, result);
-      if (change) changes.push([path, change]);
-    }
+    const change = text === null ? null : upgradeBlock(rel, text, result);
+    if (change) changes.push([path, change]);
   }
 
   for (const [path, change] of changes) {

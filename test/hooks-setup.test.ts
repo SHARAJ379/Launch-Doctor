@@ -41,8 +41,8 @@ test('init --hooks creates the Claude Code, Cursor and pre-commit hooks', { skip
   });
   const pre = read(dir, '.git/hooks/pre-commit');
   assert.match(pre, /^#!\/bin\/sh\n# >>> launch-doctor/);
-  assert.ok(pre.includes(`$(npx --yes "${PIN}" --staged --ci --no-file 2>&1)`));
-  assert.match(pre, /-eq 1 \]; then/);
+  assert.ok(pre.includes(`$(npx --yes "${PIN}" --staged --ci --no-file --pre-commit 2>&1)`));
+  assert.match(pre, /-eq 42 ]; then/);
   assert.match(pre, /--no-verify/);
 });
 
@@ -159,7 +159,11 @@ test('outside git, the pre-commit hook is skipped and the others are still set u
 test('a project in a subfolder tells the pre-commit hook which folder to check', { skip }, () => {
   const dir = makeRepo({ 'app/package.json': '{"name":"app"}', 'README.md': 'x\n' });
   setupHooks(join(dir, 'app'));
-  assert.ok(read(dir, '.git/hooks/pre-commit').includes(`$(npx --yes "${PIN}" 'app' --staged --ci --no-file 2>&1)`));
+  assert.ok(
+    read(dir, '.git/hooks/pre-commit').includes(
+      `$(npx --yes "${PIN}" 'app' --staged --ci --no-file --pre-commit 2>&1)`,
+    ),
+  );
   assert.ok(existsSync(join(dir, 'app/.claude/settings.json')));
 });
 

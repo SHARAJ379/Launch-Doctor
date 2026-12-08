@@ -33,7 +33,7 @@ import {
 } from './grades.js';
 import { DEFAULT_HISTORY_DEPTH } from './history.js';
 import { type HookKind, runHook } from './hook.js';
-import { pinnedPackage, setupHooks, upgradeHooks } from './hooks-setup.js';
+import { pinnedPackage, setupHooks, upgradeHooks, PRE_COMMIT_EXIT_CODE } from './hooks-setup.js';
 import { CATEGORY_IDS, categoriesLeft } from './index.js';
 import {
   badgeUrl,
@@ -103,6 +103,7 @@ const HELP = `
                           can't silence its own findings
     --changed             Only report on files changed since the last commit (fast, for hooks)
     --staged              Only report on files staged for the next commit (for a pre-commit hook)
+    --pre-commit          With --ci, exit 42 (not 1) for problems, so a hook can tell them from a failure to run
     --demo                Scan a built-in sample app full of mistakes
     --verbose             Show the full report: every category and every finding
     --report              Also write .launchdoctor/report.md: every finding explained, with its fix prompt number
@@ -141,6 +142,7 @@ interface Args {
   json: boolean;
   offline: boolean;
   ci: boolean;
+  preCommit: boolean;
   failOn: Severity;
   /** --fail-on was given (it only changes anything with --ci). */
   failOnSet: boolean;
@@ -174,6 +176,7 @@ function parseArgs(argv: string[]): Args {
     json: false,
     offline: false,
     ci: false,
+    preCommit: false,
     failOn: 'critical',
     failOnSet: false,
     prComment: false,
@@ -209,6 +212,7 @@ function parseArgs(argv: string[]): Args {
     else if (a === '--json') args.json = true;
     else if (a === '--offline') args.offline = true;
     else if (a === '--ci') args.ci = true;
+    else if (a === '--pre-commit') args.preCommit = true;
     else if (a === '--demo') args.demo = true;
     else if (a === '--no-banner') args.banner = false;
     else if (a === '--verbose') args.verbose = true;
@@ -410,7 +414,10 @@ function upgradeHooksCommand(root: string): void {
     out(`  ${c.file}`);
     for (const line of c.before) out(`    - ${line}`);
     for (const line of c.after) out(`    + ${line}`);
-    out(`  upgraded  ${c.file} ${dim(`(only the launch-doctor command changed)`)}`);
+    const what = c.file.endsWith('pre-commit')
+      ? "the lines between Launch Doctor's markers"
+      : 'the launch-doctor command';
+    out(`  upgraded  ${c.file} ${dim(`(only ${what} changed)`)}`);
   }
   for (const [f, spec] of result.current) out(`  up to date  ${f} ${dim(`(${spec})`)}`);
   for (const f of result.unpinned) {
@@ -1049,7 +1056,9 @@ async function main(): Promise<void> {
   }
   if (recorded) (args.json ? process.stderr : process.stdout).write(`  ${dim(recorded)}\n\n`);
 
-  if (args.ci && failingFindings(report, args.failOn).length > 0) process.exitCode = 1;
+  if (args.ci && failingFindings(report, args.failOn).length > 0) {
+    process.exitCode = args.preCommit ? PRE_COMMIT_EXIT_CODE : 1;
+  }
 }
 
 main().catch((err) => {
