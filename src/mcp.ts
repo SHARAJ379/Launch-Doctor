@@ -39,6 +39,7 @@ import { getPrompt, PROMPTS, PromptError, SERVER_INSTRUCTIONS } from './mcp-prom
 import { closeText, errorNext, isNextStep, type NextStep, nextFor, planNext, tidy, verifyNext } from './next-step.js';
 import { nestedReposNote } from './report.js';
 import { stripControl } from './sanitize.js';
+import { fenceUntrusted, neutralise, neutraliseDeep, UNTRUSTED_NOTE } from './untrusted.js';
 import type { Finding, Report } from './types.js';
 import { plural } from './util.js';
 import { version } from './version.js';
@@ -1023,7 +1024,7 @@ const pathArg = (args: Record<string, unknown>): string | undefined =>
 
 /** A failed call: the plain message, then one line that says to correct the call and try again. */
 function failure(tool: string, message: string): ToolResult {
-  return closeError(tool, toolError(message));
+  return closeError(tool, toolError(neutralise(message)));
 }
 
 function closeError(tool: string, r: ToolResult): ToolResult {
@@ -1041,12 +1042,23 @@ function finish(tool: string, params: Record<string, unknown>, raw: ToolResult, 
   if (raw.isError) return closeError(tool, raw);
   const data = raw.structuredContent ?? {};
   const next: NextStep = tidy(isNextStep(data.next) ? data.next : nextFor(tool, params, data));
-  const out: ToolResult = {
-    content: [{ type: 'text', text: closeText(capped.content[0]?.text ?? '', next, MAX_TEXT) }],
-  };
+  // Every result passes here: names from the project are fenced, labelled, and cannot read as instructions.
+  const files = new Set<string>();
+  JSON.stringify(capped.structuredContent ?? {}, (key, value) => {
+    if (key === 'file' && typeof value === 'string') files.add(neutralise(value));
+    return value;
+  });
+  let body = neutralise(capped.content[0]?.text ?? '');
+  // A fix prompt is for the model to act on and carries its own label; everything else is a report about the project.
+  if (files.size && tool !== 'fix_prompt') {
+    // The first line is the headline of the result; what follows lists names and paths.
+    const [headline, ...lines] = capText(body, MAX_TEXT - NEXT_ROOM - 300).split('\n');
+    body = [headline, UNTRUSTED_NOTE, ...(lines.length ? [fenceUntrusted(lines.join('\n'))] : [])].join('\n');
+  }
+  const out: ToolResult = { content: [{ type: 'text', text: closeText(body, next, MAX_TEXT) }] };
   if (capped.structuredContent) {
     const { next: _own, ...rest } = capped.structuredContent;
-    out.structuredContent = { ...rest, next };
+    out.structuredContent = { ...neutraliseDeep(rest), next };
   }
   return out;
 }
