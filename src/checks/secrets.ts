@@ -1,5 +1,13 @@
 import { createHash } from 'node:crypto';
-import { isCodeFile, isEnvPath, isRealEnvPath, type Match, type ProjectContext, type SourceFile } from '../project.js';
+import {
+  isCodeFile,
+  isTestPath,
+  isEnvPath,
+  isRealEnvPath,
+  type Match,
+  type ProjectContext,
+  type SourceFile,
+} from '../project.js';
 import type { Check, Finding, FindingDisplay, Location, Severity } from '../types.js';
 import { decodeJwtPayload, lineTextAt, looksLikePlaceholder, mask } from '../util.js';
 import { at, emptyOutput, noteCut, where } from './common.js';
@@ -592,6 +600,79 @@ export function holdsRealSecret(content: string): boolean {
 /** Files to search for hard-coded secrets: everything except real .env files (secrets belong there). */
 const notRealEnv = (f: SourceFile) => !isRealEnvPath(f.path);
 
+// ---------- secrets written into the code ----------
+
+/** process.env.X || "literal" (and ??), os.getenv("X", "literal"), os.environ.get("X") or "literal". */
+const FALLBACK_RES = [
+  /(?:process\.env|import\.meta\.env)(?:\.|\[\s{0,4}["'])([A-Za-z_]\w{0,60})(?:["']\s{0,4}\])?\s{0,8}(?:\|\||\?\?)\s{0,8}(["'`])((?:(?!\2)[^\\\n]){1,200})\2/g,
+  /Deno\.env\.get\(\s{0,4}["'](\w{1,60})["']\s{0,4}\)\s{0,8}(?:\|\||\?\?)\s{0,8}(["'`])((?:(?!\2)[^\\\n]){1,200})\2/g,
+  /os\.(?:getenv|environ\.get)\(\s{0,4}["'](\w{1,60})["']\s{0,4},\s{0,8}(["'])((?:(?!\2)[^\\\n]){1,200})\2/g,
+  /os\.(?:getenv|environ\.get)\(\s{0,4}["'](\w{1,60})["']\s{0,4}\)\s{0,8}or\s{1,8}(["'])((?:(?!\2)[^\\\n]){1,200})\2/g,
+];
+/** A constant or a config key that is the secret itself. */
+const LITERAL_SECRET =
+  /\b(ADMIN_PASS(?:WORD)?|JWT_SECRET(?:_KEY)?|SESSION_SECRET|COOKIE_SECRET|AUTH_SECRET|NEXTAUTH_SECRET|APP_SECRET|ENCRYPTION_KEY|adminPassword|jwtSecret|sessionSecret|cookieSecret)\b["']?\s{0,8}(?::\s{0,4}string\s{0,4})?[:=](?!=)\s{0,8}(["'`])((?:(?!\2)[^\\\n]){4,200})\2/g;
+
+const FALLBACK_NAME = /SECRET|TOKEN|PASSWORD|PASSWD|PRIVATE_KEY|API_?KEY|ACCESS_KEY|SIGNING|SALT|ENCRYPTION|_KEY$/i;
+const NOT_SECRET_NAME =
+  /^(?:NEXT_PUBLIC_|VITE_|REACT_APP_|EXPO_PUBLIC_|NUXT_PUBLIC_|PUBLIC_)|ANON|PUBLISHABLE|PUBLIC_KEY|SITE_KEY/i;
+/** Secrets your own app checks logins or messages against: any value written down lets others forge them. */
+const OWN_SECRET =
+  /JWT|SESSION|COOKIE|AUTH_SECRET|ADMIN|APP_SECRET|SECRET_KEY$|ENCRYPTION|SIGNING|SALT|WEBHOOK|PASSWORD/i;
+const OTHERS_SECRET = /STRIPE_SECRET|CLIENT_SECRET|API_?SECRET|API_?KEY|AWS_|SMTP|DATABASE|DB_|POSTGRES|REDIS/i;
+const NOT_CODE_THAT_SHIPS =
+  /(^|\/)(?:seeds?|fixtures?|mocks?|__mocks__|e2e|examples?|docs?|scripts?)\/|(^|\/)seed\.[cm]?[jt]s$/i;
+
+/** Text that is a name, a path or an empty marker rather than a secret. */
+const notAValue = (v: string, name: string) =>
+  v === name ||
+  /^[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+$/.test(v) ||
+  /^(?:https?:\/\/|\/|\.\/)|\$\{|^(?:none|null|undefined|false|true)$/i.test(v) ||
+  !v.trim();
+
+function writtenSecrets(ctx: ProjectContext): { m: Match; name: string; fallback: boolean }[] {
+  const inCode = (f: SourceFile) => isCodeFile(f) && !isTestPath(f.path) && !NOT_CODE_THAT_SHIPS.test(f.path);
+  const out: { m: Match; name: string; fallback: boolean }[] = [];
+  const seen = new Set<string>();
+  const add = (m: Match, name: string, fallback: boolean) => {
+    const key = `${m.file.path}:${m.line}`;
+    if (seen.has(key) || matchKeys(m.match[0]).length) return; // a provider key is reported as that key
+    seen.add(key);
+    out.push({ m, name, fallback });
+  };
+  for (const re of FALLBACK_RES) {
+    for (const m of ctx.findCode(re, inCode, 200)) {
+      const name = m.match[1]!;
+      const value = m.match[3]!;
+      if (!FALLBACK_NAME.test(name) || NOT_SECRET_NAME.test(name) || notAValue(value, name)) continue;
+      if (/_(?:URL|URI|NAME|ID|PATH|LENGTH|EXPIRES?\w*|TTL|ALGORITHM|HEADER)$/i.test(name)) continue;
+      // A stand-in for another service's key only makes its calls fail; a real-looking one is a leak.
+      if ((OTHERS_SECRET.test(name) || !OWN_SECRET.test(name)) && !envValueLooksReal(value)) continue;
+      add(m, name, true);
+    }
+  }
+  for (const m of ctx.findCode(LITERAL_SECRET, inCode, 200)) {
+    if (!notAValue(m.match[3]!, m.match[1]!)) add(m, m.match[1]!, false);
+  }
+  return out;
+}
+
+function writtenSecretFinding({ m, name, fallback }: { m: Match; name: string; fallback: boolean }): Finding {
+  const loc = at(m);
+  return {
+    id: 'hardcoded-fallback-secret',
+    severity: fallback ? 'warning' : 'critical',
+    title: fallback ? `${name} falls back to a value written in your code` : `${name} is written directly in your code`,
+    why: fallback
+      ? `If ${name} is ever missing on the server, your app quietly uses the value in the code, which anyone who sees the code knows. They could sign in as anyone or forge requests.`
+      : `Anyone who can read this code, or an old copy of it, knows ${name} and can use it to get in or forge sessions.`,
+    location: loc,
+    fixPrompt:
+      `In ${where(loc)} ${name} ${fallback ? 'has a hard-coded fallback' : 'is hard-coded'}. Please read it only from an environment variable, and make the app stop with a clear error at start-up when it is missing. ` +
+      'Add the name (with no value) to .env.example. Then remind me to set a new long random value on the server, because the old one is in the code.',
+  };
+}
+
 function hardcodedFinding(ctx: ProjectContext, p: KeyPattern, m: Match): Finding {
   const client = ctx.isClient(m.file);
   const shown = p.id === 'private-key' ? '-----BEGIN … PRIVATE KEY-----' : mask(m.match[0]);
@@ -634,6 +715,7 @@ export const secretsCheck: Check = {
   name: 'Secrets & keys',
   weight: 3,
   ids: [
+    'hardcoded-fallback-secret',
     ...KEY_PATTERNS.map((p) => p.id),
     ...Object.values(CLERK_KEYS).map((p) => p.id),
     'lemonsqueezy-api-key',
@@ -732,7 +814,20 @@ export const secretsCheck: Check = {
       });
     }
 
-    if (hardcoded === 0) out.passed.push('No API keys or passwords are hard-coded in your code');
+    const written = writtenSecrets(ctx);
+    for (const w of written.slice(0, 5)) out.findings.push(writtenSecretFinding(w));
+    noteCut(
+      out,
+      'hardcoded-fallback-secret',
+      5,
+      written.map((w) => `${w.name} (${where(at(w.m))})`),
+    );
+
+    if (hardcoded === 0 && !written.length) {
+      out.passed.push(
+        'No known API key formats, database URL passwords or written-in secret values found in your code',
+      );
+    }
 
     // 4. Secrets exposed through "public" env variable names
     // Each name is sorted by what the project proves: a real value in an env file (it has leaked into every build
