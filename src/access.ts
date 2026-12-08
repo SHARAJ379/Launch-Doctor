@@ -492,6 +492,42 @@ function sharedText(code: string, units: Unit[]): string {
   return chars.join('');
 }
 
+const EDGE_SERVE = /\b(?:Deno\.)?serve\s*\(/;
+
+/**
+ * Supabase Edge Functions: the whole file is one handler, reachable at /functions/v1/<name>. They are listed apart
+ * from findUnits because only the open-admin and open-mail rules judge them.
+ */
+export function edgeUnits(ctx: ProjectContext): Unit[] {
+  const out: Unit[] = [];
+  for (const file of ctx.files) {
+    const name = /(?:^|\/)supabase\/functions\/([^/]+)\/index\.[cm]?[jt]s$/.exec(file.path)?.[1];
+    if (!name) continue;
+    const code = ctx.codeOf(file);
+    const serve = EDGE_SERVE.exec(code);
+    if (!serve) continue;
+    out.push({
+      kind: 'route',
+      file,
+      name: 'ANY',
+      method: 'ANY',
+      urlPath: `/functions/v1/${name}`,
+      params: '',
+      text: code,
+      start: 0,
+      line: ctx.lineOf(file, serve.index),
+      paramsFromCaller: false,
+      authOutside: false,
+      adminOnly: false,
+      reachedCode: reach(ctx, file, code)
+        .files.map((f) => ctx.codeOf(f))
+        .join('\n'),
+      shared: '',
+    });
+  }
+  return out;
+}
+
 /**
  * Every request entry point in server code.
  * `isServer` says which files run on the server; `projectPythonAuth` is true when sign-in is enforced

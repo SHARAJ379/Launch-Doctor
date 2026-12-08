@@ -256,6 +256,22 @@ export const RULE_EXPLANATIONS: Record<string, RuleExplanation> = {
       'Get the user at the start (auth(), getServerSession, supabase.auth.getUser) and return an error if there is none or they may not do this.',
     falsePositiveHint: `Checks in a shared wrapper or a data layer the scanner can't see, or an action meant for visitors (a contact form), can be flagged. ${IGNORE_HINT}`,
   },
+  'open-admin-endpoint': {
+    title: 'Anyone can call a handler that uses your admin key',
+    whyItMatters:
+      'An admin client (the Supabase service role, auth.admin.*) skips every database rule. With no sign-in check, anyone can delete users or read everything.',
+    howToConfirm: 'Call the URL with curl and no login. If it does its work, it is open.',
+    howToFix:
+      'Check who is calling before anything else, act only on that person’s records, or require a secret that only your server knows.',
+    falsePositiveHint: `A gateway or private network in front of it can't be seen from the code. ${IGNORE_HINT}`,
+  },
+  'open-email-relay': {
+    title: 'Anyone can send email from your domain',
+    whyItMatters: 'Bots use an open mail route to send spam, which costs money and ruins your sending reputation.',
+    howToConfirm: 'Call the route with curl and your own second address. If the mail arrives, anyone can do it.',
+    howToFix: 'Require sign-in and mail only that person, or add a captcha and a rate limit.',
+    falsePositiveHint: `A rate limit set up at your host or gateway can't be seen from the code. ${IGNORE_HINT}`,
+  },
   'api-write-no-auth': {
     title: 'API route changes data without checking who calls it',
     whyItMatters: 'Anyone who finds the URL can call it with curl and change or delete data, no account needed.',

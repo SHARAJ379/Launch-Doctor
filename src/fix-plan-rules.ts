@@ -121,6 +121,8 @@ export const FIX_RULES: Record<string, FixRule> = {
 
   // ---------- access ----------
   'server-action-no-auth': code('server-auth', 'about 30 min', 'file'),
+  'open-admin-endpoint': code('server-auth', 'about 30 min', 'file'),
+  'open-email-relay': code('server-auth', 'about 30 min', 'file'),
   'api-write-no-auth': code('server-auth', 'about 30 min', 'file'),
   'missing-ownership-check': code('server-auth', 'about 30 min', 'file'),
   'user-metadata-role': code('server-auth', 'about 30 min', 'file'),

@@ -1,4 +1,4 @@
-import { bodyAfterParams, findUnits, type Unit } from '../access.js';
+import { bodyAfterParams, edgeUnits, findUnits, type Unit } from '../access.js';
 import { AUTH_CHECK_RE, detectAuth } from '../detect.js';
 import type { ProjectContext, SourceFile } from '../project.js';
 import { matchBracket, matcherCovers, matcherToRegExp, withoutImports } from '../routes.js';
@@ -75,12 +75,16 @@ function callsAuthHelper(u: Unit): boolean {
   return calledHelpers(u).some((body) => AUTH_CHECK_RE.test(body) || AUTH_EXTRA.test(body) || PY_AUTH.test(body));
 }
 
+/** Looking a user up with the admin key says nothing about who is calling, though its name reads like it. */
+const ADMIN_LOOKUP = /\bauth\.admin\.\w+|\.users\.getUser\w*/g;
+
 function signsInCaller(u: Unit): boolean {
   if (u.authOutside) return true;
   if (u.kind === 'python') return PY_AUTH.test(u.text) || callsAuthHelper(u);
+  const text = u.text.replace(ADMIN_LOOKUP, '');
   return (
-    AUTH_CHECK_RE.test(u.text) ||
-    AUTH_EXTRA.test(u.text) ||
+    AUTH_CHECK_RE.test(text) ||
+    AUTH_EXTRA.test(text) ||
     // The modules it reaches, without their import lines: a helper that is only imported checks nothing.
     AUTH_CHECK_RE.test(withoutImports(u.reachedCode)) ||
     callsAuthHelper(u)
@@ -465,6 +469,125 @@ function meantToBePublic(u: Unit): boolean {
   return [u.text, u.reachedCode, ...calledHelpers(u)].some((code) => SIGNED_REQUEST.test(code));
 }
 
+// ---------- admin clients and mail, open to anyone ----------
+
+/** Calls on an admin API: they only work with a server secret, whoever is asking. */
+const ADMIN_DANGEROUS =
+  /\bauth\.admin\.(?:deleteUser|updateUserById|listUsers|generateLink|createUser|inviteUserByEmail|delete_user|update_user_by_id|list_users|generate_link|create_user|invite_user_by_email)\s*\(|\bclerkClient\b[\s\S]{0,40}?\.users\.(?:deleteUser|updateUser\w*|getUserList|banUser)\s*\(/;
+const FIREBASE_DANGEROUS =
+  /(?:getAuth\(\)|admin\.auth\(\)|\badminAuth|\bauth\(\))\s*\.(?:deleteUsers?|updateUser|listUsers|setCustomUserClaims|createCustomToken)\s*\(/;
+const ADMIN_READ_ONE =
+  /\bauth\.admin\.(?:getUserById|get_user_by_id)\s*\(|\bclerkClient\b[\s\S]{0,40}?\.users\.getUser\s*\(/;
+/** Marks of a client that works as the signed-in user (or a visitor). */
+const ANON = /ANON_KEY|PUBLISHABLE|createServerClient|createRouteHandlerClient/;
+const ROW_CHAIN = /\.(?:from|table)\(\s*["'`]([\w.-]+)["'`]\s*\)/g;
+
+/** A handler that is closed by a secret it compares with one from the environment. */
+const ENV_SECRET =
+  /(?:process\.env\.|import\.meta\.env\.|Deno\.env\.get\(\s*["'`]|os\.(?:environ(?:\.get)?\s*[[(]|getenv\()\s*["'])\w*(?:SECRET|TOKEN|PASSWORD|API_KEY|ADMIN_KEY)\w*/;
+function comparesSecret(code: string): boolean {
+  const names = [...code.matchAll(/\b([\w$]{1,60})[ \t]{0,8}=(?!=)[ \t]{0,8}([^;\n]{1,300})/g)]
+    .filter((m) => ENV_SECRET.test(m[2]!))
+    .slice(0, 20)
+    .map((m) => escapeRe(m[1]!));
+  const named = names.length ? new RegExp(`(?<![\\w$.])(?:${names.join('|')})(?![\\w$])`) : null;
+  return code.split('\n').some(
+    (line) =>
+      /!==?|===?|!=|timingSafeEqual|compare_digest/.test(line) &&
+      // "if (!process.env.X)" or "x === undefined" only checks that the secret is set.
+      !/(?:!==?|===?|!=|==)\s*(?:undefined|null|["'`]{2})/.test(line) &&
+      (ENV_SECRET.test(line) || (named?.test(line) ?? false)),
+  );
+}
+
+const OWN_CODE = new WeakMap<Unit, string>();
+/** The handler, the helpers beside it and the imported functions it calls (not the rest of those modules). */
+function ownCode(u: Unit): string {
+  const cached = OWN_CODE.get(u);
+  if (cached !== undefined) return cached;
+  const imported: string[] = [];
+  const seen = new Set<string>();
+  for (const m of u.reachedCode ? u.text.matchAll(/\b([A-Za-z_$][\w$]{0,80})[ \t]{0,4}\(/g) : []) {
+    const name = m[1]!;
+    if (seen.has(name)) continue;
+    if (seen.size >= 100) break;
+    seen.add(name);
+    const def = new RegExp(`(?:function|const|let|def)[ \\t]{1,8}${escapeRe(name)}\\b`).exec(u.reachedCode);
+    if (def) imported.push(helperBody(u.reachedCode, def.index, u.kind === 'python'));
+  }
+  const code = [u.text, ...calledHelpers(u), ...imported].join('\n');
+  OWN_CODE.set(u, code);
+  return code;
+}
+
+/** Is `name` a client made with the service role? Unknown names count when the handler uses that key at all. */
+function isAdminClient(name: string, u: Unit): boolean {
+  if (name) {
+    const code = `${u.text}\n${u.shared}`;
+    const definition = (n: string) =>
+      new RegExp(`\\b${escapeRe(n)}\\b[ \\t]{0,8}(?::[^=;\\n]{1,100})?=(?!=)([\\s\\S]{0,200})`)
+        .exec(code)?.[1]
+        ?.split(';')[0];
+    const made = definition(name);
+    if (made && SERVICE_ROLE.test(made)) return true;
+    if (/admin|service/i.test(name)) return true;
+    if (made) {
+      if (ANON.test(made)) return false;
+      // Some other helper, such as createServer(): the signed-in user's client.
+      if (!/\bcreateClient\b/.test(made)) return !/^\s*(?:await\s+)?[\w$.]+\s*\(/.test(made) && usesServiceRole(u);
+      const args = [...made.matchAll(/\b([A-Za-z_$][\w$]{0,60})\b/g)].slice(0, 12);
+      if (args.some((x) => ANON.test(definition(x[1]!) ?? ''))) return false;
+    }
+  }
+  return usesServiceRole(u);
+}
+
+interface AdminUse {
+  dangerous: boolean;
+  what: string;
+}
+
+function adminUse(u: Unit, env: Env): AdminUse | null {
+  const code = ownCode(u);
+  const dangerous = ADMIN_DANGEROUS.exec(code) ?? (env.firebaseAdmin ? FIREBASE_DANGEROUS.exec(code) : null);
+  if (dangerous) return { dangerous: true, what: `calls ${dangerous[0].replace(/\s*\($/, '').replace(/\s+/g, '')}()` };
+  let one: AdminUse | null = null;
+  for (const m of code.matchAll(ROW_CHAIN)) {
+    const receiver = /([\w$]{1,60})\s*\)?\s*$/.exec(code.slice(Math.max(0, m.index - 80), m.index))?.[1] ?? '';
+    if (!isAdminClient(receiver, u)) continue;
+    const stmt = statementAfter(code, m.index);
+    const table = m[1]!;
+    if (/\.(?:delete|update|upsert)\s*\(/.test(stmt))
+      return { dangerous: true, what: `changes or deletes rows in ${table}` };
+    if (!/\.select\s*\(/.test(stmt) || /\.insert\s*\(/.test(stmt)) continue;
+    if (/\.(?:single|maybeSingle|maybe_single)\s*\(|\.eq\(\s*["'`](?:id|uuid)["'`]/.test(stmt))
+      one ??= { dangerous: false, what: `reads a row of ${table}` };
+    else return { dangerous: true, what: `lists rows of ${table}` };
+  }
+  if (!one && ADMIN_READ_ONE.test(code)) one = { dangerous: false, what: 'reads any user' };
+  return one;
+}
+
+const SENDS_MAIL =
+  /\b(?:emails\.send|sendMail|sendEmail|sgMail\.send|messages\.create|send_mail|send_email|SendEmailCommand)\s*\(/g;
+const LIMITED = /rate_?limit|limiter|turnstile|captcha|\bthrottle/i;
+
+/** Where the handler mails an address that the caller chose, or null. */
+function mailsCaller(u: Unit): number | null {
+  for (const m of u.text.matchAll(SENDS_MAIL)) {
+    const open = m.index + m[0].length - 1;
+    const close = matchBracket(u.text, open);
+    const args = u.text.slice(open, close === -1 ? open + 600 : close + 1);
+    // messages.create is also how texts and AI messages are made: only the mail kind has a subject.
+    if (!/subject|Destination|send_mail|send_email/i.test(`${m[0]}${args}`)) continue;
+    const to =
+      /\b(?:to|ToAddresses)\s*[:=]\s*\[?\s*([^,\]}\n)]+)/.exec(args)?.[1] ??
+      (/[{,]\s*to\s*[,}]/.test(args) ? 'to' : (/\[\s*([\w.]+)\s*\]/.exec(args)?.[1] ?? null));
+    if (to && originOf(to, u) === 'request') return m.index;
+  }
+  return null;
+}
+
 // ---------- middleware ----------
 
 function isMiddlewareFile(f: SourceFile): boolean {
@@ -537,6 +660,8 @@ export const accessCheck: Check = {
   name: 'Access control',
   weight: 3,
   ids: [
+    'open-admin-endpoint',
+    'open-email-relay',
     'server-action-no-auth',
     'api-write-no-auth',
     'missing-ownership-check',
@@ -584,10 +709,79 @@ export const accessCheck: Check = {
             ? `${u.name} (${u.method === 'ANY' ? '' : `${u.method} `}${u.urlPath ?? u.file.path})`.replace('( ', '(')
             : `${u.method === 'ANY' ? '' : `${u.method} `}${u.urlPath ?? u.file.path}`;
 
+    // 0. Handlers anyone can call that use an admin client or send mail to any address. These need no accounts in the
+    // app to be dangerous, so they are judged whether or not we found a login.
+    const anonymous = [...units, ...edgeUnits(ctx)].filter(
+      (u) =>
+        !signsInCaller(u) &&
+        !u.adminOnly &&
+        !(u.kind === 'route' && middlewareCovers(ctx, u.urlPath)) &&
+        !(u.kind === 'python' && hasCapabilityParam(u.params)) &&
+        ![u.text, u.reachedCode, ...calledHelpers(u)].some((code) => SIGNED_REQUEST.test(code)) &&
+        !comparesSecret(ownCode(u)),
+    );
+    const admins = anonymous
+      .map((u) => ({ u, use: adminUse(u, env) }))
+      .filter((x): x is { u: Unit; use: AdminUse } => x.use !== null)
+      .sort((a, b) => Number(b.use.dangerous) - Number(a.use.dangerous));
+    for (const { u, use } of admins.slice(0, MAX_PER_ID)) {
+      out.findings.push({
+        id: 'open-admin-endpoint',
+        severity: use.dangerous ? 'critical' : 'warning',
+        title: `Anyone can call this, and it ${use.what} with your admin key (${label(u)})`,
+        display: {
+          title: `Anyone can ${use.dangerous ? 'change, delete or list' : 'read'} data through ${label(u)}`,
+          reason: 'it uses your server secret and never asks who is calling',
+        },
+        why:
+          `This handler ${use.what} using a server secret (such as the Supabase service role key), which skips Row Level Security, and we found no sign-in check. ` +
+          'Anyone who finds the URL can run it. A Supabase Edge Function that only has JWT verification on is still open, because your public anon key is a valid token. ' +
+          'If something we could not see protects it (a gateway, a private network), you can ignore this.',
+        location: loc(u),
+        fixPrompt:
+          `The ${label(u)} handler in ${where(loc(u))} ${use.what} with an admin client, and anyone can call it. Please:\n` +
+          `1. Reject callers who aren't signed in (HTTP 401)${authLib ? ` using ${authLib}` : ''}, and use the result of the check.\n` +
+          '2. Take the user id from the session, never from the request, and only let people touch their own records. If this is for admins only, check an admin role stored where users cannot change it.\n' +
+          '3. Use the normal signed-in client (so Row Level Security applies) unless the admin key is really needed.\n' +
+          'If only my own server or a cron job should call it, require a secret from an environment variable and compare it.',
+      });
+    }
+    noteCut(
+      out,
+      'open-admin-endpoint',
+      MAX_PER_ID,
+      admins.map((x) => `${label(x.u)} (${x.u.file.path})`),
+    );
+    const reportedAdmin = new Set(admins.map((x) => x.u));
+
+    const relays = anonymous
+      .map((u) => ({ u, index: mailsCaller(u) }))
+      .filter((x): x is { u: Unit; index: number } => x.index !== null && !LIMITED.test(ownCode(x.u)));
+    for (const { u, index } of relays.slice(0, MAX_PER_ID)) {
+      out.findings.push({
+        id: 'open-email-relay',
+        severity: 'warning',
+        title: `Anyone can send email from your domain to any address (${label(u)})`,
+        why:
+          'This handler has no sign-in check and mails an address taken from the request. Bots can use it to send spam from your domain, which costs money and gets your mail marked as junk. ' +
+          'We found no rate limit or captcha in it.',
+        location: loc(u, index),
+        fixPrompt:
+          `In ${where(loc(u, index))}, ${label(u)} sends email to an address taken from the request and anyone can call it. Please require a signed-in user and send only to their own address; ` +
+          'if it must stay public (a contact form or a sign-up), send to my own fixed address or add a captcha and a rate limit per IP and per recipient, and never let the caller write the whole message.',
+      });
+    }
+    noteCut(
+      out,
+      'open-email-relay',
+      MAX_PER_ID,
+      relays.map((x) => `${label(x.u)} (${x.u.file.path})`),
+    );
+
     // 1. Server Actions that change data without asking who is calling.
     const actions = units.filter((u) => u.kind === 'action');
     const openActions = hasAccounts
-      ? actions.filter((u) => writes(u, env) && !signsInCaller(u) && !meantToBePublic(u))
+      ? actions.filter((u) => !reportedAdmin.has(u) && writes(u, env) && !signsInCaller(u) && !meantToBePublic(u))
       : [];
     const middlewareOnly = openActions.length > 0 && middlewareCoversPages(ctx);
     if (middlewareOnly) {
@@ -638,7 +832,7 @@ export const accessCheck: Check = {
       );
     }
     // Only when the app has accounts: without them nothing was checked, so there is nothing to claim.
-    if (hasAccounts && actions.some((u) => writes(u, env)) && !openActions.length)
+    if (hasAccounts && actions.some((u) => writes(u, env)) && !openActions.length && !admins.length)
       out.passed.push('Server Actions check who is calling');
 
     // 2. API routes that change data without asking who is calling.
@@ -646,7 +840,11 @@ export const accessCheck: Check = {
     const writeUnits = apiUnits.filter((u) => u.method !== 'GET' && u.method !== 'HEAD' && writes(u, env));
     const openRoutes = hasAccounts
       ? writeUnits.filter(
-          (u) => !signsInCaller(u) && !meantToBePublic(u) && !(u.kind === 'route' && middlewareCovers(ctx, u.urlPath)),
+          (u) =>
+            !reportedAdmin.has(u) &&
+            !signsInCaller(u) &&
+            !meantToBePublic(u) &&
+            !(u.kind === 'route' && middlewareCovers(ctx, u.urlPath)),
         )
       : [];
     for (const u of openRoutes.slice(0, MAX_PER_ID)) {
@@ -672,7 +870,7 @@ export const accessCheck: Check = {
       MAX_PER_ID,
       openRoutes.map((u) => `${label(u)} (${u.file.path})`),
     );
-    if (hasAccounts && writeUnits.length && !openRoutes.length)
+    if (hasAccounts && writeUnits.length && !openRoutes.length && !admins.length)
       out.passed.push('Endpoints that change data check who is calling');
 
     // 3. Records looked up by an id from the request, with nothing tying them to the caller.
