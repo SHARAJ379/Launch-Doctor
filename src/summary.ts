@@ -60,6 +60,7 @@ export function renderStepSummary(report: Report): string {
     '',
     `**${escapeCell(report.verdict)}** · ${md(report.projectName)} · ${report.filesScanned} ${report.mode === 'live' ? 'requests' : 'files'} checked`,
     '',
+    ...(report.historyCut ? [`**${md(report.historyCut)}**`, ''] : []),
     ...gradeLines(report),
     ...categoryTable(report),
     '',

@@ -1,6 +1,7 @@
-import { mkdirSync, mkdtempSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { writeRegularFile } from './safe-fs.js';
 
 /** A random-looking (but fake) key, generated at runtime so no key-shaped string ships in the package. */
 function fakeKey(prefix: string, length: number, seed: number): string {
@@ -117,7 +118,7 @@ export function createDemoProject(): string {
   for (const [path, content] of Object.entries(files)) {
     const full = join(dir, path);
     mkdirSync(dirname(full), { recursive: true });
-    writeFileSync(full, content);
+    writeRegularFile(full, content);
   }
   return dir;
 }

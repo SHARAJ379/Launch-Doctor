@@ -93,6 +93,7 @@ export function noticeLines(report: Report): string[] {
   }
   if (report.truncated) lines.push(`  ${yellow('Very large project: only the first 20,000 files were checked.')}`);
   if (report.byteLimitReached) lines.push(`  ${yellow(BYTE_LIMIT_NOTE)}`);
+  if (report.historyCut) lines.push(`  ${yellow(report.historyCut)}`);
   if (report.ignoreLinesSkipped) {
     lines.push(
       `  ${yellow(`.launchdoctorignore is very long: only its first 1,000 lines were used (${plural(report.ignoreLinesSkipped, 'line')} skipped).`)}`,

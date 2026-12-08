@@ -57,6 +57,16 @@ export function renderSarif(report: Report, opts: SarifOptions = {}): string {
       {
         tool: { driver: { name: 'Launch Doctor', version: report.version, informationUri: INFO_URI, rules } },
         results,
+        ...(report.historyCut
+          ? {
+              invocations: [
+                {
+                  executionSuccessful: true,
+                  toolExecutionNotifications: [{ level: 'warning', message: { text: report.historyCut } }],
+                },
+              ],
+            }
+          : {}),
       },
     ],
   };

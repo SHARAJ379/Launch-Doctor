@@ -23,6 +23,10 @@ export interface HistoryResult {
   findings: Finding[];
   commitsScanned: number;
   truncated: boolean;
+  /** git could not be run safely in this repository, so no commit was read. */
+  unread?: true;
+  /** Removed keys beyond the ones listed. */
+  more: number;
 }
 
 /**
@@ -31,7 +35,7 @@ export interface HistoryResult {
  * left out, because the normal scan already reports them.
  */
 export async function scanHistory(ctx: ProjectContext, depth = DEFAULT_HISTORY_DEPTH): Promise<HistoryResult> {
-  if (!ctx.gitRoot) return { findings: [], commitsScanned: 0, truncated: false };
+  if (!ctx.gitRoot) return { findings: [], commitsScanned: 0, truncated: false, more: 0 };
 
   const args = gitArgs(ctx.root, [
     'log',
@@ -44,7 +48,7 @@ export async function scanHistory(ctx: ProjectContext, depth = DEFAULT_HISTORY_D
     ...SAFE_DIFF,
   ]);
   // null: this repository's config can't be made safe to run git in (see src/git.ts).
-  if (!args) return { findings: [], commitsScanned: 0, truncated: false };
+  if (!args) return { findings: [], commitsScanned: 0, truncated: false, unread: true, more: 0 };
   const child = spawn('git', args, { cwd: ctx.root, stdio: ['ignore', 'pipe', 'ignore'] });
   const lines = createInterface({ input: child.stdout, crlfDelay: Infinity });
   let timedOut = false;
@@ -92,12 +96,18 @@ export async function scanHistory(ctx: ProjectContext, depth = DEFAULT_HISTORY_D
     .map((f) => f.content)
     .join('\n');
   const findings: Finding[] = [];
+  let more = 0;
   for (const hit of hits.values()) {
     if (current.includes(hit.value)) continue;
-    if (findings.length >= 10) break;
-    findings.push(historyFinding(hit));
+    if (findings.length >= 10) more++;
+    else findings.push(historyFinding(hit));
   }
-  return { findings, commitsScanned: commits, truncated };
+  const last = findings[findings.length - 1];
+  if (more && last) {
+    last.title += ` (and ${more} more)`;
+    last.fixPrompt += `\nThere are ${more} more removed keys in the history: run the scan again once these are rotated.`;
+  }
+  return { findings, commitsScanned: commits, truncated, more };
 }
 
 function historyFinding(hit: HistoryHit): Finding {

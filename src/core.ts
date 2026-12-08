@@ -258,6 +258,7 @@ export function coverageNotes(report: Report): string[] {
     notes.push(`Only ${report.partial.files.length} changed file(s) were reported on, not the whole project.`);
   if (report.truncated) notes.push('Very large project: only the first 20,000 files were checked.');
   if (report.byteLimitReached) notes.push('Only the first 128 MB of source files were read.');
+  if (report.historyCut) notes.push(report.historyCut);
   const skipped = report.categories.filter((c) => c.skipped).map((c) => c.name);
   if (skipped.length) notes.push(`Skipped on request: ${skipped.join(', ')}.`);
   const unused = report.categories
