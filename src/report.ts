@@ -53,16 +53,19 @@ export function wrap(text: string, width: number, indent: string): string[] {
   return lines;
 }
 
-function categorySummary(c: CategoryResult): string {
+function categorySummary(c: CategoryResult, partial: boolean): string {
   if (c.skipped) return dim('skipped');
   if (!c.applicable) return dim(c.note ?? 'not used');
+  if (c.notChecked) return dim(c.manual.length ? `not checked · ${c.manual.length} to check` : 'not checked');
   const critical = c.findings.filter((f) => f.severity === 'critical').length;
   const warning = c.findings.filter((f) => f.severity === 'warning').length;
   const parts: string[] = [];
   if (critical) parts.push(red(`${critical} critical`));
   if (warning) parts.push(yellow(`${warning} to fix`));
   if (c.manual.length) parts.push(dim(`${c.manual.length} to check`));
-  if (!critical && !warning) parts.unshift(green('all good'));
+  // A scan of changed files never says "all good": it did not look at the rest.
+  if (partial && c.outside) parts.push(yellow(`${plural(c.outside, 'problem')} in files you did not change`));
+  else if (!critical && !warning) parts.unshift(partial ? dim('nothing in the changed files') : green('all good'));
   return parts.join(dim(' · '));
 }
 
@@ -127,14 +130,16 @@ export function renderReport(
   lines.push(
     report.partial
       ? `  ${bold('Changed files')}  ${report.verdict}`
-      : `  ${bold('Overall grade')}  ${badge(report.grade)}   ${report.verdict}`,
+      : `  ${bold('Overall grade')}  ${badge(report.ungraded ? null : report.grade)}   ${report.verdict}`,
   );
   if (opts.lastRecorded) lines.push(`  ${dim(`Last recorded grade: ${opts.lastRecorded}`)}`);
   lines.push('');
 
   const nameWidth = Math.max(...report.categories.map((c) => c.name.length)) + 2;
   for (const c of report.categories) {
-    lines.push(`  ${badge(report.partial ? null : c.grade)}  ${c.name.padEnd(nameWidth)}${categorySummary(c)}`);
+    lines.push(
+      `  ${badge(report.partial ? null : c.grade)}  ${c.name.padEnd(nameWidth)}${categorySummary(c, Boolean(report.partial))}`,
+    );
   }
   lines.push('');
 

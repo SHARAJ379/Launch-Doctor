@@ -20,7 +20,7 @@ import { removeOnSignal } from './demo.js';
 import { orderedFindings, renderFixes } from './fixes.js';
 import { git } from './git.js';
 import { explainGitHubError, postPrFeedback, prContextFromEnv } from './github.js';
-import { failingFindings } from './grade.js';
+import { failingFindings, gradeText } from './grade.js';
 import {
   BADGE_FILE,
   describeEntry,
@@ -589,7 +589,7 @@ function writeStepOutputs(report: Report): void {
   const file = process.env.GITHUB_OUTPUT;
   if (!file) return;
   const lines = [
-    `grade=${report.grade}`,
+    `grade=${gradeText(report)}`,
     `score=${report.score}`,
     `critical=${report.counts.critical}`,
     `warnings=${report.counts.warning}`,
@@ -987,6 +987,7 @@ async function main(): Promise<void> {
   let recorded: string | undefined;
   if (args.record) {
     try {
+      if (report.ungraded) throw new Error(report.verdict);
       recordGrade(root, entryFor(report, headCommit(root)));
       recorded = `Recorded grade ${report.grade} in ${GRADES_FILE} and ${BADGE_FILE}.`;
     } catch (err) {

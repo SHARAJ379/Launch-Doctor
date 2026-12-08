@@ -1,4 +1,5 @@
 import { shortWhere } from './checks/common.js';
+import { gradeText } from './grade.js';
 import { needsScopeLine, SECURITY_GRADE_LABEL, securityScopeLine } from './coverage-blind-spots.js';
 import { md, mdCode } from './sanitize.js';
 import type { Finding, Report } from './types.js';
@@ -20,8 +21,10 @@ function findingLine(f: Finding): string {
 export function categoryTable(report: Report): string[] {
   const out = ['| Category | Grade | Critical | Warnings | To check |', '|---|:---:|---:|---:|---:|'];
   for (const c of report.categories) {
-    if (c.skipped || !c.applicable) {
-      out.push(`| ${c.name} | - | | | ${c.skipped ? 'skipped' : escapeCell(c.note ?? 'not used')} |`);
+    if (c.skipped || !c.applicable || c.notChecked) {
+      out.push(
+        `| ${c.name} | - | | | ${c.skipped ? 'skipped' : c.notChecked ? 'not checked' : escapeCell(c.note ?? 'not used')} |`,
+      );
       continue;
     }
     const crit = c.findings.filter((f) => f.severity === 'critical').length;
@@ -42,7 +45,7 @@ export function gradeLines(report: Report): string[] {
     `**${SECURITY_GRADE_LABEL}:** ${g.security.grade ?? '-'} · **Launch readiness:** ${g.launch.grade ?? '-'}`,
     '',
   ];
-  if (needsScopeLine(g.security.grade)) out.push(securityScopeLine(md, mdCode), '');
+  if (needsScopeLine(g.security.grade)) out.push(securityScopeLine(report, md, mdCode), '');
   return out;
 }
 
@@ -56,7 +59,7 @@ export function renderStepSummary(report: Report): string {
   const warnings = all.filter((f) => f.severity === 'warning');
 
   const out: string[] = [
-    `## Launch Doctor: grade ${report.grade}`,
+    `## Launch Doctor: grade ${gradeText(report)}`,
     '',
     `**${escapeCell(report.verdict)}** · ${md(report.projectName)} · ${report.filesScanned} ${report.mode === 'live' ? 'requests' : 'files'} checked`,
     '',
@@ -72,6 +75,6 @@ export function renderStepSummary(report: Report): string {
   if (warnings.length) {
     out.push(`### Warnings (${warnings.length})`, '', ...warnings.map(findingLine), '');
   }
-  if (!critical.length && !warnings.length) out.push('No problems found.', '');
+  if (!critical.length && !warnings.length && !report.ungraded) out.push('No problems found in what was checked.', '');
   return out.join('\n');
 }

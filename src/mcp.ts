@@ -464,8 +464,10 @@ export function scanResult(report: Report, includeBaseline = false, extra: strin
       : [
           grades
             ? `${SECURITY_GRADE_LABEL} ${grades.security.grade ?? '-'}, Launch readiness ${grades.launch.grade ?? '-'} (overall ${report.grade}, ${report.score}/100).`
-            : `Grade ${report.grade} (${report.score}/100).`,
-          ...(grades && needsScopeLine(grades.security.grade) ? [securityScopeLine()] : []),
+            : report.ungraded
+              ? report.verdict
+              : `Grade ${report.grade} (${report.score}/100).`,
+          ...(grades && needsScopeLine(grades.security.grade) ? [securityScopeLine(report)] : []),
         ]),
     `${plural(report.counts.critical, 'critical problem')}, ${plural(report.counts.warning, 'warning')}, ${report.counts.manual} to check by hand.`,
     ...extra,
@@ -478,7 +480,9 @@ export function scanResult(report: Report, includeBaseline = false, extra: strin
       : [
           hiddenBaseline
             ? `No new problems found. The grade still counts the ${plural(hiddenBaseline, 'known finding')} accepted in .launchdoctor-baseline.json (set includeBaseline to list them).`
-            : 'No problems found.',
+            : report.ungraded
+              ? report.verdict
+              : 'No problems found in what was checked.',
         ]),
     ...(listed.length > shown.length
       ? [`...and ${listed.length - shown.length} more (fix these first, then rescan).`]

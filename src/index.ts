@@ -10,9 +10,9 @@ import { legalCheck } from './checks/legal.js';
 import { monitoringCheck } from './checks/monitoring.js';
 import { paymentsCheck } from './checks/payments.js';
 import { secretsCheck } from './checks/secrets.js';
-import { GRADE_GROUPS, groupGrade, overall, scoreCategory, toGrade } from './grade.js';
+import { GRADE_GROUPS, groupGrade, overall, scoreCategory, toGrade, TOO_LITTLE_VERDICT } from './grade.js';
 import { scanHistory } from './history.js';
-import { ProjectContext } from './project.js';
+import { ProjectContext, isCodeFile } from './project.js';
 import { sanitizeReport } from './sanitize.js';
 import type { CategoryResult, Check, CheckOutput, Finding, Options, Report } from './types.js';
 import { plural } from './util.js';
@@ -132,6 +132,13 @@ export async function runDoctor(root: string, options: Options = {}): Promise<Re
         }
       }
     }
+    // Applies, but nothing was verified: no problem and no pass, or the DNS lookup that email rests on never ran.
+    const unchecked =
+      !only &&
+      out.applicable &&
+      !out.findings.length &&
+      (!out.passed.length || (check.id === 'email' && out.manual.some((m) => m.id === 'email-dns')));
+    const outside = only ? out.findings.filter((f) => !f.location || !only.has(f.location.file)).length : 0;
     // Reporting on some files only: keep findings in those files. "Passed" lines and the checklist describe
     // the whole project, so they would mislead here.
     if (only) {
@@ -159,7 +166,7 @@ export async function runDoctor(root: string, options: Options = {}): Promise<Re
       };
       ignored += before - out.findings.length - out.manual.length;
     }
-    const score = out.applicable ? scoreCategory(out) : null;
+    const score = out.applicable && !unchecked ? scoreCategory(out) : null;
     categories.push({
       ...out,
       id: check.id,
@@ -167,6 +174,8 @@ export async function runDoctor(root: string, options: Options = {}): Promise<Re
       weight: check.weight,
       score,
       grade: score === null ? null : toGrade(score),
+      ...(unchecked ? { notChecked: true as const } : {}),
+      ...(outside ? { outside } : {}),
     });
   }
 
@@ -179,7 +188,22 @@ export async function runDoctor(root: string, options: Options = {}): Promise<Re
   const silencedRefs = [
     ...new Set(silenced.map((f) => findingRef(f.id, f.location?.file ?? '', lineContext(ctx, f)))),
   ].slice(0, 2000);
+  // A folder with next to no code: nothing found there says nothing about an app.
+  const tooLittle =
+    !options.onlyFiles &&
+    !options.only?.length &&
+    !categories.some((c) => c.findings.length) &&
+    ctx.files.filter(isCodeFile).length < 3;
+  if (tooLittle) {
+    for (const c of categories) {
+      if (!c.applicable) continue;
+      c.notChecked = true;
+      c.score = null;
+      c.grade = null;
+    }
+  }
   const summary = overall(categories);
+  const ungraded = !options.onlyFiles && !categories.some((c) => c.score !== null) && !summary.counts.critical;
   const knownIds = new Set(CHECKS.flatMap((c) => c.ids));
   const unknownIgnoreIds = [...ctx.ignoredIds].filter((id) => !knownIds.has(id)).sort();
   const report: Report = {
@@ -201,6 +225,7 @@ export async function runDoctor(root: string, options: Options = {}): Promise<Re
     ...(options.reportSilenced ? { silenced: silencedRefs } : {}),
     ...(options.onlyFiles ? { partial: { files: options.onlyFiles } } : {}),
     ...summary,
+    ...(ungraded ? { ungraded: true as const, verdict: TOO_LITTLE_VERDICT } : {}),
     // A scan of only some files grades those files, not the project, so its verdict never reads as the project's.
     ...(options.onlyFiles ? { verdict: partialVerdict(options.onlyFiles.length) } : {}),
     grades: {
