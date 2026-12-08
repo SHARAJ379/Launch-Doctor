@@ -82,6 +82,9 @@ end $$;\n`;
   assert.deepEqual(of(r, 'supabase-rls-missing'), []);
   assert.deepEqual(rlsPass(r), []);
   assert.ok(category(r, 'database').manual.some((m) => /can't tell/i.test(m.title) && /todos/.test(m.title + m.how)));
+  // A table that the loop's literal list leaves out is not covered by it.
+  const left = await scan(`${TABLE}create table public.backup (id int);\n${loop}`);
+  assert.deepEqual(of(left, 'supabase-rls-missing')[0]?.subjects, ['table:backup']);
   // A table made after the loop ran cannot have been covered by it.
   const later = await scan(TABLE + loop, 'create table public.later (id int);\n');
   assert.deepEqual(of(later, 'supabase-rls-missing')[0]?.subjects, ['table:later']);
