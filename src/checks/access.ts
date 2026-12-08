@@ -570,7 +570,9 @@ function adminUse(u: Unit, env: Env): AdminUse | null {
 
 const SENDS_MAIL =
   /\b(?:emails\.send|sendMail|sendEmail|sgMail\.send|messages\.create|send_mail|send_email|SendEmailCommand)\s*\(/g;
-const LIMITED = /rate_?limit|limiter|turnstile|captcha|\bthrottle/i;
+/** A captcha that is verified. A rate limit alone only slows spam, so it does not count. */
+const CAPTCHA =
+  /siteverify|verify\w*(?:captcha|turnstile)|(?:captcha|turnstile)[\w.]*(?:verify|token)|createAssessment/i;
 
 /** Where the handler mails an address that the caller chose, or null. */
 function mailsCaller(u: Unit): number | null {
@@ -756,7 +758,7 @@ export const accessCheck: Check = {
 
     const relays = anonymous
       .map((u) => ({ u, index: mailsCaller(u) }))
-      .filter((x): x is { u: Unit; index: number } => x.index !== null && !LIMITED.test(ownCode(x.u)));
+      .filter((x): x is { u: Unit; index: number } => x.index !== null && !CAPTCHA.test(ownCode(x.u)));
     for (const { u, index } of relays.slice(0, MAX_PER_ID)) {
       out.findings.push({
         id: 'open-email-relay',
@@ -764,7 +766,7 @@ export const accessCheck: Check = {
         title: `Anyone can send email from your domain to any address (${label(u)})`,
         why:
           'This handler has no sign-in check and mails an address taken from the request. Bots can use it to send spam from your domain, which costs money and gets your mail marked as junk. ' +
-          'We found no rate limit or captcha in it.',
+          'We found no captcha in it. A rate limit on its own only slows the spam down.',
         location: loc(u, index),
         fixPrompt:
           `In ${where(loc(u, index))}, ${label(u)} sends email to an address taken from the request and anyone can call it. Please require a signed-in user and send only to their own address; ` +
