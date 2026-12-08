@@ -204,7 +204,7 @@ Launch Doctor 0.0.0, 2026-01-01. Not ready to launch: fix 6 critical issues firs
 
 **Where:** the whole project · **Rule:** `no-error-tracking` · **Id:** `xxxxxxxx`
 
-**This finding:** When your app breaks for a user, you won't know unless they bother to tell you. Most people don't — they just leave. We looked for an error tracker \(Sentry, PostHog, Bugsnag, Rollbar, Datadog and others\) in your dependencies and found none.
+**This finding:** When your app breaks for a user, you won't know unless they bother to tell you. Most people don't — they just leave. We looked for code that uses an error tracker \(Sentry, PostHog, Bugsnag, Rollbar, Datadog and others\) and found none.
 
 **Why it matters:** When something breaks for users, nobody tells you. You find out from a refund request or a bad review, days later.
 

@@ -54,6 +54,10 @@ const AI_DIRECT_URL =
 const AI_CALL =
   /\.chat\.completions\.create\s*\(|\.responses\.create\s*\(|\.messages\.(?:create|stream)\s*\(|\b(?:generateText|streamText|generateObject|streamObject)\s*\(|\.generateContent(?:Stream)?\s*\(|\.images\.generate\s*\(|\.audio\.speech\.create\s*\(/;
 
+/** Python spells some AI imports and calls differently from the package names. */
+const PY_AI =
+  /^[ \t]*(?:from[ \t]+google[ \t]+import[ \t]+genai\b|(?:from|import)[ \t]+(?:google\.generativeai|google\.genai|openai|anthropic|litellm|replicate|mistralai|cohere|groq|langchain_(?:openai|anthropic|google_genai))\b)|\.generate_content\s*\(/m;
+
 const RATE_LIMIT_PACKAGES = [
   '@upstash/ratelimit',
   'express-rate-limit',
@@ -153,8 +157,13 @@ export const costsCheck: Check = {
   weight: 2,
   ids: ['ai-in-browser', 'ai-endpoint-no-auth', 'no-rate-limit', 'spending-limits', 'twilio-geo'],
   run(ctx) {
-    const usesAI = ctx.usesAny(AI_PACKAGES) || ctx.find(AI_DIRECT_URL, appCode, 1).length > 0;
-    const usesTwilio = ctx.uses('twilio');
+    // A package listed but never imported or called costs nothing.
+    const usesAI =
+      AI_PACKAGES.some((p) => ctx.imported(p)) ||
+      ctx.find(AI_DIRECT_URL, appCode, 1).length > 0 ||
+      ctx.findCode(AI_CALL, appCode, 1).length > 0 ||
+      ctx.findCode(PY_AI, appCode, 1).length > 0;
+    const usesTwilio = ctx.imported('twilio');
     if (!usesAI && !usesTwilio) return notApplicable('No paid AI or SMS APIs found');
     const out = emptyOutput();
     const client = clientCode(ctx);
