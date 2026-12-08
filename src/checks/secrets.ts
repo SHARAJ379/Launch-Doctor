@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { isCodeFile, isEnvPath, isRealEnvPath, type Match, type ProjectContext, type SourceFile } from '../project.js';
 import type { Check, Finding, FindingDisplay, Location, Severity } from '../types.js';
 import { decodeJwtPayload, lineTextAt, looksLikePlaceholder, mask } from '../util.js';
-import { at, emptyOutput, where } from './common.js';
+import { at, emptyOutput, noteCut, where } from './common.js';
 
 interface KeyPattern {
   id: string;
@@ -900,6 +900,12 @@ export const secretsCheck: Check = {
               `and add ${f.path} to .gitignore, so each developer's real values stay on their own machine.`,
         });
       }
+      noteCut(
+        out,
+        'env-committed',
+        3,
+        committed.map((f) => f.path),
+      );
       for (const f of exposed.slice(0, 3)) {
         const real = holdsRealSecret(f.content);
         out.findings.push({
@@ -925,6 +931,12 @@ export const secretsCheck: Check = {
             `Use a pattern like ".env*" followed by "!.env.example". Then create .env.example with the same variable names but empty values.`,
         });
       }
+      noteCut(
+        out,
+        'env-not-ignored',
+        3,
+        exposed.map((f) => f.path),
+      );
       if (!committed.length && !exposed.length) out.passed.push('.env files are kept out of git');
     }
 

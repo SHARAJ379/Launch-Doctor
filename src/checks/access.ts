@@ -4,7 +4,18 @@ import type { ProjectContext, SourceFile } from '../project.js';
 import { matchBracket, matcherCovers, matcherToRegExp, withoutImports } from '../routes.js';
 import type { Check, CheckOutput, Location } from '../types.js';
 import { lineTextAt } from '../util.js';
-import { appCode, clientCode, emptyOutput, isRouteLike, notApplicable, serverCode, where } from './common.js';
+import {
+  appCode,
+  clientCode,
+  emptyOutput,
+  isRouteLike,
+  notApplicable,
+  serverCode,
+  where,
+  NEW_MIGRATION,
+  noteCut,
+} from './common.js';
+import { replaySql } from './sql-replay.js';
 import { MIDDLEWARE_BLOCKS, matcherEntries } from './costs.js';
 
 /*
@@ -619,6 +630,12 @@ export const accessCheck: Check = {
             'Leave genuinely public actions (sign-in, sign-up, contact form) as they are and tell me which ones you left.',
         });
       }
+      noteCut(
+        out,
+        'server-action-no-auth',
+        MAX_PER_ID,
+        [...byFile.values()].map((g) => `${g.map((u) => u.name).join(', ')} (${g[0]!.file.path})`),
+      );
     }
     // Only when the app has accounts: without them nothing was checked, so there is nothing to claim.
     if (hasAccounts && actions.some((u) => writes(u, env)) && !openActions.length)
@@ -649,6 +666,12 @@ export const accessCheck: Check = {
           'If this endpoint is meant to be public (a webhook, a contact form), tell me how it is protected instead (a signature check, a rate limit) and leave it.',
       });
     }
+    noteCut(
+      out,
+      'api-write-no-auth',
+      MAX_PER_ID,
+      openRoutes.map((u) => `${label(u)} (${u.file.path})`),
+    );
     if (hasAccounts && writeUnits.length && !openRoutes.length)
       out.passed.push('Endpoints that change data check who is calling');
 
@@ -692,11 +715,19 @@ export const accessCheck: Check = {
           'If this record is genuinely meant to be visible to every signed-in user, explain that to me instead of changing it.',
       });
     }
+    noteCut(
+      out,
+      'missing-ownership-check',
+      MAX_PER_ID,
+      unscoped.map((x) => `${label(x.u)} (${x.u.file.path})`),
+    );
     if (lookupsSeen && !unscoped.length)
       out.passed.push('Records looked up by id are checked against the signed-in user');
 
     // 4. Roles and plans read from metadata the user can edit.
     const metaFindings: { file: SourceFile; index: number; key: string; sql: boolean }[] = [];
+    const replayed = replaySql(sqlFiles);
+    const inForce = new Set(replayed.policies.map((p) => `${p.loc.file}:${p.loc.line}`));
     for (const f of sqlFiles) {
       const sql = ctx.codeOf(f);
       let pos = 0;
@@ -706,7 +737,9 @@ export const accessCheck: Check = {
         const hit = SQL_META.exec(stmt);
         if (!hit) continue;
         const key = SQL_META_KEY.exec(stmt)?.[1];
-        if (!/create\s+policy/i.test(stmt) && !key) continue; // copying full_name into profiles is the normal template
+        const policy = /(?:create|alter)\s+policy/i.exec(stmt);
+        if (!policy && !key) continue; // copying full_name into profiles is the normal template
+        if (policy && !inForce.has(`${f.path}:${ctx.lineOf(f, at + policy.index)}`)) continue; // dropped or replaced
         metaFindings.push({ file: f, index: at + hit.index, key: key ?? 'user_metadata', sql: true });
         break;
       }
@@ -745,9 +778,16 @@ export const accessCheck: Check = {
             ? 'Please move roles and plans to Clerk publicMetadata or privateMetadata (only my server can change those), set them from my backend, and check them on the server with auth().sessionClaims. '
             : 'Please move roles, plans and similar fields to app_metadata (only my server can change it, via the service role key) or to a table that users cannot write to, ' +
               "and update every RLS policy and server check that reads user_metadata to use auth.jwt() -> 'app_metadata' or that table instead. ") +
-          'Also check my sign-up code: users must not be able to choose their own role when they register.',
+          'Also check my sign-up code: users must not be able to choose their own role when they register.' +
+          (mf.sql ? ` ${NEW_MIGRATION}` : ''),
       });
     }
+    noteCut(
+      out,
+      'user-metadata-role',
+      MAX_PER_ID,
+      metaFindings.map((m) => m.file.path),
+    );
     if (!metaFindings.length && (usesSupabase || usesClerk))
       out.passed.push('Roles and plans are not read from metadata users can edit');
 
@@ -841,7 +881,8 @@ export const accessCheck: Check = {
         SCHEMA_SENSITIVE.test(f.content),
     );
     const sensitiveField = sensitiveSchema ? SCHEMA_SENSITIVE.exec(sensitiveSchema.content)![1] : null;
-    for (const h of fileOnce(massHits.sort((a, b) => a.index - b.index)).slice(0, MAX_PER_ID)) {
+    const massFiles = fileOnce(massHits.sort((a, b) => a.index - b.index));
+    for (const h of massFiles.slice(0, MAX_PER_ID)) {
       const l = { file: h.file.path, line: ctx.lineOf(h.file, h.index) };
       const drf = /__all__/.test(lineTextAt(h.file.content, h.index));
       out.findings.push({
@@ -862,6 +903,12 @@ export const accessCheck: Check = {
           'The owner id should come from the signed-in session. Check my other create and update handlers for the same problem.',
       });
     }
+    noteCut(
+      out,
+      'mass-assignment',
+      MAX_PER_ID,
+      massFiles.map((h) => h.file.path),
+    );
     if (!massHits.length && (writeUnits.length || actions.some((u) => writes(u, env))))
       out.passed.push('Request bodies are not saved to the database as-is');
 
@@ -981,7 +1028,8 @@ export const accessCheck: Check = {
       const hits = ctx
         .findCode(/\.auth\.getSession\s*\(/, (f) => server(f) && /\.[cm]?[jt]sx?$/.test(f.path))
         .filter((m) => !/\.auth\.(?:getUser|getClaims)\s*\(/.test(ctx.codeOf(m.file)));
-      for (const m of fileOnce(hits.map((h) => ({ file: h.file, index: h.index }))).slice(0, MAX_PER_ID)) {
+      const sessionFiles = fileOnce(hits.map((h) => ({ file: h.file, index: h.index })));
+      for (const m of sessionFiles.slice(0, MAX_PER_ID)) {
         const l = { file: m.file.path, line: ctx.lineOf(m.file, m.index) };
         out.findings.push({
           id: 'supabase-getsession-server',
@@ -996,6 +1044,12 @@ export const accessCheck: Check = {
             '(or getUser()), which verifies the token, and use that result for any sign-in check or user id. Keep getSession() only where I just need to pass the access token along.',
         });
       }
+      noteCut(
+        out,
+        'supabase-getsession-server',
+        MAX_PER_ID,
+        sessionFiles.map((m) => m.file.path),
+      );
     }
 
     // 9. What only a real test can show.

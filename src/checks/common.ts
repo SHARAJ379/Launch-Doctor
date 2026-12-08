@@ -40,3 +40,21 @@ export function serverCode(ctx: ProjectContext) {
 export function clientCode(ctx: ProjectContext) {
   return (f: SourceFile): boolean => appCode(f) && ctx.isClient(f);
 }
+
+/** Said by every fix prompt that changes the database. */
+export const NEW_MIGRATION =
+  'Put the change in a new SQL migration, and never edit a migration that has already been applied: it does not run again, so the live database would not change.';
+
+/**
+ * A rule shows at most `shown` findings. When there are more, the last one says how many, and its fix prompt names
+ * them, so nothing is left out without saying so.
+ */
+export function noteCut(out: CheckOutput, id: string, shown: number, all: readonly string[]): void {
+  const rest = all.slice(shown);
+  const last = out.findings.filter((f) => f.id === id).pop();
+  if (!rest.length || !last) return;
+  const more = ` (and ${rest.length} more)`;
+  last.title += more;
+  if (last.display) last.display = { ...last.display, title: last.display.title + more };
+  last.fixPrompt += `\nThe same problem is also here, so fix these too: ${rest.join('; ')}.`;
+}

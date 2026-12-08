@@ -710,7 +710,7 @@
     "CMSaasStarter": {
       "sha": "2e61406c0764585031b40e657ebebf50187c8429",
       "grade": "B",
-      "score": 88,
+      "score": 89,
       "stack": [
         "SvelteKit",
         "Vite",
@@ -725,7 +725,6 @@
         "warning no-refund-policy (project-wide) | No refund or cancellation policy",
         "warning no-terms (project-wide) | No terms of service page",
         "warning stripe-no-webhook (project-wide) | No Stripe webhook found",
-        "warning supabase-storage-open-write database_migration.sql:72 | Supabase Storage policy \"Anyone can upload an avatar.\" lets anyone, even signed-out visitors upload files to the \"avatars\" bucket",
         "warning supabase-storage-open-write supabase/migrations/20240730010101_initial.sql:71 | Supabase Storage policy \"Anyone can upload an avatar.\" lets anyone, even signed-out visitors upload files to the \"avatars\" bucket"
       ],
       "manual": [

@@ -3,7 +3,17 @@ import type { ProjectContext, SourceFile } from '../project.js';
 import { authIsUsed, evidenceOf, handlersOf, matcherCovers, type RouteHandler, withoutImports } from '../routes.js';
 import type { Check } from '../types.js';
 import { lineTextAt, uniqueBy } from '../util.js';
-import { appCode, at, clientCode, emptyOutput, isRouteLike, notApplicable, serverCode, where } from './common.js';
+import {
+  appCode,
+  at,
+  clientCode,
+  emptyOutput,
+  isRouteLike,
+  notApplicable,
+  noteCut,
+  serverCode,
+  where,
+} from './common.js';
 
 const AI_PACKAGES = [
   'openai',
@@ -182,6 +192,12 @@ export const costsCheck: Check = {
           `Then remind me to rotate the old key, because it has been public.`,
       });
     }
+    noteCut(
+      out,
+      'ai-in-browser',
+      3,
+      browserHits.map((m) => where(at(m))),
+    );
     if (!browserHits.length) out.passed.push('Paid AI APIs are only called from your server');
 
     // 2. AI endpoints that anyone can call
@@ -226,6 +242,12 @@ export const costsCheck: Check = {
           `using the auth system my app already has (checking the result, not just calling it). Also cap the size of the input and set a max tokens / max output limit on the AI call.`,
       });
     }
+    noteCut(out, 'ai-endpoint-no-auth', Math.min(3, unprotected.length) + Math.min(3, unprotectedHandlers.length), [
+      ...unprotected.slice(0, 3).map((m) => where(at(m))),
+      ...unprotectedHandlers.slice(0, 3).map((h) => h.file.path),
+      ...unprotected.slice(3).map((m) => where(at(m))),
+      ...unprotectedHandlers.slice(3).map((h) => `${h.method} ${h.urlPath ?? h.file.path}`),
+    ]);
     if ((aiRoutes.length || aiHandlers.length) && !unprotected.length && !unprotectedHandlers.length)
       out.passed.push('AI endpoints check who is calling');
 
