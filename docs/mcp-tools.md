@@ -234,7 +234,7 @@ The effort bands are bands, never minutes. A task that needs a human says what t
 | `stripe-live-key`, `openai-key`, `aws-key` and the other key rules | `leaked-key` | rotation: needs a human; removal: code change | about 5 min each | shared `key:` subject (so the same key in several files is one group) |
 | `database-password`, `supabase-service-role-key` | `leaked-key` | as above | about 30 min | the project |
 | `supabase-rls-missing`, `supabase-open-policy`, `supabase-signed-in-write-policy`, `supabase-signed-in-read-policy`, `supabase-public-read-policy` | `rls` | code change | about 30 min | shared `table:` subject |
-| `server-action-no-auth`, `api-write-no-auth`, `missing-ownership-check`, `mass-assignment`, `jwt-not-verified` | `server-auth` | code change | about 30 min | the file |
+| `open-admin-endpoint`, `open-email-relay`, `server-action-no-auth`, `api-write-no-auth`, `missing-ownership-check`, `mass-assignment`, `jwt-not-verified` | `server-auth` | code change | about 30 min | the file |
 | `client-only-admin-check` | `client-gate` | code change | about 30 min | the project |
 | `stripe-webhook-unverified` and the other webhook rules of one provider | `webhook` | code change | about 30 min | the provider |
 | `no-privacy-policy`, `no-terms`, `no-refund-policy` | `legal-text` | needs a human | needs a decision | the project |
