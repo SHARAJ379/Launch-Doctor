@@ -116,7 +116,7 @@ test('the CLI shows the lines it changes', { skip }, () => {
 test('hooks pinned to an older exact version (0.4.7 and later) are upgraded too', { skip }, () => {
   const dir = makeRepo({ 'package.json': '{"name":"app"}' });
   setupHooks(dir);
-  const older = 'launch-doctor@0.4.1';
+  const older = 'launch-doctor@0.4.7';
   for (const rel of FILES) edit(dir, rel, (t) => t.split(PIN).join(older));
   const r = upgradeHooks(dir);
   assert.deepEqual(
