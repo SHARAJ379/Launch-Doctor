@@ -1,7 +1,6 @@
-import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { CONFIG_FILE_MAX_BYTES } from './project.js';
-import { entryKind, pathInside, readRegularFile, writeRegularFile } from './safe-fs.js';
+import { createRegularFile, entryKind, pathInside, readRegularFile, writeRegularFile } from './safe-fs.js';
 import { version } from './version.js';
 
 /** The same workflow as the example in docs/ci.md (test/cli.test.ts checks that they match). */
@@ -171,7 +170,7 @@ export function runInit(root: string, { monitor = false } = {}): InitResult {
       continue;
     }
     // pathInside makes the folders, and refuses one that is a link (a .github pointing to another folder).
-    writeFileSync(pathInside(root, rel), content, { flag: 'wx' });
+    createRegularFile(pathInside(root, rel), content);
     result.created.push(rel);
   }
   return result;

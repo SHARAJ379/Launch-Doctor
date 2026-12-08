@@ -248,6 +248,7 @@ function renderPrCommentListing(report: Report, placement: Placement, ctx: PrCon
     '',
     `**${escapeCell(report.verdict)}** · ${report.filesScanned} files checked`,
     '',
+    ...(report.historyCut ? [`**${report.historyCut}**`, ''] : []),
     ...gradeLines(report),
     '### This pull request',
     '',
