@@ -5,6 +5,7 @@ Measured on 6 December 2026 with `node scripts/accuracy.mjs`, first on 0.4.7 and
 **Short version:**
 - **0.4.7:** on 12 public apps, 67 of the 74 findings I could judge were real problems (91%), and 7 were false alarms.
 - **0.4.8:** after fixing those 7, the same apps give 67 real, 0 false alarms and 6 unsure.
+- **0.4.10 (8 December 2026):** the new secrets rule adds one real finding (NodeGoat's cookie secret): 68 real, 0 false alarms, 6 unsure, 1 known miss. The table below is the 0.4.7 and 0.4.8 comparison.
 - **Read that 0 with care.** The fixes were made by looking at exactly these apps, so the 0.4.8 number shows the fixes work on the cases they were written for. It does not measure how often the tool is wrong on apps it hasn't seen. The 0.4.7 figure (91%) is the better estimate of that until a fresh sample is labelled (see "Next" below).
 - **Out of scope:** every deliberately insecure app still has serious problems Launch Doctor doesn't look for (SQL injection, `eval` of user input, an open redirect, vulnerable dependencies). They are listed at the end and are not in the numbers. A good grade means the things it checks look fine, not that the app is secure.
 
