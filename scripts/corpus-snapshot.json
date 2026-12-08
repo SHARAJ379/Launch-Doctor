@@ -1017,13 +1017,14 @@
     },
     "NodeGoat": {
       "sha": "c5cb68a7084e4ae7dcc60e6a98768720a81841e8",
-      "grade": "B",
-      "score": 89,
+      "grade": "F",
+      "score": 39,
       "stack": [
         "Express"
       ],
       "filesScanned": 86,
       "findings": [
+        "critical hardcoded-fallback-secret config/env/all.js:8 | cookieSecret is written directly in your code",
         "warning no-error-tracking (project-wide) | No error tracking",
         "warning no-privacy-policy (project-wide) | No privacy policy page",
         "warning no-social-preview (project-wide) | No preview image when your link is shared"
@@ -1250,12 +1251,14 @@
     "bakerydemo": {
       "sha": "890285b95dcf980215ab9e9942d64ed2b47c48c3",
       "grade": "B",
-      "score": 89,
+      "score": 88,
       "stack": [
         "Django"
       ],
       "filesScanned": 185,
       "findings": [
+        "warning hardcoded-fallback-secret bakerydemo/settings/base.py:285 | ADMIN_PASSWORD falls back to a value written in your code",
+        "warning hardcoded-fallback-secret bakerydemo/settings/production.py:236 | BASIC_AUTH_PASSWORD falls back to a value written in your code",
         "warning no-error-tracking (project-wide) | No error tracking"
       ],
       "manual": [

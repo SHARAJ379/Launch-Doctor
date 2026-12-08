@@ -272,6 +272,14 @@ export const RULE_EXPLANATIONS: Record<string, RuleExplanation> = {
     howToFix: 'Require sign-in and mail only that person, or add a captcha and a rate limit.',
     falsePositiveHint: `A rate limit set up at your host or gateway can't be seen from the code. ${IGNORE_HINT}`,
   },
+  'hardcoded-fallback-secret': {
+    title: 'Secret written into the code',
+    whyItMatters:
+      'A value in the code, even as a fallback, is known to everyone who sees the code. With it they can forge logins.',
+    howToConfirm: 'Look at the line: is there a quoted value after the name, or after "||", "??" or "or"?',
+    howToFix: 'Read it only from the environment and fail at start-up when it is missing. Then use a new value.',
+    falsePositiveHint: `A value used only for local development still ships with the code. ${IGNORE_HINT}`,
+  },
   'api-write-no-auth': {
     title: 'API route changes data without checking who calls it',
     whyItMatters: 'Anyone who finds the URL can call it with curl and change or delete data, no account needed.',
