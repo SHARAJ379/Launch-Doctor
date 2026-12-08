@@ -16,6 +16,8 @@ interface Statement {
   /** `sql` with the contents of strings blanked too, so text inside a string is never read as a command. */
   code: string;
   start: number;
+  /** The DO block this statement is part of, when it is. */
+  block: string;
   /** Inside a function body: it only runs if something calls it. */
   inFunction: boolean;
 }
@@ -29,9 +31,9 @@ function statements(file: SourceFile): Statement[] {
   const text = file.content;
   const sqlChars = text.split('');
   const codeChars = text.split('');
-  const spans: { start: number; end: number; inFunction: boolean; holes: [number, number][] }[] = [];
+  const spans: { start: number; end: number; inFunction: boolean; holes: [number, number][]; block: string }[] = [];
 
-  const walk = (from: number, to: number, inFunction: boolean): void => {
+  const walk = (from: number, to: number, inFunction: boolean, block: string): void => {
     let start = from;
     let holes: [number, number][] = [];
     for (let i = from; i < to; i++) {
@@ -73,26 +75,26 @@ function statements(file: SourceFile): Statement[] {
         const doBlock = /\bdo(?:\s+language\s+\w+)?\s*$/i.test(before);
         const body = doBlock || /\bas\s*$/i.test(before);
         if (body) {
-          walk(i + tag.length, close, inFunction || !doBlock);
+          walk(i + tag.length, close, inFunction || !doBlock, doBlock ? text.slice(i, close) : '');
           holes.push([i + tag.length, close]); // the outer statement must not read the body a second time
         } else blank(codeChars, i + tag.length, close);
         i = close + tag.length - 1;
       } else if (c === ';') {
-        spans.push({ start, end: i, inFunction, holes });
+        spans.push({ start, end: i, inFunction, holes, block });
         start = i + 1;
         holes = [];
       }
     }
-    if (start < to) spans.push({ start, end: to, inFunction, holes });
+    if (start < to) spans.push({ start, end: to, inFunction, holes, block });
   };
-  walk(0, text.length, false);
+  walk(0, text.length, false, '');
 
   const full = sqlChars.join('');
   // A DO block's own statements are listed before the block ends, which is the order they run in.
-  return spans.map(({ start, end, inFunction, holes }) => {
+  return spans.map(({ start, end, inFunction, holes, block }) => {
     const code = codeChars.slice(start, end);
     for (const [from, to] of holes) blank(code, from - start, to - start);
-    return { file: file.path, full, sql: full.slice(start, end), code: code.join(''), start, inFunction };
+    return { file: file.path, full, sql: full.slice(start, end), code: code.join(''), start, inFunction, block };
   });
 }
 
@@ -252,8 +254,8 @@ export function replaySql(files: SourceFile[]): Replay {
   const tables = new Map<string, TableState>();
   const rls = new Set<string>();
   const policies = new Map<string, LivePolicy>();
-  let dynamic: { loc: Location; at: number } | null = null;
-  let dynamicInFunction = false;
+  /** Each run of dynamic RLS SQL: the tables it names in a literal list, or null when it could reach any. */
+  const dynamic: { loc: Location; at: number; tables: Set<string> | null; inFunction: boolean }[] = [];
   let at = 0;
 
   const isOpen = (p: LivePolicy) => [p.using, p.check].some((c) => c !== null && openness(c) !== null);
@@ -270,8 +272,15 @@ export function replaySql(files: SourceFile[]): Replay {
         const inString = !/row\s+level\s+security/i.test(code);
         // In a function it runs whenever the function is called, which may be after any later table is made.
         if (inString) {
-          dynamic = { loc: where(code.search(/\S/)), at };
-          dynamicInFunction ||= s.inFunction;
+          // "foreach t in array array['a','b']" says exactly which tables the loop reaches.
+          const list = /\bin\s+array\s+array\s*\[([^\]]*)\]/i.exec(s.block)?.[1];
+          const names = list ? [...list.matchAll(/'(?:public\.)?([\w$]+)'/g)].map((x) => x[1]!.toLowerCase()) : [];
+          dynamic.push({
+            loc: where(code.search(/\S/)),
+            at,
+            tables: names.length ? new Set(names) : null,
+            inFunction: s.inFunction,
+          });
         }
       }
 
@@ -381,11 +390,17 @@ export function replaySql(files: SourceFile[]): Replay {
     }
   }
 
-  const d = dynamic as { loc: Location; at: number } | null;
+  const first = dynamic[0];
   return {
     tables,
     rls,
     policies: [...policies.values()],
-    dynamicRls: d && { loc: d.loc, covers: (t) => dynamicInFunction || t.at < d.at },
+    dynamicRls: first
+      ? {
+          loc: first.loc,
+          covers: (t) =>
+            dynamic.some((d) => (d.inFunction || t.at < d.at) && (d.tables === null || d.tables.has(t.name))),
+        }
+      : null,
   };
 }
