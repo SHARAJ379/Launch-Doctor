@@ -82,3 +82,11 @@ test('a test file that gives the CLI its own summary and output files passes', (
   assert.equal(statSync(real.GITHUB_STEP_SUMMARY).size, 0, 'the real job summary was written');
   assert.equal(statSync(real.GITHUB_OUTPUT).size, 0, 'the real step outputs were written');
 });
+
+test('a test file, and the CLI it spawns, get no colour settings from the environment', () => {
+  const env = cliEnv();
+  for (const name of ['FORCE_COLOR', 'NO_COLOR']) {
+    assert.equal(process.env[name], undefined, `${name} reached the test process`);
+    assert.equal(env[name], undefined, `${name} reached a spawned CLI`);
+  }
+});

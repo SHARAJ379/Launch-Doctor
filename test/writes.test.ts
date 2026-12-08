@@ -5,11 +5,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { makeProject } from './helpers.js';
+import { cliEnv, makeProject } from './helpers.js';
 
 const cli = fileURLToPath(new URL('../src/cli.js', import.meta.url));
-const run = (args: string[]) =>
-  spawnSync(process.execPath, [cli, ...args], { encoding: 'utf8', env: { ...process.env, NO_COLOR: '1' } });
+const run = (args: string[]) => spawnSync(process.execPath, [cli, ...args], { encoding: 'utf8', env: cliEnv() });
 
 /** A project whose `name` folder is a link (a junction on Windows, a symlink elsewhere) to an empty folder outside it. */
 function linkedFolder(name: string) {
