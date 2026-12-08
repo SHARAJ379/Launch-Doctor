@@ -16,7 +16,7 @@ Part of the [Launch Doctor](../README.md) documentation.
 | `npx launch-doctor scan <url>` | Check your deployed site from the outside |
 | `npx launch-doctor init` | Create `.launchdoctorignore` and a GitHub Actions workflow |
 | `npx launch-doctor init --mcp` | Print the setup for Claude Code, Cursor and Claude Desktop |
-| `npx launch-doctor init --hooks` | Check every AI edit and every commit (`--upgrade` moves them to a new version) |
+| `npx launch-doctor init --hooks` | Add checks for Claude Code edits, finished Cursor runs and commits (`--upgrade` moves them to a new version) |
 
 ## Full reference
 

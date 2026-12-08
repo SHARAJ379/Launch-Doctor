@@ -62,7 +62,13 @@ For Cursor, Claude Desktop and native Windows, `npx launch-doctor init --mcp` pr
 
 Then ask *"Run Launch Doctor on this project and fix what you can, one task at a time."* Clients that support MCP prompts also offer this as the `fix-my-app` prompt (in Claude Code: `/mcp__launch-doctor__fix-my-app`). It fixes one task at a time, checks each fix, and stops at anything only you can do, such as rotating a key.
 
-`npx launch-doctor init --hooks` makes Claude Code and Cursor check every edit, and adds a git pre-commit check. Details: [docs/ai-tools.md](docs/ai-tools.md).
+`npx launch-doctor init --hooks` adds three checks:
+
+- **Claude Code:** after each `Write`, `Edit` or `MultiEdit`, it checks that one file. Files changed by shell commands and notebook edits are not checked.
+- **Cursor:** only when the agent finishes successfully, it checks every file changed since the last commit (this needs git).
+- **git pre-commit:** it checks the staged files, and only critical problems stop the commit.
+
+Details: [docs/ai-tools.md](docs/ai-tools.md#hooks-and-fast-mode).
 
 ## Use it in CI
 

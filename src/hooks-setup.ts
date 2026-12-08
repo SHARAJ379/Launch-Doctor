@@ -15,7 +15,7 @@ export interface HookSetupResult {
 
 /**
  * The package spec every generated hook, workflow and MCP setup runs: this exact version ("launch-doctor@0.4.7"),
- * never a range. A hook runs on every AI edit and every commit, so a range would run whatever was published to npm
+ * never a range. A hook runs again and again, so a range would run whatever was published to npm
  * next, without anyone looking at it. `init --hooks --upgrade` moves the hooks to a newer version on purpose.
  */
 export function pinnedPackage(): string {
@@ -76,7 +76,7 @@ const hasOurCommand = (entries: unknown, tool: 'claude' | 'cursor'): boolean =>
 const ourCommand = (tool: 'claude' | 'cursor'): RegExp =>
   new RegExp(String.raw`\blaunch-doctor(?:@[^\s"\\]+)?\\?"? hook ${tool}\b`);
 
-/** .claude/settings.json: a PostToolUse hook that checks every file Claude Code writes or edits. */
+/** .claude/settings.json: a PostToolUse hook that checks each file Claude Code's Write and Edit tools change. */
 function setupClaude(root: string, result: HookSetupResult): void {
   const rel = '.claude/settings.json';
   const path = join(root, rel);
@@ -97,7 +97,7 @@ function setupClaude(root: string, result: HookSetupResult): void {
   (settings === null ? result.created : result.updated).push(rel);
 }
 
-/** .cursor/hooks.json: a stop hook that checks the files the agent changed before it finishes. */
+/** .cursor/hooks.json: a stop hook that checks the files changed since the last commit when the agent finishes. */
 function setupCursor(root: string, result: HookSetupResult): void {
   const rel = '.cursor/hooks.json';
   const path = join(root, rel);

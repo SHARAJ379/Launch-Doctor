@@ -67,7 +67,7 @@ const HELP = `
   ${bold('Usage')}
     npx launch-doctor [folder] [options]
     npx launch-doctor init [folder]     Create .launchdoctorignore and a GitHub Actions workflow
-    npx launch-doctor init --hooks      Set up hooks that check every AI edit and every commit
+    npx launch-doctor init --hooks      Set up checks for Claude Code, Cursor and git commits
     npx launch-doctor init --hooks --upgrade
                                         Move those hooks onto this version (only the launch-doctor command changes)
     npx launch-doctor init --monitor    Add a GitHub Actions workflow that re-checks the project every week
