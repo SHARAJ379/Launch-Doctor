@@ -2,15 +2,9 @@ import { detectAuth, detectDatabase } from '../detect.js';
 import { isTestPath, type ProjectContext, type SourceFile } from '../project.js';
 import type { Check, Location } from '../types.js';
 import { lineAt, plural } from '../util.js';
-import { appCode, at, emptyOutput, notApplicable, where } from './common.js';
+import { appCode, at, emptyOutput, NEW_MIGRATION, notApplicable, noteCut, where } from './common.js';
+import { openness, replaySql } from './sql-replay.js';
 import { analyzeStorage, PRIVATE_BUCKET_NAME } from './supabase-storage.js';
-
-/**
- * A USING or WITH CHECK rule that is only "auth.role() = 'authenticated'" (also written with (select auth.role()) or
- * the operands swapped): it lets every signed-in user through, for every row, like "to authenticated using (true)".
- */
-const SIGNED_IN_ROLE_RULE =
-  /(?:using|with\s+check)\s*\(\s*(?:\(\s*)?(?:(?:\(\s*select\s+auth\.role\(\)\s*\)|auth\.role\(\))\s*=\s*'authenticated'|'authenticated'\s*=\s*(?:\(\s*select\s+auth\.role\(\)\s*\)|auth\.role\(\)))(?:\s*\))?\s*\)/i;
 
 /**
  * Table names that suggest personal or private rows (the table version of PRIVATE_BUCKET_NAME). A "for select using
@@ -57,83 +51,38 @@ const APPWRITE_JSON_OPEN = /"(write|create|update|delete)\(\\"(any|guests)\\"\)"
 const APPWRITE_JSON_USERS = /"(write|update|delete)\(\\"users\\"\)"/;
 const isAppwriteConfig = (f: SourceFile) => /(^|\/)appwrite(?:\.config)?\.json$/.test(f.path);
 
-/** Remove SQL comments but keep line numbers the same. */
-function stripSqlComments(sql: string): string {
-  return sql.replace(/\/\*[\s\S]*?\*\//g, (m) => m.replace(/[^\n]/g, ' ')).replace(/--[^\n]*/g, '');
-}
-
-interface TableInfo {
-  name: string;
-  loc: Location;
-}
-
 function analyzeSupabaseSql(files: SourceFile[]) {
-  const created = new Map<string, TableInfo>();
-  const rls = new Set<string>();
+  const replay = replaySql(files);
   const policies: PolicyInfo[] = [];
-
-  for (const file of files) {
-    const sql = stripSqlComments(file.content);
-
-    const createRe = /create\s+table\s+(?:if\s+not\s+exists\s+)?(?:"?(\w+)"?\s*\.\s*)?"?(\w+)"?/gi;
-    let m: RegExpExecArray | null;
-    while ((m = createRe.exec(sql))) {
-      const schema = (m[1] ?? 'public').toLowerCase();
-      if (schema !== 'public') continue;
-      const name = m[2]!.toLowerCase();
-      if (!created.has(name)) created.set(name, { name, loc: { file: file.path, line: lineAt(sql, m.index) } });
-    }
-
-    const dropRe = /drop\s+table\s+(?:if\s+exists\s+)?(?:"?(\w+)"?\s*\.\s*)?"?(\w+)"?/gi;
-    while ((m = dropRe.exec(sql))) created.delete(m[2]!.toLowerCase());
-
-    // Track enable/disable in order, so a later "disable" wins.
-    const rlsRe =
-      /alter\s+table\s+(?:if\s+exists\s+)?(?:only\s+)?(?:"?(\w+)"?\s*\.\s*)?"?(\w+)"?\s+(enable|disable)\s+row\s+level\s+security/gi;
-    while ((m = rlsRe.exec(sql))) {
-      const name = m[2]!.toLowerCase();
-      if (m[3]!.toLowerCase() === 'enable') rls.add(name);
-      else rls.delete(name);
-    }
-
-    const policyRe = /create\s+policy\s+("([^"]+)"|(\w+))\s+on\s+(?:"?(\w+)"?\s*\.\s*)?"?(\w+)"?([\s\S]*?);/gi;
-    while ((m = policyRe.exec(sql))) {
-      const schema = (m[4] ?? 'public').toLowerCase();
-      // Storage policies (storage.objects) are judged by the storage check, which knows about buckets.
-      if (schema === 'storage') continue;
-      const body = m[6] ?? '';
-      // "using (auth.role() = 'authenticated')" (the older idiom from many tutorials) means the same as
-      // "to authenticated using (true)": any signed-in user, every row.
-      const signedInByRole = SIGNED_IN_ROLE_RULE.test(body);
-      const open = /(?:using|with\s+check)\s*\(\s*true\s*\)/i.test(body) || signedInByRole;
-      if (!open) continue;
-      // No "to ..." clause means the policy applies to everyone (public).
-      const rolesMatch = /\bto\s+((?:"?\w+"?\s*,\s*)*"?\w+"?)/i.exec(body);
-      const roles = rolesMatch ? rolesMatch[1]!.split(',').map((r) => r.replace(/"/g, '').trim().toLowerCase()) : [];
-      if (roles.length && roles.every((r) => r === 'service_role')) continue;
-      const toEveryone = !signedInByRole && (!roles.length || roles.some((r) => r === 'anon' || r === 'public'));
-      const toSignedIn = signedInByRole || roles.includes('authenticated');
-      // No "for ..." clause means FOR ALL, which includes writes.
-      const writes = /\bfor\s+(all|insert|update|delete)\b/i.test(body) || !/\bfor\s+select\b/i.test(body);
-
-      let kind: PolicyInfo['kind'] | null = null;
-      if (writes && toEveryone) kind = 'open-write';
-      else if (writes && toSignedIn) kind = 'signed-in-write';
-      else if (!writes && toEveryone) kind = 'public-read';
-      else if (!writes && toSignedIn) kind = 'signed-in-read';
-      if (kind) {
-        policies.push({
-          kind,
-          name: m[2] ?? m[3] ?? 'policy',
-          table: m[5]!.toLowerCase(),
-          loc: { file: file.path, line: lineAt(sql, m.index) },
-        });
-      }
-    }
+  for (const p of replay.policies) {
+    // Storage policies (storage.objects) are judged by the storage check, which knows about buckets. A restrictive
+    // policy only narrows what other policies allow.
+    if (p.schema === 'storage' || p.restrictive) continue;
+    const conds = [p.using, p.check].filter((c): c is string => c !== null).map(openness);
+    if (!conds.some((c) => c !== null)) continue;
+    if (p.roles.length && p.roles.every((r) => r === 'service_role')) continue;
+    // "auth.uid() is not null" and friends mean the same as "to authenticated using (true)".
+    const signedInByRule = !conds.includes('all');
+    // No "to ..." clause means the policy applies to everyone (public).
+    const toEveryone = !signedInByRule && (!p.roles.length || p.roles.some((r) => r === 'anon' || r === 'public'));
+    const toSignedIn = signedInByRule || p.roles.includes('authenticated');
+    const writes = p.command !== 'select';
+    let kind: PolicyInfo['kind'] | null = null;
+    if (writes && toEveryone) kind = 'open-write';
+    else if (writes && toSignedIn) kind = 'signed-in-write';
+    else if (!writes && toEveryone) kind = 'public-read';
+    else if (!writes && toSignedIn) kind = 'signed-in-read';
+    if (kind) policies.push({ kind, name: p.name, table: p.table, loc: p.loc });
   }
 
-  const missing = [...created.values()].filter((t) => !rls.has(t.name));
-  return { created, missing, policies };
+  const noRls = [...replay.tables.values()]
+    .filter((t) => !replay.rls.has(t.name))
+    .sort((a, b) =>
+      a.loc.file < b.loc.file ? -1 : a.loc.file > b.loc.file ? 1 : (a.loc.line ?? 0) - (b.loc.line ?? 0),
+    );
+  const unsure = noRls.filter((t) => replay.dynamicRls?.covers(t));
+  const missing = noRls.filter((t) => !replay.dynamicRls?.covers(t));
+  return { created: replay.tables, missing, unsure, dynamicRls: replay.dynamicRls, policies };
 }
 
 interface PolicyInfo {
@@ -146,6 +95,9 @@ interface PolicyInfo {
   table: string;
   loc: Location;
 }
+
+const policyLine = (p: { name: string; table: string; loc: Location }) =>
+  `policy "${p.name}" on "${p.table}" (${where(p.loc)})`;
 
 export const databaseCheck: Check = {
   id: 'database',
@@ -182,7 +134,7 @@ export const databaseCheck: Check = {
 
     // ---- Supabase Row Level Security ----
     if (supabaseClient || dbs.includes('Supabase')) {
-      const { created, missing, policies } = analyzeSupabaseSql(sqlFiles);
+      const { created, missing, unsure, dynamicRls, policies } = analyzeSupabaseSql(sqlFiles);
       const publicRead = policies.filter((x) => x.kind === 'public-read');
       if (!created.size) {
         out.manual.push({
@@ -190,7 +142,19 @@ export const databaseCheck: Check = {
           title: 'Turn on Row Level Security for every Supabase table',
           how: 'Open Supabase → Table Editor. Every table should show "RLS enabled", with policies so people can only see their own data. Without RLS, anyone with your public key can read and change every row.',
         });
-      } else if (missing.length) {
+      }
+      if (dynamicRls) {
+        const names = unsure.map((t) => t.name);
+        const list = `${names.slice(0, 6).join(', ')}${names.length > 6 ? ` and ${names.length - 6} more` : ''}`;
+        out.manual.push({
+          id: 'supabase-rls-dashboard',
+          title: `Can't tell from the code if Row Level Security is on${names.length ? ` for ${list}` : ''}`,
+          how:
+            `${where(dynamicRls.loc)} switches Row Level Security with SQL that is built while it runs (EXECUTE or format()), which Launch Doctor can't read. ` +
+            'Open Supabase → Table Editor and check that every table shows "RLS enabled".',
+        });
+      }
+      if (missing.length) {
         const names = missing.slice(0, 6).map((t) => t.name);
         const more = missing.length > 6 ? ` and ${missing.length - 6} more` : '';
         out.findings.push({
@@ -210,9 +174,9 @@ export const databaseCheck: Check = {
           fixPrompt:
             `These Supabase tables don't have Row Level Security enabled: ${missing.map((t) => t.name).join(', ')}. ` +
             `Please write a new SQL migration that runs "alter table <name> enable row level security;" for each one, and add policies so signed-in users can only read and change their own rows (using auth.uid()). ` +
-            `If a table is meant to be publicly readable (like a product list), add a read-only policy for it and no public write policy. Explain each policy in one plain-English sentence.`,
+            `If a table is meant to be publicly readable (like a product list), add a read-only policy for it and no public write policy. Explain each policy in one plain-English sentence. ${NEW_MIGRATION}`,
         });
-      } else {
+      } else if (created.size && !dynamicRls) {
         // A table anyone can read in full is not "passed", even with RLS on: count only the others.
         const openRead = new Set(publicRead.map((p) => p.table).filter((t) => created.has(t)));
         if (!openRead.size) out.passed.push(`Row Level Security is on for all ${plural(created.size, 'table')}`);
@@ -222,7 +186,8 @@ export const databaseCheck: Check = {
           );
       }
 
-      for (const p of policies.filter((x) => x.kind === 'open-write').slice(0, 3)) {
+      const openWrite = policies.filter((x) => x.kind === 'open-write');
+      for (const p of openWrite.slice(0, 3)) {
         out.findings.push({
           id: 'supabase-open-policy',
           subjects: [`table:${p.table}`],
@@ -235,11 +200,13 @@ export const databaseCheck: Check = {
           why: 'This policy uses "true" as its rule, so anyone (even people who are not signed in) can add, edit or delete rows. That is as bad as having no Row Level Security at all.',
           location: p.loc,
           fixPrompt:
-            `In ${where(p.loc)} the Supabase policy "${p.name}" on table "${p.table}" uses (true), so anyone can write to it. ` +
-            `Please replace it with policies that only let signed-in users change their own rows (e.g. using (auth.uid() = user_id)), and keep public read access only if the data is meant to be public.`,
+            `In ${where(p.loc)} the Supabase policy "${p.name}" on table "${p.table}" lets anyone write to it. ` +
+            `Please replace it with policies that only let signed-in users change their own rows (e.g. using (auth.uid() = user_id)), and keep public read access only if the data is meant to be public. ${NEW_MIGRATION}`,
         });
       }
-      for (const p of policies.filter((x) => x.kind === 'signed-in-write').slice(0, 3)) {
+      noteCut(out, 'supabase-open-policy', 3, openWrite.map(policyLine));
+      const signedInWrite = policies.filter((x) => x.kind === 'signed-in-write');
+      for (const p of signedInWrite.slice(0, 3)) {
         out.findings.push({
           id: 'supabase-signed-in-write-policy',
           subjects: [`table:${p.table}`],
@@ -248,11 +215,13 @@ export const databaseCheck: Check = {
           why: 'The policy is limited to signed-in users, but its rule is "true". Anyone who creates a free account can edit or delete other people\'s rows.',
           location: p.loc,
           fixPrompt:
-            `In ${where(p.loc)} the Supabase policy "${p.name}" on "${p.table}" lets any authenticated user write any row (using/with check (true)). ` +
-            `Please change it so users can only change rows they own (e.g. using (auth.uid() = user_id) with check (auth.uid() = user_id)), adding a user_id column if the table needs one.`,
+            `In ${where(p.loc)} the Supabase policy "${p.name}" on "${p.table}" lets any signed-in user write any row. ` +
+            `Please change it so users can only change rows they own (e.g. using (auth.uid() = user_id) with check (auth.uid() = user_id)), adding a user_id column if the table needs one. ${NEW_MIGRATION}`,
         });
       }
-      for (const p of policies.filter((x) => x.kind === 'signed-in-read').slice(0, 3)) {
+      noteCut(out, 'supabase-signed-in-write-policy', 3, signedInWrite.map(policyLine));
+      const signedInRead = policies.filter((x) => x.kind === 'signed-in-read');
+      for (const p of signedInRead.slice(0, 3)) {
         out.findings.push({
           id: 'supabase-signed-in-read-policy',
           subjects: [`table:${p.table}`],
@@ -263,13 +232,14 @@ export const databaseCheck: Check = {
             "including other people's data. This is how many AI-built apps have leaked their users' emails, messages and orders.",
           location: p.loc,
           fixPrompt:
-            `In ${where(p.loc)} the Supabase policy "${p.name}" on "${p.table}" is "for select to authenticated using (true)", so any signed-in user can read every row. ` +
+            `In ${where(p.loc)} the Supabase policy "${p.name}" on "${p.table}" lets any signed-in user read every row. ` +
             `Please write a new SQL migration that drops it and creates a policy that only lets users read their own rows: ` +
             `create policy "Users read their own ${p.table}" on public.${p.table} for select to authenticated using ((select auth.uid()) = user_id); ` +
             `adding a user_id uuid column (references auth.users, default auth.uid()) if the table doesn't have one. ` +
-            `If every signed-in user really is meant to see every row (for example a shared list of categories), keep the policy, tell me so, and explain why that data is safe to share.`,
+            `If every signed-in user really is meant to see every row (for example a shared list of categories), keep the policy, tell me so, and explain why that data is safe to share. ${NEW_MIGRATION}`,
         });
       }
+      noteCut(out, 'supabase-signed-in-read-policy', 3, signedInRead.map(policyLine));
       // ---- Supabase Storage ----
       const storage = analyzeStorage(ctx);
       const privateLooking = storage.buckets.filter((b) => PRIVATE_BUCKET_NAME.test(b.name));
@@ -284,12 +254,18 @@ export const databaseCheck: Check = {
           location: b.loc,
           fixPrompt:
             `In ${where(b.loc)} the Supabase Storage bucket "${b.name}" is made public. ` +
-            `Please make it private (public = false in the SQL migration or supabase/config.toml, or in Supabase → Storage → bucket settings), ` +
+            `Please make it private (a new migration that sets public = false, or supabase/config.toml, or Supabase → Storage → bucket settings), ` +
             `add storage.objects policies so users can only read their own files (for example: for select to authenticated using (bucket_id = '${b.name}' and (select auth.uid())::text = (storage.foldername(name))[1])), ` +
             `store each user's files under a folder named after their user id, and serve files with supabase.storage.from('${b.name}').createSignedUrl(path, 60) instead of getPublicUrl(). ` +
-            `If these files really are meant to be public, keep it and tell me why that is safe.`,
+            `If these files really are meant to be public, keep it and tell me why that is safe. ${NEW_MIGRATION}`,
         });
       }
+      noteCut(
+        out,
+        'supabase-public-bucket',
+        3,
+        privateLooking.map((b) => `bucket "${b.name}" (${where(b.loc)})`),
+      );
       for (const p of storage.policies.slice(0, 3)) {
         const scope = p.buckets.length
           ? `the ${p.buckets.map((b) => `"${b}"`).join(', ')} bucket${p.buckets.length > 1 ? 's' : ''}`
@@ -312,9 +288,15 @@ export const databaseCheck: Check = {
             `In ${where(p.loc)} the Supabase Storage policy "${p.name}" on storage.objects lets ${who} ${what} ${scope}. ` +
             `Please write a new SQL migration that drops it and creates policies for authenticated users only, limited to their own folder: ` +
             `using (bucket_id = '${p.buckets[0] ?? '<bucket>'}' and (select auth.uid())::text = (storage.foldername(name))[1]) ` +
-            `(and the same condition in "with check" for uploads), and upload each user's files under a folder named after their user id.`,
+            `(and the same condition in "with check" for uploads), and upload each user's files under a folder named after their user id. ${NEW_MIGRATION}`,
         });
       }
+      noteCut(
+        out,
+        'supabase-storage-open-write',
+        3,
+        storage.policies.map((p) => `policy "${p.name}" (${where(p.loc)})`),
+      );
       if (storage.usesStorage) {
         const others = storage.buckets.filter((b) => !PRIVATE_BUCKET_NAME.test(b.name)).map((b) => b.name);
         out.manual.push({
@@ -332,7 +314,8 @@ export const databaseCheck: Check = {
       // A "for select using (true)" policy is judged like a public bucket: by what the table's name suggests. On a
       // name that sounds personal (orders, messages, profiles) it is a warning, the same as a private-sounding public
       // bucket and as "to authenticated using (true)", which is narrower; on any other table it is a reminder.
-      for (const p of publicRead.filter((x) => PERSONAL_TABLE_NAME.test(x.table)).slice(0, 3)) {
+      const personalRead = publicRead.filter((x) => PERSONAL_TABLE_NAME.test(x.table));
+      for (const p of personalRead.slice(0, 3)) {
         out.findings.push({
           id: 'supabase-public-read-policy',
           subjects: [`table:${p.table}`],
@@ -347,20 +330,26 @@ export const databaseCheck: Check = {
             'Row Level Security is on, but this policy opens the whole table for reading. That is fine for a product list, but the name suggests rows that belong to someone.',
           location: p.loc,
           fixPrompt:
-            `In ${where(p.loc)} the Supabase policy "${p.name}" on "${p.table}" is "for select using (true)", so anyone, even signed-out visitors, can read every row. ` +
+            `In ${where(p.loc)} the Supabase policy "${p.name}" on "${p.table}" lets anyone, even signed-out visitors, read every row. ` +
             `Please write a new SQL migration that drops it and creates a policy that only lets users read their own rows: ` +
             `create policy "Users read their own ${p.table}" on public.${p.table} for select to authenticated using ((select auth.uid()) = user_id); ` +
             `adding a user_id uuid column (references auth.users, default auth.uid()) if the table doesn't have one. ` +
-            `If this table really is meant to be public (nothing in it belongs to a user), keep the policy, tell me so, and explain why that data is safe to share.`,
+            `If this table really is meant to be public (nothing in it belongs to a user), keep the policy, tell me so, and explain why that data is safe to share. ${NEW_MIGRATION}`,
         });
       }
+      noteCut(out, 'supabase-public-read-policy', 3, personalRead.map(policyLine));
       const publicReadTables = [
         ...new Set(publicRead.filter((x) => !PERSONAL_TABLE_NAME.test(x.table)).map((x) => x.table)),
       ];
+      const unlisted = publicReadTables.slice(5);
       for (const table of publicReadTables.slice(0, 5)) {
         out.manual.push({
           id: 'supabase-public-read',
-          title: `Anyone can read every row of ${table}; make sure that is intended`,
+          title: `Anyone can read every row of ${table}; make sure that is intended${
+            table === publicReadTables[4] && unlisted.length
+              ? ` (and ${unlisted.length} more: ${unlisted.join(', ')})`
+              : ''
+          }`,
           how: `A "for select using (true)" policy makes ${table} readable by everyone, even signed-out visitors. That's fine for things like a product list, but not for anything personal (emails, orders, messages).`,
         });
       }
@@ -451,12 +440,13 @@ export const databaseCheck: Check = {
 
     // ---- Appwrite permissions ----
     if (dbs.includes('Appwrite')) {
-      const inCode = (re: RegExp) => [
-        ...ctx.findCode(re, appCode, 3),
-        ...ctx.find(re === APPWRITE_OPEN ? APPWRITE_JSON_OPEN : APPWRITE_JSON_USERS, isAppwriteConfig, 3),
+      const inCode = (re: RegExp, max: number) => [
+        ...ctx.findCode(re, appCode, max),
+        ...ctx.find(re === APPWRITE_OPEN ? APPWRITE_JSON_OPEN : APPWRITE_JSON_USERS, isAppwriteConfig, max),
       ];
-      const open = inCode(APPWRITE_OPEN);
-      const signedIn = inCode(APPWRITE_USERS);
+      const open = inCode(APPWRITE_OPEN, 50);
+
+      const signedIn = inCode(APPWRITE_USERS, 50);
       for (const m of open.slice(0, 3)) {
         const action = m.match[1]!;
         const who = m.match[2] === 'guests' ? 'signed-out visitors' : 'anyone';
@@ -483,6 +473,12 @@ export const databaseCheck: Check = {
             `keep public read only if the data is meant to be public, and turn on "Document security" for the collection if documents need per-user permissions. Explain each permission in one sentence.`,
         });
       }
+      noteCut(
+        out,
+        'appwrite-open-permission',
+        3,
+        open.map((m) => where(at(m))),
+      );
       for (const m of signedIn.slice(0, 3)) {
         out.findings.push({
           id: 'appwrite-signed-in-write',
@@ -495,6 +491,12 @@ export const databaseCheck: Check = {
             `Please give update and delete rights only to the owner (Role.user(userId)) when creating each document, with "Document security" turned on for the collection.`,
         });
       }
+      noteCut(
+        out,
+        'appwrite-signed-in-write',
+        3,
+        signedIn.map((m) => where(at(m))),
+      );
       const anyPermissions =
         ctx.findCode(/Permission\.\w+\s*\(\s*Role\./, appCode, 1).length > 0 ||
         ctx.files.some((f) => isAppwriteConfig(f) && /\$permissions|"permissions"/.test(f.content));
