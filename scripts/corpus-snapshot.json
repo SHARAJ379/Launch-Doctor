@@ -471,6 +471,7 @@
       ],
       "filesScanned": 24,
       "findings": [
+        "warning ai-endpoint-no-auth app/generate/route.ts:15 | Paid API endpoint doesn't check who is calling it (POST /generate)",
         "warning no-error-boundary (project-wide) | No friendly error screen",
         "warning no-error-tracking (project-wide) | No error tracking"
       ],

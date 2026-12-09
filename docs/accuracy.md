@@ -26,6 +26,7 @@ Measured on 6 December 2026 with `node scripts/accuracy.mjs`, first on 0.4.7 and
 
   The labels and a one-line reason for each are in [`scripts/ground-truth/`](../scripts/ground-truth/).
 - **Misses:** each label file also lists real problems *inside what Launch Doctor claims to check* that it doesn't report, and real problems *outside* it. I looked for misses in the deliberately insecure apps by going through their known vulnerabilities, and spot-checked the AI endpoints and payment webhooks of the others. I did not audit every app line by line. So **recall here is measured against the problems I know about, and it is an upper bound**, not a measured fact about every problem in these apps.
+- **Since 0.4.12:** AI calls made with `fetch` or `replicate.run` count like SDK calls, which adds one finding on these apps (roomGPT `ai-endpoint-no-auth`, labelled unsure). The tables below are the 0.4.7 and 0.4.8 figures.
 - **Counting:** precision = real / (real + false alarms); recall = real / (real + misses). Checklist items ("check this yourself") are not findings and are not counted.
 - **Who labelled:** an AI assistant (Claude) reading the code for the maintainer, the same assistant that wrote much of the tool. No second person has reviewed the labels yet, so they may share the tool's blind spots. Two of my own 0.4.7 labels turned out wrong when the code was read again for 0.4.8 (see below). Corrections are welcome as issues or pull requests to the label files.
 

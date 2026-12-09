@@ -52,7 +52,18 @@ const AI_DIRECT_URL =
   /api\.openai\.com|api\.anthropic\.com|generativelanguage\.googleapis\.com|api\.groq\.com|openrouter\.ai\/api|api\.mistral\.ai|api\.deepseek\.com|api\.replicate\.com|api\.elevenlabs\.io|api\.together\.xyz/;
 
 const AI_CALL =
-  /\.chat\.completions\.create\s*\(|\.responses\.create\s*\(|\.messages\.(?:create|stream)\s*\(|\b(?:generateText|streamText|generateObject|streamObject)\s*\(|\.generateContent(?:Stream)?\s*\(|\.images\.generate\s*\(|\.audio\.speech\.create\s*\(/;
+  /\breplicate\.(?:run|stream|predictions\.create)\s*\(|\bfetch\s*\(\s*["'`]https:\/\/(?:api\.openai\.com|api\.anthropic\.com|generativelanguage\.googleapis\.com|api\.groq\.com|openrouter\.ai\/api|api\.mistral\.ai|api\.deepseek\.com|api\.replicate\.com|api\.elevenlabs\.io|api\.together\.xyz)|\.chat\.completions\.create\s*\(|\.responses\.create\s*\(|\.messages\.(?:create|stream)\s*\(|\b(?:generateText|streamText|generateObject|streamObject)\s*\(|\.generateContent(?:Stream)?\s*\(|\.images\.generate\s*\(|\.audio\.speech\.create\s*\(/;
+
+/** Does a handler call a paid AI API: through an SDK, or by requesting a provider's address? */
+function callsAI(calls: string, scope: string): boolean {
+  if (AI_CALL.test(calls)) return true;
+  if (!/\b(?:fetch|axios(?:\.post)?)\s*\(/.test(calls)) return false;
+  if (AI_DIRECT_URL.test(calls)) return true;
+  // The address may be a constant next to the handler.
+  return [...scope.matchAll(/\bconst\s+(\w{1,60})\s*=\s*["'`]([^"'`\n]{1,200})/g)].some(
+    (m) => AI_DIRECT_URL.test(m[2]!) && new RegExp(`\\b${m[1]}\\b`).test(calls),
+  );
+}
 
 /** Python spells some AI imports and calls differently from the package names. */
 const PY_AI =
@@ -214,7 +225,10 @@ export const costsCheck: Check = {
     // or the local modules it imports, does). Everything else keeps the older whole-file check.
     const handlers = ctx.files.filter((f) => server(f) && isRouteLike(f)).flatMap((f) => handlersOf(ctx, f));
     const analysed = new Set(handlers.map((h) => h.file.path));
-    const aiHandlers = handlers.filter((h) => AI_CALL.test(evidenceOf(ctx, h).calls));
+    const aiHandlers = handlers.filter((h) => {
+      const { calls, scope } = evidenceOf(ctx, h);
+      return callsAI(calls, scope);
+    });
     const unprotectedHandlers = aiHandlers.filter(
       (h) => !authIsUsed(AUTH_CHECK_RE, evidenceOf(ctx, h)) && !middlewareCovers(ctx, h, MIDDLEWARE_BLOCKS),
     );
