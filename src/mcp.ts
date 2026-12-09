@@ -38,6 +38,7 @@ import { runLiveScan } from './live.js';
 import { getPrompt, PROMPTS, PromptError, SERVER_INSTRUCTIONS } from './mcp-prompts.js';
 import { closeText, errorNext, isNextStep, type NextStep, nextFor, planNext, tidy, verifyNext } from './next-step.js';
 import { nestedReposNote } from './report.js';
+import { nothingReadMessage, notReadLines } from './not-read.js';
 import { stripControl } from './sanitize.js';
 import { fenceUntrusted, neutralise, neutraliseDeep, UNTRUSTED_NOTE } from './untrusted.js';
 import type { Finding, Report } from './types.js';
@@ -449,6 +450,11 @@ function shortFinding(report: Report, f: Finding) {
 
 const NOT_ONLINE = 'This scan made no network requests (no email DNS lookups); scan_url checks the live site.';
 
+/** A folder where nothing was read: say whether there was nothing, or things that were left out. */
+function noFilesError(report: Report, root: string): ToolResult {
+  return toolError(nothingReadMessage(report, root) ?? `No project files found in ${root}.`);
+}
+
 /** A scan as a short summary (text) and data, with at most MAX_LISTED findings. */
 export function scanResult(report: Report, includeBaseline = false, extra: string[] = []): ToolResult {
   const all = orderedFindings(report);
@@ -504,6 +510,7 @@ export function scanResult(report: Report, includeBaseline = false, extra: strin
     listed: shown.length,
     total: listed.length,
     coverage: notes,
+    ...(report.notRead ? { notRead: report.notRead } : {}),
     manual: report.categories.flatMap((c) => c.manual.map((m) => ({ id: m.id, category: c.id, title: m.title }))),
   });
 }
@@ -580,7 +587,7 @@ async function lookup(root: string, id: string, ctx: ToolContext): Promise<{ rep
 async function scanProject(args: Record<string, unknown>, cwd: string, ctx: ToolContext): Promise<ToolResult> {
   const root = rootFor(args, cwd);
   const report = await fullScan(root, args, ctx);
-  if (report.filesScanned === 0) return toolError(`No project files found in ${root}.`);
+  if (report.filesScanned === 0) return noFilesError(report, root);
   return scanResult(report, args.includeBaseline === true);
 }
 
@@ -701,7 +708,7 @@ function prefixInside(root: string, prefix: string): string {
 async function listFindingsTool(args: Record<string, unknown>, cwd: string, ctx: ToolContext): Promise<ToolResult> {
   const root = rootFor(args, cwd);
   const snapshot = await snapshotFor(root, ctx, args.refresh === true);
-  if (snapshot.report.filesScanned === 0) return toolError(`No project files found in ${root}.`);
+  if (snapshot.report.filesScanned === 0) return noFilesError(snapshot.report, root);
   const filter = {
     ...(args.severity ? { severity: args.severity as Finding['severity'] } : {}),
     ...(args.category ? { category: args.category as string } : {}),
@@ -745,7 +752,7 @@ async function fixPlanTool(args: Record<string, unknown>, cwd: string, ctx: Tool
   const root = rootFor(args, cwd);
   // The plan decides what to do next, so it never uses an old scan.
   const report = await fullScan(root, {}, ctx);
-  if (report.filesScanned === 0) return toolError(`No project files found in ${root}.`);
+  if (report.filesScanned === 0) return noFilesError(report, root);
   const snapshot = ledgerFor(root).latest;
   const plan = fixPlan(report, { includeBaseline: args.includeBaseline === true });
   const limit = (args.limit as number | undefined) ?? 10;
@@ -799,7 +806,7 @@ async function coverageTool(args: Record<string, unknown>, cwd: string, ctx: Too
   const root = rootFor(args, cwd);
   const snapshot = await snapshotFor(root, ctx, args.refresh === true);
   const report = snapshot.report;
-  if (report.filesScanned === 0) return toolError(`No project files found in ${root}.`);
+  if (report.filesScanned === 0) return noFilesError(report, root);
   const c = coverageReport(report);
   const ran = c.categories.filter((x) => x.status === 'ran');
   const files = c.files;
@@ -827,6 +834,7 @@ async function coverageTool(args: Record<string, unknown>, cwd: string, ctx: Too
     ...(files
       ? [
           `Files: ${files.filesRead} read of ${files.pathsSeen} found${notRead.length ? `; not read: ${notRead.join(', ')}` : ''}.`,
+          ...notReadLines(report),
           ...(files.foldersLeftOut.count
             ? [`Folders left out: ${files.foldersLeftOut.count} (${files.foldersLeftOut.names.join(', ')}).`]
             : []),
@@ -880,7 +888,7 @@ async function verifyFixTool(args: Record<string, unknown>, cwd: string, ctx: To
   const base = ledger.latest?.report;
   // The whole project again, asking which files were read and which findings were silenced, so "gone" can be told from "not looked at".
   const after = await fullScan(root, {}, ctx, { probe: issued.file ? [issued.file] : [], reportSilenced: true });
-  if (after.filesScanned === 0) return toolError(`No project files found in ${root}.`);
+  if (after.filesScanned === 0) return noFilesError(after, root);
   const v = verifyFinding({ issued, base, after });
   const where = (p: { file?: string; line?: number }) =>
     p.file ? shortWhere({ file: p.file, line: p.line }) : 'the whole project';
@@ -911,7 +919,7 @@ async function gradePathTool(args: Record<string, unknown>, cwd: string, ctx: To
   const root = rootFor(args, cwd);
   // What it takes to reach a grade depends on the project as it is now, so it never uses an old scan.
   const report = await fullScan(root, {}, ctx);
-  if (report.filesScanned === 0) return toolError(`No project files found in ${root}.`);
+  if (report.filesScanned === 0) return noFilesError(report, root);
   const scope = (args.scope as GradeScope | undefined) ?? 'overall';
   const path = gradePath(report, scope);
   const snapshot = ledgerFor(root).latest;
@@ -947,7 +955,7 @@ async function compareTool(args: Record<string, unknown>, cwd: string, ctx: Tool
   // The first scan of this folder that the server made before this call, if any, is the starting point.
   const before = ledgerFor(root).first;
   const report = await fullScan(root, {}, ctx);
-  if (report.filesScanned === 0) return toolError(`No project files found in ${root}.`);
+  if (report.filesScanned === 0) return noFilesError(report, root);
   const out: CompareResult =
     since === 'session'
       ? before

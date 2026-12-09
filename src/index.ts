@@ -10,8 +10,17 @@ import { legalCheck } from './checks/legal.js';
 import { monitoringCheck } from './checks/monitoring.js';
 import { paymentsCheck } from './checks/payments.js';
 import { secretsCheck } from './checks/secrets.js';
-import { GRADE_GROUPS, groupGrade, overall, scoreCategory, toGrade, TOO_LITTLE_VERDICT } from './grade.js';
+import {
+  CLEAN_VERDICT,
+  GRADE_GROUPS,
+  groupGrade,
+  overall,
+  scoreCategory,
+  toGrade,
+  TOO_LITTLE_VERDICT,
+} from './grade.js';
 import { scanHistory } from './history.js';
+import { groupNotRead, NOT_ALL_READ_VERDICT, READ_ONLY_SUFFIX } from './not-read.js';
 import { ProjectContext, isCodeFile } from './project.js';
 import { sanitizeReport } from './sanitize.js';
 import type { CategoryResult, Check, CheckOutput, Finding, Options, Report } from './types.js';
@@ -202,7 +211,16 @@ export async function runDoctor(root: string, options: Options = {}): Promise<Re
       c.grade = null;
     }
   }
+  ctx.noteVanished();
+  // A report on some files only lists what it could not read among those files.
+  const notRead = groupNotRead(only ? ctx.notRead.filter((n) => only.has(n.path)) : ctx.notRead);
+  // No "passed" line may read as a statement about code that was not read.
+  if (notRead.length) {
+    for (const c of categories)
+      c.passed = c.passed.map((p) => (/git history/i.test(p) ? p : `${p}${READ_ONLY_SUFFIX}`));
+  }
   const summary = overall(categories);
+  if (notRead.length && summary.verdict === CLEAN_VERDICT) summary.verdict = NOT_ALL_READ_VERDICT;
   const ungraded = !options.onlyFiles && !categories.some((c) => c.score !== null) && !summary.counts.critical;
   const knownIds = new Set(CHECKS.flatMap((c) => c.ids));
   const unknownIgnoreIds = [...ctx.ignoredIds].filter((id) => !knownIds.has(id)).sort();
@@ -220,6 +238,7 @@ export async function runDoctor(root: string, options: Options = {}): Promise<Re
     unknownIgnoreIds,
     ...(ctx.ignoreLinesSkipped ? { ignoreLinesSkipped: ctx.ignoreLinesSkipped } : {}),
     ...(ctx.nestedRepos.length ? { nestedRepos: ctx.nestedRepos } : {}),
+    ...(notRead.length ? { notRead } : {}),
     coverage: ctx.coverage(),
     ...(options.probe ? { probed: options.probe.slice(0, 20).map((path) => ({ path, ...ctx.readStatus(path) })) } : {}),
     ...(options.reportSilenced ? { silenced: silencedRefs } : {}),

@@ -51,6 +51,7 @@ import {
 import { runLiveScan } from './live.js';
 import { runMcpServer } from './mcp.js';
 import { assertConfigRef, findGitRoot } from './project.js';
+import { nothingReadMessage } from './not-read.js';
 import { copyToClipboard, separateProjects, separateProjectsNote, unsupportedLanguage } from './prompt.js';
 import { bold, dim, renderReport, wrap } from './report.js';
 import { REPORT_FILE, renderReportMd } from './report-md.js';
@@ -701,7 +702,10 @@ const PROMPT_HELP = `
 `;
 
 /** For prompt and explain in a folder with nothing to check: usually the wrong folder, not a clean app. */
-function noProjectFiles(root: string): string {
+function noProjectFiles(report: Report): string {
+  const root = report.root;
+  const unread = nothingReadMessage(report, root);
+  if (unread) return unread;
   return `No project files were found in ${root}. Run this inside your app's folder (the one with package.json, requirements.txt or similar), or try npx launch-doctor --demo`;
 }
 
@@ -742,7 +746,7 @@ async function prompt(argv: string[]): Promise<void> {
 
   const request = (root: string) => scanProject({ root, offline: demo || offline, domain });
   const report = demo ? await withDemo(request) : await request(core(() => projectRoot(folder ?? '.')));
-  if (report.filesScanned === 0) fail(noProjectFiles(report.root));
+  if (report.filesScanned === 0) fail(noProjectFiles(report));
   // The numbers prompt <n> accepts: every finding in report order, baseline ones included (counts already include them).
   const total = orderedFindings(report).length;
   const finding = findFinding(report, n!);
@@ -794,7 +798,7 @@ async function explain(argv: string[]): Promise<void> {
   // The same scan as the report and `prompt` (with the email DNS check unless --offline), so n is the same finding.
   const request = (root: string) => scanProject({ root, offline: demo || offline, domain });
   const report = demo ? await withDemo(request) : await request(core(() => projectRoot(folder ?? '.')));
-  if (report.filesScanned === 0) fail(noProjectFiles(report.root));
+  if (report.filesScanned === 0) fail(noProjectFiles(report));
   const finding = findFinding(report, key!);
   if (!finding) fail(`No finding ${key} in this project. Run launch-doctor first to see the numbers and ids.`);
   const d = findingDetails(report, finding!);
@@ -935,7 +939,8 @@ async function main(): Promise<void> {
   }
 
   if (report.filesScanned === 0) {
-    if (!short) fail(`No project files found in ${root}. Run this inside your app's folder.`);
+    if (!short)
+      fail(nothingReadMessage(report, root) ?? `No project files found in ${root}. Run this inside your app's folder.`);
     process.stdout.write(renderEmptyFolder(report, root));
     process.exit(2);
   }

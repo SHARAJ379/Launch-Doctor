@@ -1,5 +1,6 @@
 import { BANNER, BANNER_INDENT } from './banner.js';
 import { shortWhere } from './checks/common.js';
+import { notReadLines } from './not-read.js';
 import type { CategoryResult, Finding, Grade, Report } from './types.js';
 import { ISSUES_URL, plural } from './util.js';
 
@@ -53,7 +54,7 @@ export function wrap(text: string, width: number, indent: string): string[] {
   return lines;
 }
 
-function categorySummary(c: CategoryResult, partial: boolean): string {
+function categorySummary(c: CategoryResult, partial: boolean, unread: boolean): string {
   if (c.skipped) return dim('skipped');
   if (!c.applicable) return dim(c.note ?? 'not used');
   if (c.notChecked) return dim(c.manual.length ? `not checked · ${c.manual.length} to check` : 'not checked');
@@ -65,7 +66,11 @@ function categorySummary(c: CategoryResult, partial: boolean): string {
   if (c.manual.length) parts.push(dim(`${c.manual.length} to check`));
   // A scan of changed files never says "all good": it did not look at the rest.
   if (partial && c.outside) parts.push(yellow(`${plural(c.outside, 'problem')} in files you did not change`));
-  else if (!critical && !warning) parts.unshift(partial ? dim('nothing in the changed files') : green('all good'));
+  else if (!critical && !warning) {
+    // "all good" only when everything was read.
+    const quiet = partial ? dim('nothing in the changed files') : unread ? dim('nothing found') : green('all good');
+    parts.unshift(quiet);
+  }
   return parts.join(dim(' · '));
 }
 
@@ -103,6 +108,8 @@ export function noticeLines(report: Report): string[] {
     );
   }
   if (report.nestedRepos?.length) lines.push(`  ${dim(nestedReposNote(report.nestedRepos))}`);
+  const width = Math.max(60, Math.min(100, process.stdout.columns || 80));
+  for (const line of notReadLines(report)) lines.push(...wrap(line, width - 2, '  ').map(yellow));
   return lines;
 }
 
@@ -138,7 +145,7 @@ export function renderReport(
   const nameWidth = Math.max(...report.categories.map((c) => c.name.length)) + 2;
   for (const c of report.categories) {
     lines.push(
-      `  ${badge(report.partial ? null : c.grade)}  ${c.name.padEnd(nameWidth)}${categorySummary(c, Boolean(report.partial))}`,
+      `  ${badge(report.partial ? null : c.grade)}  ${c.name.padEnd(nameWidth)}${categorySummary(c, Boolean(report.partial), Boolean(report.notRead))}`,
     );
   }
   lines.push('');

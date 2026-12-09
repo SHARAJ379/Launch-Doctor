@@ -9,6 +9,7 @@ import { type ChangeMode, changedFiles } from './changed.js';
 import { createDemoProject } from './demo.js';
 import { explainRule, type RuleExplanation } from './explanations.js';
 import { orderedFindings } from './fixes.js';
+import { notReadLines } from './not-read.js';
 import { type GradeEntry, loadGrades } from './grades.js';
 import { DEFAULT_HISTORY_DEPTH } from './history.js';
 import { runDoctor } from './index.js';
@@ -269,6 +270,7 @@ export function coverageNotes(report: Report): string[] {
     notes.push(
       `Left out ${report.nestedRepos.length} nested git repositor${report.nestedRepos.length === 1 ? 'y' : 'ies'}.`,
     );
+  notes.push(...notReadLines(report));
   if (report.mode !== 'live') {
     notes.push(
       'Not checked from the code: dashboard settings (Supabase, Stripe, hosting), production environment variables, backups and real sign-ins.',

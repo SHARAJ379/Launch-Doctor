@@ -97,7 +97,9 @@ export function renderReportMd(report: Report, opts: ReportMdOptions = {}): stri
         : [
             '## No problems found',
             '',
-            'None of the problems Launch Doctor looks for were found in what was checked.',
+            report.notRead
+              ? `${report.verdict}. See "What was checked".`
+              : 'None of the problems Launch Doctor looks for were found in what was checked.',
             '',
           ]),
     );

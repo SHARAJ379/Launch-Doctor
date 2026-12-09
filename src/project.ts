@@ -4,6 +4,7 @@ import { basename, dirname, extname, join, resolve } from 'node:path';
 import { stripComments } from './comments.js';
 import { git, gitStatus, SAFE_DIFF } from './git.js';
 import { compileIgnore, type IgnoreRule, matchesGitignore, matchesIgnore } from './ignore.js';
+import { type NotReadEntry, partlyReadLanguage, unreadLanguage } from './not-read.js';
 import { entryKind, readRegularFile } from './safe-fs.js';
 import type { Options, ScanCoverage } from './types.js';
 
@@ -306,6 +307,10 @@ export class ProjectContext {
     pastByteLimit: 0,
     unreadable: 0,
   };
+  /** Paths that were not (fully) looked at, for Report.notRead. */
+  readonly notRead: NotReadEntry[] = [];
+  /** Folders the walk listed, to notice ones that are deleted while the scan runs. */
+  private readonly walked: string[] = [];
   /** The names of folders the walk did not enter (dependencies, build output, hidden folders). */
   private readonly foldersLeftOut: string[] = [];
   /** Folders left out because they are separate git repositories (they have their own .git folder). */
@@ -452,13 +457,17 @@ export class ProjectContext {
       let entries: Dirent[];
       try {
         entries = readdirSync(abs, { withFileTypes: true });
-      } catch {
+      } catch (err) {
+        this.skipCounts.unreadable++;
+        this.noteFailure(err, `${rel || '.'}/`);
         continue;
       }
+      this.walked.push(rel);
       for (const entry of entries) {
         const relPath = rel ? `${rel}/${entry.name}` : entry.name;
         if (this.isIgnoredPath(relPath)) {
           this.skipCounts.ignoredByFile++;
+          this.notRead.push({ reason: 'ignored', path: entry.isDirectory() ? `${relPath}/` : relPath });
           continue;
         }
         if (entry.isDirectory()) {
@@ -483,8 +492,11 @@ export class ProjectContext {
           break scan; // still sort below
         }
         this.paths.push(relPath);
+        const ext = extname(entry.name).toLowerCase();
         if (!shouldRead(entry.name)) {
           this.skipCounts.notText++;
+          const language = unreadLanguage(ext);
+          if (language) this.notRead.push({ reason: 'language', language, path: relPath });
           continue;
         }
         try {
@@ -492,6 +504,7 @@ export class ProjectContext {
           const size = statSync(full).size;
           if (size > MAX_FILE_SIZE) {
             this.skipCounts.tooLarge++;
+            this.notRead.push({ reason: 'too-large', path: relPath });
             continue;
           }
           // A cap on the total read keeps memory bounded (1 GB of source used about 2 GB). The largest of the 50
@@ -506,14 +519,31 @@ export class ProjectContext {
           const file = { path: relPath, content: readFileSync(full, 'utf8').replace(/^﻿/, '') };
           this.files.push(file);
           this.byPath.set(relPath, file);
-        } catch {
-          // unreadable file, skip
+          const language = partlyReadLanguage(ext);
+          if (language) this.notRead.push({ reason: 'partly-read', language, path: relPath });
+        } catch (err) {
           this.skipCounts.unreadable++;
+          this.noteFailure(err, relPath);
         }
       }
     }
     this.paths.sort();
     this.files.sort((a, b) => a.path.localeCompare(b.path));
+  }
+
+  private noteFailure(err: unknown, path: string): void {
+    const gone = (err as NodeJS.ErrnoException).code === 'ENOENT';
+    this.notRead.push({ reason: gone ? 'vanished' : 'unreadable', path });
+  }
+
+  /** Call when the checks are done: a folder that was listed and is gone now means the result is partial. */
+  noteVanished(): void {
+    const noted = new Set(this.notRead.map((n) => n.path));
+    for (const rel of this.walked) {
+      const path = `${rel || '.'}/`;
+      if (!noted.has(path) && entryKind(rel ? join(this.root, rel) : this.root) === 'missing')
+        this.notRead.push({ reason: 'vanished', path });
+    }
   }
 
   /**

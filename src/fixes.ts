@@ -1,5 +1,6 @@
 import { shortWhere } from './checks/common.js';
 import { gradeText } from './grade.js';
+import { notReadMd } from './summary.js';
 import { md, mdCode } from './sanitize.js';
 import type { Finding, Report } from './types.js';
 import { neutralise, UNTRUSTED_NOTE } from './untrusted.js';
@@ -70,6 +71,7 @@ export function renderFixes(report: Report): string {
     `**Grade: ${gradeText(report)}** · ${report.verdict} · ${plural(critical.length, 'critical issue')} · ${plural(warnings.length, 'warning')} · checked ${date}`,
     '',
     ...(report.historyCut ? [`**${md(report.historyCut)}**`, ''] : []),
+    ...notReadMd(report),
   ];
   if (allCritical) {
     out.push(
@@ -110,7 +112,9 @@ export function renderFixes(report: Report): string {
     out.push(
       ...(report.ungraded
         ? ['## Nothing to judge', '', report.verdict, '']
-        : ['## All clear - nothing to fix', '', 'Launch Doctor found no problems in your code this time.', '']),
+        : report.notRead
+          ? ['## Nothing found to fix', '', `${report.verdict}. See the list at the top.`, '']
+          : ['## All clear - nothing to fix', '', 'Launch Doctor found no problems in your code this time.', '']),
     );
   }
 

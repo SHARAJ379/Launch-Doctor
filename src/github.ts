@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { gradeText } from './grade.js';
 import { isAbsolute, relative } from 'node:path';
 import { htmlCommentSafe, md, mdCode } from './sanitize.js';
-import { categoryTable, escapeCell, gradeLines } from './summary.js';
+import { categoryTable, escapeCell, gradeLines, notReadMd } from './summary.js';
 import type { Finding, Report } from './types.js';
 
 /** Marks our one summary comment on a pull request, so later runs edit it instead of adding another. */
@@ -250,6 +250,7 @@ function renderPrCommentListing(report: Report, placement: Placement, ctx: PrCon
     `**${escapeCell(report.verdict)}** · ${report.filesScanned} files checked`,
     '',
     ...(report.historyCut ? [`**${report.historyCut}**`, ''] : []),
+    ...notReadMd(report),
     ...gradeLines(report),
     '### This pull request',
     '',

@@ -2,6 +2,7 @@ import { shortWhere } from './checks/common.js';
 import { orderedFindings } from './fixes.js';
 import { needsScopeLine, SECURITY_GRADE_LABEL, securityScopeLine } from './coverage-blind-spots.js';
 import { CLEAN_VERDICT, GRADE_GROUPS, warningsVerdict } from './grade.js';
+import { notReadLabels, nothingReadMessage } from './not-read.js';
 import { bannerLines, bold, dim, gradeColor, green, noticeLines, red, wrap, yellow } from './report.js';
 import type { CategoryResult, Finding, GroupGrade, Report } from './types.js';
 import { ISSUES_LIST_URL, plural } from './util.js';
@@ -90,13 +91,15 @@ function gradeRow(
   parts: string[],
   hidden = 0,
   unchecked: string[] = [],
+  unread: string[] = [],
 ): string {
   const letter = g?.grade ? bold(gradeColor(g.grade)(g.grade)) : dim('-');
   // "all good" only next to an A: a lower grade with nothing listed means its findings are in the baseline.
+  const missed = [...unchecked, ...unread];
   const quiet =
     g?.grade === 'A'
-      ? unchecked.length
-        ? dim(`nothing found (not checked: ${unchecked.join(', ')})`)
+      ? missed.length
+        ? dim(`nothing found (not checked: ${missed.join(', ')})`)
         : green('all good')
       : dim(hidden ? `${plural(hidden, 'finding')} in your baseline` : 'see --verbose');
   const summary = !g?.grade ? dim('not checked') : parts.length ? parts.join(dim(' · ')) : quiet;
@@ -176,6 +179,7 @@ function notChecked(report: Report): string[] {
     secrets?.findings.some((f) => f.id === 'secret-in-history') ||
     secrets?.passed.some((p) => /git history/i.test(p) && !/not checked/i.test(p));
   if (secrets?.applicable && !history) out.push('git history (add --history)');
+  out.push(...notReadLabels(report));
   out.push('your live site (launch-doctor scan <url>)');
   return out;
 }
@@ -217,7 +221,7 @@ export function renderShortReport(report: Report, opts: ShortReportOptions = {})
     lines.push(`  ${bold(yellow(warningsVerdict(warnings, grades)))}`);
     if (hidden.length) lines.push(...baselineNote());
   } else {
-    lines.push(`  ${bold(report.ungraded ? yellow(report.verdict) : green(CLEAN_VERDICT))}`);
+    lines.push(`  ${bold(report.ungraded || report.notRead ? yellow(report.verdict) : green(CLEAN_VERDICT))}`);
     const ran = report.categories
       .filter((c) => c.applicable && !c.skipped && !c.notChecked)
       .map((c) => SHORT_NAMES[c.id] ?? c.name);
@@ -256,6 +260,7 @@ export function renderShortReport(report: Report, opts: ShortReportOptions = {})
       parts(counts.security, 'warning'),
       hiddenIn(GRADE_GROUPS.security),
       uncheckedIn(GRADE_GROUPS.security),
+      notReadLabels(report),
     ),
   );
   lines.push(
@@ -265,6 +270,7 @@ export function renderShortReport(report: Report, opts: ShortReportOptions = {})
       parts(counts.launch, 'polish item'),
       hiddenIn(GRADE_GROUPS.launch),
       uncheckedIn(GRADE_GROUPS.launch),
+      report.notRead ? ['some files'] : [],
     ),
   );
   if (needsScopeLine(report.grades?.security.grade)) {
@@ -339,6 +345,11 @@ function messageWidth(): number {
 /** First run in a folder with nothing to read: an explanation instead of a grade. */
 export function renderEmptyFolder(report: Report, root: string): string {
   const width = messageWidth();
+  const unread = nothingReadMessage(report, root);
+  if (unread) {
+    const title = `  ${bold('Launch Doctor')} ${dim(`v${report.version}`)}`;
+    return ['', title, '', ...wrap(unread, width - 2, '  '), '', ''].join('\n');
+  }
   return [
     '',
     `  ${bold('Launch Doctor')} ${dim(`v${report.version}`)}`,

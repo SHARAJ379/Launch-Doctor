@@ -12,6 +12,7 @@ An A is not proof your app is secure. It looks for mistakes in keys, access and 
 
 - 185 files checked.
 - Not applicable: AI &amp; API costs \(No paid AI or SMS APIs found\); Email delivery \(Your app doesn't send email\).
+- Not checked: 1 shell file \(build\_files.sh\). Launch Doctor does not read shell code.
 - Not checked from the code: dashboard settings \(Supabase, Stripe, hosting\), production environment variables, backups and real sign-ins.
 
 ## What it cannot see

@@ -165,6 +165,12 @@ export const BLIND_SPOTS: BlindSpot[] = [
     applies: always,
   },
   {
+    id: 'unread-languages',
+    text: 'Rust, Swift, Kotlin, Java, C#, C, C++, Dart, shell scripts, Terraform and other languages are not read; the files are listed as not checked.',
+    readme: 'Code in Rust, Swift, Kotlin, Java, C#, C, C++, Dart, shell scripts, Terraform',
+    applies: (c) => c.report.notRead?.some((n) => n.reason === 'language') === true,
+  },
+  {
     id: 'skipped-limits',
     text: 'Everything after the first 20,000 files, or after 128 MB of text in total, is not read.',
     readme: 'Everything after the first 20,000 files, or after 128 MB of text in total',

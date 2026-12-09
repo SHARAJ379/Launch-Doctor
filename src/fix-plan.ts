@@ -3,6 +3,7 @@ import { explainRule } from './explanations.js';
 import { type Effort, FIX_RULES, type FixRule, type TaskKind, UNKNOWN_RULE } from './fix-plan-rules.js';
 import { orderedFindings } from './fixes.js';
 import { CHECKS } from './index.js';
+import { notReadLabels } from './not-read.js';
 import type { Finding, Report, Severity } from './types.js';
 
 export type { Effort, TaskKind } from './fix-plan-rules.js';
@@ -45,6 +46,8 @@ export interface FixPlan {
   /** Findings accepted in the baseline, which are not in the plan (they still count toward the grade). */
   notInPlan: { baseline: number };
   notes: string[];
+  /** What the scan did not check ("2 Rust files"), so "nothing is left" never covers it. */
+  unread?: string[];
 }
 
 export interface FixPlanOptions {
@@ -389,5 +392,6 @@ export function fixPlan(report: Report, options: FixPlanOptions = {}): FixPlan {
     humanTasks: tasks.filter((t) => t.kind === 'needs a human').length,
     notInPlan: { baseline },
     notes,
+    ...(report.notRead ? { unread: notReadLabels(report) } : {}),
   };
 }

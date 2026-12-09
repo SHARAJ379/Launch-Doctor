@@ -223,7 +223,10 @@ export function gradePathNext(
   }
   const people = plan.tasks.filter((t) => t.kind === 'needs a human');
   const first = people[0];
-  if (!first) return { say: `Stop here. Tell the user ${reached}, what you changed, and that nothing is left to fix.` };
+  if (!first) {
+    const unread = plan.unread?.length ? ` in what was read (not checked: ${plan.unread.join(', ')})` : '';
+    return { say: `Stop here. Tell the user ${reached}, what you changed, and that nothing is left to fix${unread}.` };
+  }
   const n = people.length;
   const one = n === 1;
   const list = people
