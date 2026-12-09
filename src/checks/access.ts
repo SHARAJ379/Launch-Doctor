@@ -85,7 +85,7 @@ const ADMIN_LOOKUP = /\bauth\.admin\.\w+|\.users\.getUser\w*/g;
 const READS_AUTH_HEADER =
   /headers(?:\.authorization\b|\[\s*["']authorization["']\s*\]|\.get\(\s*["']authorization["']\s*\))/i;
 const LOOKS_UP_TOKEN =
-  /\.(?:findUnique|findFirst|findOne|findUniqueOrThrow|findFirstOrThrow)\w*\s*\(\s*\{[^]{0,200}?\b(?:token|accessToken|apiKey|key)\b/;
+  /\.(?:findUnique|findFirst|findOne|findUniqueOrThrow|findFirstOrThrow)\w*\s*\(\s*\{[\s\S]{0,200}?\b(?:token|accessToken|apiKey|key)\b/;
 const looksUpBearerToken = (text: string): boolean => READS_AUTH_HEADER.test(text) && LOOKS_UP_TOKEN.test(text);
 
 function signsInCaller(u: Unit): boolean {
