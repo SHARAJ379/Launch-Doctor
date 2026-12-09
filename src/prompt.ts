@@ -83,7 +83,10 @@ const SUPPORTED = [
  * { language: 'Rust', marker: 'Cargo.toml' } when the folder is a project in a language Launch Doctor doesn't
  * analyse, with nothing it does (no package.json, no detected stack, no findings to fix). Null otherwise.
  */
-export function unsupportedLanguage(root: string, report: Report): { language: string; marker: string } | null {
+export function unsupportedLanguage(
+  root: string,
+  report: Pick<Report, 'stack' | 'categories'>,
+): { language: string; marker: string } | null {
   if (report.stack.length) return null;
   if (report.categories.some((c) => c.findings.length)) return null;
   if (SUPPORTED.some((f) => existsSync(`${root}/${f}`))) return null;

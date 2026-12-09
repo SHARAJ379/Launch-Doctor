@@ -24,8 +24,8 @@ export interface CompareItem {
 }
 
 export interface CompareState {
-  grade: Grade;
-  score: number;
+  grade: Grade | null;
+  score: number | null;
   counts: { critical: number; warning: number; manual: number };
 }
 
@@ -61,6 +61,10 @@ export interface CompareResult {
 }
 
 const cut = (text: string, max = 160) => (text.length > max ? `${text.slice(0, max - 3)}...` : text);
+
+/** No change is reported when either side has no grade. */
+const scoreChange = (now: number | null, before: number | null): number =>
+  now === null || before === null ? 0 : now - before;
 
 const stateOf = (r: Report): CompareState => ({
   grade: r.grade,
@@ -135,7 +139,7 @@ export function compareScans(first: Report, now: Report, limit: number): Compare
     base,
     now: stateOf(now),
     change: {
-      score: now.score - first.score,
+      score: scoreChange(now.score, first.score),
       critical: now.counts.critical - first.counts.critical,
       warning: now.counts.warning - first.counts.warning,
     },
@@ -188,7 +192,7 @@ export function compareRecorded(
       ...(entry.commit ? { commit: entry.commit } : {}),
     };
     change = {
-      score: now.score - entry.score,
+      score: scoreChange(now.score, entry.score),
       critical: now.counts.critical - entry.critical,
       warning: now.counts.warning - entry.warning,
     };

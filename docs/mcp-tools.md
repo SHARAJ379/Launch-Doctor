@@ -172,7 +172,7 @@ Result data:
 
 ```text
 { scan: { id, at },
-  categories: [ { id, name, status: "ran | skipped | not_applicable | crashed", reason?, findings, checklist } ],
+  categories: [ { id, name, status: "ran | not_checked | skipped | not_applicable | crashed", reason?, findings, checklist } ],
   stack: [ ... ], languages: [ { ext, files } ],
   files: { read, bytesRead, skipped: { tooLarge, special, minifiedOrMap, binary, pastFileLimit, pastByteLimit }, foldersLeftOut: { count, names[] }, nestedRepos[] },
   limits: [ { name, limit, hit } ],            // 20,000 files, 128 MB, 1 MB per file, 1,000 ignore lines
@@ -184,7 +184,7 @@ Result data:
 
 Algorithm (all from the report; no scan work beyond 3.1):
 
-1. Each category in `report.categories` becomes a row: `skipped` when `skipped` is true (the reason is "left out with only/skip"), `crashed` when its note starts with "This check crashed" (the message is kept, sanitised), `not_applicable` when `applicable` is false (the reason is its note, for example "No payment provider found"), otherwise `ran`.
+1. Each category in `report.categories` becomes a row: `skipped` when `skipped` is true (the reason is "left out with only/skip"), `crashed` when its note starts with "This check crashed" (the message is kept, sanitised), `not_applicable` when `applicable` is false (the reason is its note, for example "No payment provider found"), `not_checked` when nothing in it could be verified, otherwise `ran`.
 2. `files`, `limits` and `languages` come from `Report.coverage` (3.3); `truncated` and `byteLimitReached` set `hit`.
 3. `network`: the MCP scans are always offline, so when the email category ran, the DNS lookups are listed as skipped, with the note that the CLI's email findings can differ. `scan_url` is listed as not run.
 4. `blindSpots` come from a static table in `src/coverage-blind-spots.ts`, one entry per bullet of the section [What it cannot do](limits.md#what-it-cannot-do) (in the README until 0.4.8), each with a rule for when it applies: always (production settings, dashboards, XSS and SQL injection, dependencies, pattern matching), when the `access` category ran (the limits of the authorisation checks), when the project has mostly Python (or Ruby, PHP, Go, mobile) files (the stack-depth bullets for that stack), when `partial` is set (fast mode misses project-wide problems), and when any file or folder was left out (the skipped-files bullet, with the counts). That page is not read at run time. A test fails when a bullet there has no entry or the reverse, by comparing a short key phrase per entry.

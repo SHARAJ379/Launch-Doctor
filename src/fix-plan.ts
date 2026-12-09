@@ -48,6 +48,8 @@ export interface FixPlan {
   notes: string[];
   /** What the scan did not check ("2 Rust files"), so "nothing is left" never covers it. */
   unread?: string[];
+  /** The project has no grade. */
+  ungraded?: true;
 }
 
 export interface FixPlanOptions {
@@ -393,5 +395,6 @@ export function fixPlan(report: Report, options: FixPlanOptions = {}): FixPlan {
     notInPlan: { baseline },
     notes,
     ...(report.notRead ? { unread: notReadLabels(report) } : {}),
+    ...(report.ungraded ? { ungraded: true as const } : {}),
   };
 }

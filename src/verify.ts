@@ -31,7 +31,7 @@ export interface VerifyResult {
   /** New findings somewhere else: counted, not blamed on this fix. */
   otherNewFindings: number;
   ran: { category: string; status: 'ran' | 'skipped' | 'not_applicable' | 'crashed' };
-  grade: { before?: Grade; after: Grade };
+  grade: { before?: Grade | null; after: Grade | null };
 }
 
 export interface VerifyInput {

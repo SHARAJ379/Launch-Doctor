@@ -34,6 +34,7 @@ An A is not proof your app is secure. It looks for mistakes in keys, access and 
 - Python \(FastAPI, Flask, Django\) is covered for secrets, AI costs, Stripe webhooks, Supabase and the web-app checks, less deeply than JavaScript and TypeScript.
 - Dependency and build folders \(node\_modules, dist, build, out, coverage, vendor, venv, target, generated and a few others\) and hidden folders other than .github are not read.
 - Files over 1 MB, minified .min.js files, source maps and binary files are not read.
+- Rust, Swift, Kotlin, Java, C\#, C, C++, Dart, shell scripts, Terraform and other languages are not read; the files are listed as not checked.
 - Symlinks, FIFOs and other special files are not read.
 
 ## Warnings (7)

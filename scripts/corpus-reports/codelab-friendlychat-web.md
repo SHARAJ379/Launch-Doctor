@@ -32,6 +32,7 @@ Launch Doctor 0.0.0, 2026-01-01. Not ready to launch: fix 8 critical issues firs
 - JavaScript and TypeScript web apps \(Next.js, Vite/React, Express and similar, with Supabase, Firebase, Prisma, Stripe, Razorpay and the common AI and email providers\) are covered the deepest.
 - Dependency and build folders \(node\_modules, dist, build, out, coverage, vendor, venv, target, generated and a few others\) and hidden folders other than .github are not read.
 - Files over 1 MB, minified .min.js files, source maps and binary files are not read.
+- Rust, Swift, Kotlin, Java, C\#, C, C++, Dart, shell scripts, Terraform and other languages are not read; the files are listed as not checked.
 - Symlinks, FIFOs and other special files are not read.
 
 ## Critical (8)

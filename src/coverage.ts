@@ -12,7 +12,7 @@ import type { Report, ScanCoverage } from './types.js';
 export interface CoverageCategory {
   id: string;
   name: string;
-  status: 'ran' | 'skipped' | 'not_applicable' | 'crashed';
+  status: 'ran' | 'not_checked' | 'skipped' | 'not_applicable' | 'crashed';
   /** Why it did not run. */
   reason?: string;
   findings: number;
@@ -52,9 +52,12 @@ export function coverageReport(report: Report, options: { offline?: boolean } = 
     if (c.skipped) return { ...base, status: 'skipped', reason: 'left out with only or skip' };
     if (c.note?.startsWith('This check crashed')) return { ...base, status: 'crashed', reason: cut(c.note, 200) };
     if (!c.applicable) return { ...base, status: 'not_applicable', reason: c.note ?? 'not used by this project' };
+    if (c.notChecked)
+      return { ...base, status: 'not_checked', reason: 'nothing in it could be verified from the code' };
     return { ...base, status: 'ran' };
   });
-  const ran = new Set(categories.filter((c) => c.status === 'ran').map((c) => c.id));
+  // The blind spots of a check apply even when it could verify nothing.
+  const ran = new Set(categories.filter((c) => c.status === 'ran' || c.status === 'not_checked').map((c) => c.id));
   const counters = report.coverage;
   const languages = counters ? new Map(counters.languages.map((l) => [l.ext, l.files])) : null;
   const context: BlindSpotContext = { report, ran, languages };

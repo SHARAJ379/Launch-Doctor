@@ -173,14 +173,16 @@ function bestWhileAny(report: Report, scope: GradeScope, severity: Severity): Gr
 
 export function gradePath(report: Report, scope: GradeScope = 'overall'): GradePath {
   const notes: string[] = [];
-  const current = evaluate(report.categories, scope);
+  const current = report.ungraded ? null : evaluate(report.categories, scope);
   if (!current) {
     return {
       scope,
       current: null,
       cappedBy: [],
       targets: [],
-      notes: ['No category of this group applies to the project, so it has no grade.'],
+      notes: [
+        report.ungraded ? report.verdict : 'No category of this group applies to the project, so it has no grade.',
+      ],
     };
   }
   const reported = scope === 'overall' ? { grade: report.grade, score: report.score } : report.grades?.[scope];

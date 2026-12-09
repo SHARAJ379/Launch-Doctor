@@ -31,6 +31,7 @@ import {
 } from './core.js';
 import { needsScopeLine, SECURITY_GRADE_LABEL, securityScopeLine } from './coverage-blind-spots.js';
 import { orderedFindings } from './fixes.js';
+import { gradeAndScore } from './grade.js';
 import { describeEntry } from './grades.js';
 import { CHECKS, categoriesLeft } from './index.js';
 import { CancelledError, checkpoint, ledgerFor, type Snapshot, sharedScan } from './ledger.js';
@@ -468,14 +469,14 @@ export function scanResult(report: Report, includeBaseline = false, extra: strin
     // A partial scan (rescan) grades only the files it read, so no grade is shown for it: scan_project gives that.
     ...(report.partial
       ? ['No project grade for a scan of only some files: call scan_project for the grade.']
-      : [
-          grades
-            ? `${SECURITY_GRADE_LABEL} ${grades.security.grade ?? '-'}, Launch readiness ${grades.launch.grade ?? '-'} (overall ${report.grade}, ${report.score}/100).`
-            : report.ungraded
-              ? report.verdict
+      : report.ungraded
+        ? ['This project has no grade.']
+        : [
+            grades
+              ? `${SECURITY_GRADE_LABEL} ${grades.security.grade ?? '-'}, Launch readiness ${grades.launch.grade ?? '-'} (overall ${report.grade}, ${report.score}/100).`
               : `Grade ${report.grade} (${report.score}/100).`,
-          ...(grades && needsScopeLine(grades.security.grade) ? [securityScopeLine(report)] : []),
-        ]),
+            ...(grades && needsScopeLine(grades.security.grade) ? [securityScopeLine(report)] : []),
+          ]),
     `${plural(report.counts.critical, 'critical problem')}, ${plural(report.counts.warning, 'warning')}, ${report.counts.manual} to check by hand.`,
     ...extra,
     '',
@@ -761,7 +762,7 @@ async function fixPlanTool(args: Record<string, unknown>, cwd: string, ctx: Tool
   const end = offset + page.length;
   const orderOf = new Map(plan.tasks.map((t) => [t.id, t.order]));
   const lines = [
-    `Fix plan for ${report.projectName}: grade ${report.grade}. ${plural(plan.tasks.length, 'task')}: ${plan.codeTasks} for an AI coding tool, ${plan.humanTasks} for a person.`,
+    `Fix plan for ${report.projectName}: ${report.ungraded ? 'not graded' : `grade ${report.grade}`}. ${plural(plan.tasks.length, 'task')}: ${plan.codeTasks} for an AI coding tool, ${plan.humanTasks} for a person.`,
     ...(plan.notInPlan.baseline
       ? [
           `${plural(plan.notInPlan.baseline, 'finding')} accepted in .launchdoctor-baseline.json are not in the plan (they still count toward the grade).`,
@@ -908,7 +909,7 @@ async function verifyFixTool(args: Record<string, unknown>, cwd: string, ctx: To
           `${plural(v.otherNewFindings, 'other new finding')} elsewhere in the project (not blamed on this fix): run list_findings.`,
         ]
       : []),
-    `Check "${v.ran.category}": ${v.ran.status.replace('_', ' ')}. Grade ${v.grade.before ? `${v.grade.before} -> ` : ''}${v.grade.after}.`,
+    `Check "${v.ran.category}": ${v.ran.status.replace('_', ' ')}. Grade ${v.grade.before ? `${v.grade.before} -> ` : ''}${v.grade.after ?? 'not graded'}.`,
   ];
   // What to do next comes from a plan of the scan that was just made, so it is never out of date.
   const next = verifyNext(v, ref, fixPlan(after), pathArg(args));
@@ -924,7 +925,7 @@ async function gradePathTool(args: Record<string, unknown>, cwd: string, ctx: To
   const path = gradePath(report, scope);
   const snapshot = ledgerFor(root).latest;
   const lines = [
-    `Grade path (${scope}) for ${report.projectName}: ${path.current ? `${path.current.grade} (${path.current.score}/100)` : 'no grade, nothing in this group applies'}.`,
+    `Grade path (${scope}) for ${report.projectName}: ${path.current ? `${path.current.grade} (${path.current.score}/100)` : report.ungraded ? 'no grade' : 'no grade, nothing in this group applies'}.`,
     ...path.cappedBy.map(
       (c) =>
         `${c.binding ? 'Holding the grade down' : 'Also'}: ${plural(c.count, `${c.reason} finding`)}; the best grade while any is left is ${c.bestGradeWhileAny}.`,
@@ -967,20 +968,20 @@ async function compareTool(args: Record<string, unknown>, cwd: string, ctx: Tool
     i.file ? ` (${shortWhere({ file: i.file, line: i.line })})` : '';
   const itemLine = (i: CompareItem) =>
     `- ${i.id ? `${i.id} ` : ''}${i.severity ? `[${i.severity}] ` : ''}${i.title ?? i.rule}${place(i)}`;
-  const nowLine = `now ${now.grade} (${now.score}/100), ${now.counts.critical} critical, ${now.counts.warning} warnings`;
+  const nowLine = `now ${gradeAndScore(now)}, ${now.counts.critical} critical, ${now.counts.warning} warnings`;
   const lines: string[] = [];
   if (out.status !== 'compared') {
     lines.push(
       `compare (${since}): ${out.status === 'nothing_recorded' ? 'nothing is recorded' : 'nothing to compare yet'}.`,
       ...out.notes,
-      `Now: grade ${now.grade} (${now.score}/100), ${plural(now.counts.critical, 'critical problem')}, ${plural(now.counts.warning, 'warning')}.`,
+      `Now: ${now.grade === null ? '' : 'grade '}${gradeAndScore(now)}, ${plural(now.counts.critical, 'critical problem')}, ${plural(now.counts.warning, 'warning')}.`,
     );
   } else {
     const b = out.base;
     const from = b
       ? since === 'session'
-        ? `since the first scan of this session: ${b.grade} (${b.score}/100), ${b.counts.critical} critical, ${b.counts.warning} warnings`
-        : `since the grade recorded on ${b.at.slice(0, 10)}${b.commit ? ` (commit ${b.commit.slice(0, 7)})` : ''}: ${b.grade} (${b.score}/100), ${b.counts.critical} critical, ${b.counts.warning} warnings`
+        ? `since the first scan of this session: ${gradeAndScore(b)}, ${b.counts.critical} critical, ${b.counts.warning} warnings`
+        : `since the grade recorded on ${b.at.slice(0, 10)}${b.commit ? ` (commit ${b.commit.slice(0, 7)})` : ''}: ${gradeAndScore(b)}, ${b.counts.critical} critical, ${b.counts.warning} warnings`
       : `against the ${plural(out.baseline?.entries ?? 0, 'finding')} accepted in .launchdoctor-baseline.json`;
     lines.push(`compare (${since}): ${from}; ${nowLine}.`);
     if (out.newTotal !== undefined)
