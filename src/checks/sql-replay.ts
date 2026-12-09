@@ -150,6 +150,11 @@ const SIGNED_IN = new RegExp(
   `^(?:${UID}\\s+is\\s+not\\s+null|${ROLE}(?:::\\w+)?\\s*=\\s*${AUTHED}|${AUTHED}\\s*=\\s*${ROLE})$`,
   'i',
 );
+/** "auth.role() = 'anon'" is passed by every visitor who is not signed in, so it protects nothing from them. */
+export const ANONYMOUS = new RegExp(
+  `^(?:${ROLE}(?:::\\w+)?\\s*=\\s*'anon'(?:::\\w+)?|'anon'(?:::\\w+)?\\s*=\\s*${ROLE}|${ROLE}(?:::\\w+)?\\s+in\\s*\\(\\s*[^()]{0,80}'anon'[^()]{0,80}\\))$`,
+  'i',
+);
 const TAUTOLOGY = /^(?:true|(\d+|'[^']*')\s*=\s*\1)$/i;
 
 export function openness(expr: string): Openness {
@@ -165,7 +170,7 @@ export function openness(expr: string): Openness {
     if (parts.includes(null)) return null;
     return parts.includes('signed-in') ? 'signed-in' : 'all';
   }
-  if (TAUTOLOGY.test(e)) return 'all';
+  if (TAUTOLOGY.test(e) || ANONYMOUS.test(e)) return 'all';
   return SIGNED_IN.test(e) ? 'signed-in' : null;
 }
 

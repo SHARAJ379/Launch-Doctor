@@ -25,16 +25,18 @@ const CONVEX_AUTH =
 const isConvexFunctionFile = (f: SourceFile) =>
   /(^|\/)convex\/(?!_generated\/).+\.[cm]?[jt]s$/.test(f.path) && !isTestPath(f.path);
 
-/** Public mutations and actions whose body never asks who the caller is. */
-function unprotectedConvexFunctions(ctx: ProjectContext): { name: string; loc: Location }[] {
-  const out: { name: string; loc: Location }[] = [];
+/** Public mutations and actions whose body never asks who the caller is, and whether each deletes documents. */
+function unprotectedConvexFunctions(ctx: ProjectContext): { name: string; loc: Location; deletes: boolean }[] {
+  const out: { name: string; loc: Location; deletes: boolean }[] = [];
   for (const f of ctx.files.filter(isConvexFunctionFile)) {
     const code = ctx.codeOf(f);
     const starts = [...code.matchAll(/^export\s/gm)].map((m) => m.index);
     for (const m of code.matchAll(CONVEX_PUBLIC_WRITE)) {
       const next = starts.find((i) => i > m.index) ?? code.length;
-      if (CONVEX_AUTH.test(code.slice(m.index, next))) continue;
-      out.push({ name: m[1]!, loc: { file: f.path, line: lineAt(code, m.index) } });
+      const body = code.slice(m.index, next);
+      if (CONVEX_AUTH.test(body)) continue;
+      const deletes = /\bctx\.db\.delete\s*\(/.test(body);
+      out.push({ name: m[1]!, loc: { file: f.path, line: lineAt(code, m.index) }, deletes });
     }
   }
   return out;
@@ -72,7 +74,8 @@ function analyzeSupabaseSql(files: SourceFile[]) {
     else if (writes && toSignedIn) kind = 'signed-in-write';
     else if (!writes && toEveryone) kind = 'public-read';
     else if (!writes && toSignedIn) kind = 'signed-in-read';
-    if (kind) policies.push({ kind, name: p.name, table: p.table, loc: p.loc });
+    const byRole = [p.using, p.check].some((c) => c !== null && /'anon'/.test(c));
+    if (kind) policies.push({ kind, name: p.name, table: p.table, loc: p.loc, ...(byRole ? { byRole } : {}) });
   }
 
   const noRls = [...replay.tables.values()]
@@ -94,6 +97,8 @@ interface PolicyInfo {
   name: string;
   table: string;
   loc: Location;
+  /** The rule is auth.role() = 'anon' rather than true. */
+  byRole?: boolean;
 }
 
 const policyLine = (p: { name: string; table: string; loc: Location }) =>
@@ -195,9 +200,11 @@ export const databaseCheck: Check = {
           title: `Supabase policy "${p.name}" lets anyone change the ${p.table} table`,
           display: {
             title: `Anyone can add, edit or delete rows in the ${p.table} table`,
-            reason: `policy "${p.name}" allows it with (true)`,
+            reason: `policy "${p.name}" allows it with ${p.byRole ? "auth.role() = 'anon'" : '(true)'}`,
           },
-          why: 'This policy uses "true" as its rule, so anyone (even people who are not signed in) can add, edit or delete rows. That is as bad as having no Row Level Security at all.',
+          why: p.byRole
+            ? "This policy's rule is auth.role() = 'anon', which every visitor who is not signed in passes, so anyone can write to this table with your public key."
+            : 'This policy uses "true" as its rule, so anyone (even people who are not signed in) can add, edit or delete rows. That is as bad as having no Row Level Security at all.',
           location: p.loc,
           fixPrompt:
             `In ${where(p.loc)} the Supabase policy "${p.name}" on table "${p.table}" lets anyone write to it. ` +
@@ -416,7 +423,8 @@ export const databaseCheck: Check = {
         ctx.uses('@convex-dev/auth') ||
         convexFiles.some((f) => /ctx\.auth\b|getAuthUserId\s*\(/.test(ctx.codeOf(f)));
       const anyPublicWrite = convexFiles.some((f) => new RegExp(CONVEX_PUBLIC_WRITE.source).test(ctx.codeOf(f)));
-      const open = hasAccounts ? unprotectedConvexFunctions(ctx) : [];
+      // Without accounts, adding a document may be the point (a guestbook); deleting one for anyone is not.
+      const open = unprotectedConvexFunctions(ctx).filter((f) => hasAccounts || f.deletes);
       if (open.length) {
         const names = open.slice(0, 5).map((o) => o.name);
         const more = open.length > 5 ? ` and ${open.length - 5} more` : '';
@@ -424,7 +432,7 @@ export const databaseCheck: Check = {
           id: 'convex-public-mutation',
           severity: 'warning',
           title: `${plural(open.length, 'Convex function')} anyone can call without signing in: ${names.join(', ')}${more}`,
-          why: 'Every mutation and action exported from your convex/ folder is a public API. Your Convex URL is inside your app, so anyone can call these directly, signed in or not. These never check who is calling, so anyone can change data through them.',
+          why: 'Every mutation and action exported from your convex/ folder is a public API. Your Convex URL is inside your app, so anyone can call these directly, signed in or not. These never check who is calling, so anyone can change or delete data through them.',
           location: open[0]!.loc,
           fixPrompt:
             `These Convex functions never check who is calling: ${open.map((o) => `${o.name} (${where(o.loc)})`).join(', ')}. For each one:\n` +
