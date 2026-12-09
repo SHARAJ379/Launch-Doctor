@@ -235,7 +235,7 @@
     "SaaS-Boilerplate": {
       "sha": "e3952a7ed5b0ef172ac4363c4644b8c334d1094b",
       "grade": "B",
-      "score": 85,
+      "score": 80,
       "stack": [
         "Next.js",
         "Vite",
@@ -405,7 +405,7 @@
     "nextjs-postgres-nextauth-tailwindcss-template": {
       "sha": "fe026711c19ac3ee4589c86a738f59b84e611559",
       "grade": "B",
-      "score": 89,
+      "score": 88,
       "stack": [
         "Next.js",
         "React",
@@ -498,6 +498,7 @@
       "findings": [
         "warning ai-endpoint-no-auth app/api/create-chat/route.ts:19 | Paid API endpoint doesn't check who is calling it (POST /api/create-chat)",
         "warning ai-endpoint-no-auth app/api/generate-chat-title/route.ts:23 | Paid API endpoint doesn't check who is calling it (POST /api/generate-chat-title)",
+        "warning api-write-no-auth app/api/generate-chat-title/route.ts:23 | Endpoint changes data without checking who is calling (POST /api/generate-chat-title)",
         "warning no-error-tracking (project-wide) | No error tracking",
         "warning no-privacy-policy (project-wide) | No privacy policy page"
       ],
@@ -515,7 +516,7 @@
     "nextjs-ollama-llm-ui": {
       "sha": "79c53f4ab0db3ebe18e9389e56eb639e1371c75f",
       "grade": "B",
-      "score": 89,
+      "score": 87,
       "stack": [
         "Next.js",
         "React",
@@ -779,7 +780,7 @@
     "swiftmarket-sveltekit": {
       "sha": "2022ffc92bab9be83fdae361850c35de2b2dff4f",
       "grade": "B",
-      "score": 89,
+      "score": 85,
       "stack": [
         "SvelteKit",
         "Vite",
@@ -929,7 +930,7 @@
     "remix-blocks": {
       "sha": "14e622c2a3f029ab0c81a6e20d1d423da9a20c9c",
       "grade": "B",
-      "score": 89,
+      "score": 88,
       "stack": [
         "Remix",
         "React",
@@ -1043,7 +1044,7 @@
     "react-express-stripe": {
       "sha": "3a7b04f321f309dba596e1b0d2d25aeb28518061",
       "grade": "B",
-      "score": 89,
+      "score": 87,
       "stack": [
         "React",
         "Express",
@@ -1103,7 +1104,7 @@
     "full-stack-fastapi-template": {
       "sha": "f8c6c147b12bb1c4d3253cc1b06f8b5ef81b10dd",
       "grade": "B",
-      "score": 85,
+      "score": 78,
       "stack": [
         "Vite",
         "React",
@@ -1251,7 +1252,7 @@
     "bakerydemo": {
       "sha": "890285b95dcf980215ab9e9942d64ed2b47c48c3",
       "grade": "B",
-      "score": 88,
+      "score": 83,
       "stack": [
         "Django"
       ],
@@ -1273,7 +1274,7 @@
     "Django-SAAS-Boilerplate": {
       "sha": "913a626f6c34061175797b7bbfa6908721028d34",
       "grade": "B",
-      "score": 89,
+      "score": 86,
       "stack": [
         "Django",
         "Stripe"
@@ -1343,7 +1344,7 @@
     "flask-stripe-checkout": {
       "sha": "ee1ddac68f446887ffb66f3e91f3dd23465ec953",
       "grade": "B",
-      "score": 89,
+      "score": 87,
       "stack": [
         "Flask",
         "Stripe"
@@ -1466,7 +1467,7 @@
     "checkout-single-subscription": {
       "sha": "19f81b6717c152cfa30911d16604fc7e6edfeefe",
       "grade": "B",
-      "score": 89,
+      "score": 87,
       "stack": [
         "Next.js",
         "React",

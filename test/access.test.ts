@@ -105,12 +105,14 @@ export async function addTodo(text: string) {
   assert.deepEqual(findingIds(c), []);
 });
 
-test('Server Actions in an app without accounts are not flagged', async () => {
-  const c = await access({
-    'package.json': JSON.stringify({ dependencies: { next: '^16.0.0', '@prisma/client': '^7.0.0' } }),
-    'app/actions.ts': `'use server';\nexport async function addVote(id: string) { await prisma.poll.update({ where: { id }, data: { votes: { increment: 1 } } }); }\n`,
-  });
-  assert.deepEqual(findingIds(c), []);
+test('without accounts, a Server Action that only adds is quiet, and one that changes data is not', async () => {
+  const app = (body: string) =>
+    access({
+      'package.json': JSON.stringify({ dependencies: { next: '^16.0.0', '@prisma/client': '^7.0.0' } }),
+      'app/actions.ts': `'use server';\nexport async function act(id: string) { ${body} }\n`,
+    });
+  assert.deepEqual(findingIds(await app('await prisma.vote.create({ data: { pollId: id } });')), []);
+  assert.deepEqual(findingIds(await app('await prisma.poll.delete({ where: { id } });')), ['server-action-no-auth']);
 });
 
 test('Server Actions behind a blocking catch-all middleware become a checklist item, not a finding', async () => {
@@ -987,7 +989,7 @@ test('subscribe, unsubscribe and contact_submit are public; subscribers_delete, 
     'package.json': nextPkg(),
     'app/actions.ts': `'use server';
 export async function subscribe(email: string) { await prisma.subscriber.create({ data: { email } }); }
-export async function unsubscribe(email: string) { await prisma.subscriber.delete({ where: { email } }); }
+export async function unsubscribe(token: string) { await prisma.subscriber.delete({ where: { token } }); }
 export async function contact_submit(text: string) { await prisma.message.create({ data: { text } }); }
 export async function subscribers_delete(id: string) { await prisma.subscriber.delete({ where: { id } }); }
 export async function contacts_export(id: string) { await prisma.contact.update({ where: { id }, data: { exported: true } }); }
@@ -1031,11 +1033,22 @@ test('only public forms stay quiet: no admin-style name is exempt, however it st
   ];
   const body = (n: string) =>
     `export async function ${n}(id: string) { await prisma.thing.update({ where: { id }, data: { x: 1 } }); }\n`;
+  const submits = (n: string) =>
+    `export async function ${n}(text: string) { await prisma.thing.create({ data: { text } }); }\n`;
   const quiet = await access({
+    'package.json': nextPkg(),
+    'app/actions.ts': `'use server';\n${names.map(submits).join('')}`,
+  });
+  assert.deepEqual(findingIds(quiet), []);
+  // The same names stop being public forms when they overwrite or delete.
+  const writes = await access({
     'package.json': nextPkg(),
     'app/actions.ts': `'use server';\n${names.map(body).join('')}`,
   });
-  assert.deepEqual(findingIds(quiet), []);
+  assert.match(
+    writes.findings.find((x) => x.id === 'server-action-no-auth')!.title,
+    new RegExp(`^${names.length} Server Actions`),
+  );
   const loud = await access({
     'package.json': nextPkg(),
     'app/actions.ts': `'use server';\n${risky.map(body).join('')}`,
