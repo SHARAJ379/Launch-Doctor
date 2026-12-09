@@ -32,7 +32,10 @@ export function shortWhere(loc?: Location): string {
 }
 
 /** App code we care about: real source files, not tests. */
-export const appCode = (f: SourceFile): boolean => isCodeFile(f) && !isTestPath(f.path);
+/** Type declarations (.d.ts) describe code, they never run, so no rule about what the app does applies to them. */
+const isDeclarationFile = (p: string) => /\.d\.[cm]?ts$/i.test(p);
+
+export const appCode = (f: SourceFile): boolean => isCodeFile(f) && !isTestPath(f.path) && !isDeclarationFile(f.path);
 
 /** App code that runs on the server. */
 export function serverCode(ctx: ProjectContext) {
