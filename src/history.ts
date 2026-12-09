@@ -1,7 +1,7 @@
 import { spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
 import { type KeyPattern, leakPlaybook, matchKeys, rotateHint, usageLink } from './checks/secrets.js';
-import { gitArgs, SAFE_DIFF } from './git.js';
+import { git, gitArgs, SAFE_DIFF } from './git.js';
 import { isRealEnvPath, type ProjectContext } from './project.js';
 import type { Finding } from './types.js';
 import { mask } from './util.js';
@@ -23,6 +23,8 @@ export interface HistoryResult {
   findings: Finding[];
   commitsScanned: number;
   truncated: boolean;
+  /** The repository is a shallow clone, so older commits are not here to be searched. */
+  shallow?: true;
   /** git could not be run safely in this repository, so no commit was read. */
   unread?: true;
   /** Removed keys beyond the ones listed. */
@@ -107,7 +109,8 @@ export async function scanHistory(ctx: ProjectContext, depth = DEFAULT_HISTORY_D
     last.title += ` (and ${more} more)`;
     last.fixPrompt += `\nThere are ${more} more removed keys in the history: run the scan again once these are rotated.`;
   }
-  return { findings, commitsScanned: commits, truncated, more };
+  const shallow = git(ctx.root, ['rev-parse', '--is-shallow-repository'])?.trim() === 'true';
+  return { findings, commitsScanned: commits, truncated, more, ...(shallow ? { shallow } : {}) };
 }
 
 function historyFinding(hit: HistoryHit): Finding {

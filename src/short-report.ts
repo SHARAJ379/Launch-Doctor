@@ -178,7 +178,8 @@ function notChecked(report: Report): string[] {
   const history =
     secrets?.findings.some((f) => f.id === 'secret-in-history') ||
     secrets?.passed.some((p) => /git history/i.test(p) && !/not checked/i.test(p));
-  if (secrets?.applicable && !history) out.push('git history (add --history)');
+  if (report.historyCut) out.push('older git history');
+  else if (secrets?.applicable && !history) out.push('git history (add --history)');
   out.push(...notReadLabels(report));
   out.push('your live site (launch-doctor scan <url>)');
   return out;

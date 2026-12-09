@@ -1266,6 +1266,7 @@
       "manual": [
         "know-your-logs",
         "phone-test",
+        "restrict-google-key",
         "robots-sitemap",
         "separate-keys",
         "test-other-users-data",
@@ -1431,6 +1432,7 @@
         "know-your-logs",
         "not-found-page",
         "phone-test",
+        "restrict-google-key",
         "robots-sitemap",
         "separate-keys",
         "test-other-users-data",

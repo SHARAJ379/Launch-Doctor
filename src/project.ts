@@ -129,6 +129,11 @@ export const MAX_FILE_SIZE = 1_000_000;
 /** Total size of the text files read in one scan (128 MB). Past it, the rest are skipped and the report says so. */
 export const MAX_TOTAL_BYTES = 128 * 1024 * 1024;
 
+/** Built bundles are bigger than source files; past this they are listed as not checked. */
+const MAX_ASSET_SIZE = 5_000_000;
+const BUILD_OUTPUT = new Set(['build', 'dist', 'out', 'vendor']);
+const inPublic = (relPath: string) => /(^|\/)public(\/|$)/.test(relPath);
+
 export function isCodeFile(file: SourceFile | string): boolean {
   const p = typeof file === 'string' ? file : file.path;
   return CODE_EXT.has(extname(p).toLowerCase());
@@ -310,6 +315,8 @@ export class ProjectContext {
     pastByteLimit: 0,
     unreadable: 0,
   };
+  /** Built JavaScript under public/: served to visitors, so searched for keys and nothing else. */
+  readonly builtAssets: SourceFile[] = [];
   /** Paths that were not (fully) looked at, for Report.notRead. */
   readonly notRead: NotReadEntry[] = [];
   /** Folders the walk listed, to notice ones that are deleted while the scan runs. */
@@ -478,6 +485,10 @@ export class ProjectContext {
           continue;
         }
         if (entry.isDirectory()) {
+          if (BUILD_OUTPUT.has(entry.name) && inPublic(rel)) {
+            this.readBuilt(relPath);
+            continue;
+          }
           if (SKIP_DIRS.has(entry.name) || (entry.name.startsWith('.') && entry.name !== '.github')) {
             this.foldersLeftOut.push(entry.name);
             continue;
@@ -500,6 +511,7 @@ export class ProjectContext {
         }
         this.paths.push(relPath);
         const ext = extname(entry.name).toLowerCase();
+        if (/\.min\.[cm]?js$/i.test(entry.name) && inPublic(rel)) this.readAsset(relPath);
         if (!shouldRead(entry.name)) {
           this.skipCounts.notText++;
           const language = unreadLanguage(ext);
@@ -541,6 +553,47 @@ export class ProjectContext {
     }
     this.paths.sort();
     this.files.sort((a, b) => a.path.localeCompare(b.path));
+  }
+
+  private readAsset(relPath: string): void {
+    try {
+      const full = join(this.root, relPath);
+      const size = statSync(full).size;
+      if (size > MAX_ASSET_SIZE) {
+        this.notRead.push({ reason: 'too-large', path: relPath });
+        return;
+      }
+      if (this.bytesRead + size > this.maxBytes) {
+        this.byteLimitReached = true;
+        return;
+      }
+      this.bytesRead += size;
+      const decoded = decodeText(readFileSync(full));
+      if (decoded) this.builtAssets.push({ path: relPath, content: decoded.text });
+    } catch (err) {
+      this.noteFailure(err, relPath);
+    }
+  }
+
+  /** The JavaScript in a build folder under public/. */
+  private readBuilt(folder: string): void {
+    const stack = [folder];
+    while (stack.length && this.builtAssets.length < 500) {
+      const rel = stack.pop()!;
+      let entries: Dirent[];
+      try {
+        entries = readdirSync(join(this.root, rel), { withFileTypes: true });
+      } catch (err) {
+        this.noteFailure(err, `${rel}/`);
+        continue;
+      }
+      for (const entry of entries) {
+        const relPath = `${rel}/${entry.name}`;
+        if (this.isIgnoredPath(relPath)) this.notRead.push({ reason: 'ignored', path: relPath });
+        else if (entry.isDirectory() && entry.name !== 'node_modules') stack.push(relPath);
+        else if (entry.isFile() && /\.[cm]?js$/i.test(entry.name)) this.readAsset(relPath);
+      }
+    }
   }
 
   private noteFailure(err: unknown, path: string): void {

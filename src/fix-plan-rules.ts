@@ -83,6 +83,7 @@ export const FIX_RULES: Record<string, FixRule> = {
   'appwrite-api-key': key(),
   'clerk-secret-key': key(),
   'clerk-test-secret-key': key('optional'),
+  'google-api-key': key(),
   'lemonsqueezy-api-key': key(),
   'database-password': key('first', 'about 30 min', 'project'),
   'hardcoded-fallback-secret': code('server-auth', 'about 30 min', 'file'),

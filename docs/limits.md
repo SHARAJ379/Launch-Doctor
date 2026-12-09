@@ -48,7 +48,7 @@ Launch Doctor is useful because it is fast and specific. That also means it has 
 
 **It skips some files**
 - `node_modules`, `dist`, `build`, `out`, `coverage`, `vendor`, `venv`, `target`, `generated` and a few other build or dependency folders, and hidden folders other than `.github` (such as `.venv`, `.next` and Launch Doctor's own `.launchdoctor`).
-- Files over 1 MB, minified `.min.js` files, source maps and binary files.
+- Files over 1 MB, minified `.min.js` files, source maps and binary files. Built JavaScript under a `public/` folder is the exception: it is searched for keys (up to 5 MB a file), and nothing else.
 - Code in Rust, Swift, Kotlin, Java, C#, C, C++, Dart, shell scripts, Terraform and other languages not named under "Coverage depends on your stack". The report lists these files, and everything else it could not read, as not checked.
 - Everything after the first 20,000 files, or after 128 MB of text in total (the report says when either happens).
 - Symlinks, FIFOs and other special files. With `--history`, old versions of UTF-16 files are not searched, because git treats them as binary.

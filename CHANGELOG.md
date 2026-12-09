@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Google and Gemini keys are found** (new rule `google-api-key`): an `AIza...` key used for Gemini is critical, and one used elsewhere in server code is a warning. Firebase web config and browser Maps keys, which are public by design, are not reported.
+- **Built files under `public/` are searched for keys.** A key in `public/build/app.js`, `public/dist/` or a `.min.js` there was served to every visitor and passed. Only keys are searched in them.
+- **`--history` says when the clone is shallow** instead of reporting that no removed keys were found.
 - **More ways to delete or spend without signing in are caught.** A public Convex mutation that deletes with no caller check, in an app without accounts; a Supabase write policy using `auth.role() = 'anon'` (critical: every signed-out visitor passes it); and AI calls made with `fetch` to a provider's API or with `replicate.run`, which now count like SDK calls.
 - **Anonymous deletes and updates are flagged, whatever the URL is called.** A `DELETE` under `/contact` was treated as a contact form and passed, and an app with no sign-in library got no finding at all. Public-form names now cover only handlers that add a submission, and deleting or overwriting handlers are flagged with or without a sign-in library. New rule `api-list-no-auth`: an endpoint that returns every user, subscriber, order or similar record to anyone.
 - **A webhook that ignores a failed signature check is critical** (new rule `webhook-verify-fallback`). With `catch { event = JSON.parse(body) }` around `constructEvent` (or Paddle, Razorpay, svix and similar checks, and Python `except`), anyone can send a fake message, and the report said the signature was checked.
