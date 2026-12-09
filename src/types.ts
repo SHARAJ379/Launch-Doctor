@@ -101,7 +101,14 @@ export interface CategoryResult extends CheckOutput {
   grade: Grade | null;
 }
 
-export type NotReadReason = 'language' | 'partly-read' | 'too-large' | 'unreadable' | 'vanished' | 'ignored';
+export type NotReadReason =
+  | 'language'
+  | 'partly-read'
+  | 'too-large'
+  | 'unreadable'
+  | 'vanished'
+  | 'undecodable'
+  | 'ignored';
 
 /** Something in the project that was not checked. Never counted as passed. */
 export interface NotRead {

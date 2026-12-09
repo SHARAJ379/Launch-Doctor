@@ -51,7 +51,7 @@ Launch Doctor is useful because it is fast and specific. That also means it has 
 - Files over 1 MB, minified `.min.js` files, source maps and binary files.
 - Code in Rust, Swift, Kotlin, Java, C#, C, C++, Dart, shell scripts, Terraform and other languages not named under "Coverage depends on your stack". The report lists these files, and everything else it could not read, as not checked.
 - Everything after the first 20,000 files, or after 128 MB of text in total (the report says when either happens).
-- Symlinks, FIFOs and other special files.
+- Symlinks, FIFOs and other special files. With `--history`, old versions of UTF-16 files are not searched, because git treats them as binary.
 
 For apps that handle significant money or sensitive personal or health data, use Launch Doctor as a first pass and get a human security review.
 
