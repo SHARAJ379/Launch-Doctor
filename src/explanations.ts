@@ -349,6 +349,15 @@ export const RULE_EXPLANATIONS: Record<string, RuleExplanation> = {
   },
 
   // ---------- payments ----------
+  'webhook-verify-fallback': {
+    title: 'Webhook ignores a failed signature check',
+    whyItMatters:
+      'When the check fails, the code reads the body anyway, so anyone can send a made-up message to the webhook URL and your app acts on it.',
+    howToConfirm:
+      'Look at the catch (or except) block around the signature check: it parses the request body instead of refusing the request.',
+    howToFix: 'Return a 400 response when the signature check fails, and only use the event the check returns.',
+    falsePositiveHint: `A fallback that can only run on your own machine, behind a check this rule does not recognise, can be flagged. ${IGNORE_HINT}`,
+  },
   ...webhookRules('Stripe', 'stripe'),
   ...webhookRules('Lemon Squeezy', 'lemonsqueezy'),
   ...webhookRules('Paddle', 'paddle'),
