@@ -138,7 +138,9 @@ export async function runDoctor(root: string, options: Options = {}): Promise<Re
         out.findings.push(...history.findings);
         // A scan that was cut short has not looked everywhere, so it never says that no keys were found.
         if (history.unread) historyCut = "Git history not checked (this repository's settings make git unsafe to run).";
-        else if (history.truncated) {
+        else if (history.shallow) {
+          historyCut = `This is a shallow clone, so git history holds only the newest ${plural(history.commitsScanned, 'commit')}: older commits were not checked for keys. Run "git fetch --unshallow" and scan again.`;
+        } else if (history.truncated) {
           historyCut = `The git history scan stopped early because the history is very large: only the newest ${plural(history.commitsScanned, 'commit')} were checked, some only in part. Older commits were not checked for keys.`;
         } else if (!history.findings.length) {
           out.passed.push(

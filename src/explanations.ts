@@ -69,6 +69,7 @@ export const RULE_EXPLANATIONS: Record<string, RuleExplanation> = {
     'manage the users of your development instance',
     true,
   ),
+  'google-api-key': keyRule('Google API key', 'spend money on your Google account, for example on Gemini'),
   'lemonsqueezy-api-key': keyRule('Lemon Squeezy API key', 'manage your store, orders and customers'),
   'database-password': {
     title: 'Database password in the code',

@@ -150,6 +150,15 @@ const KEY_PATTERNS: KeyPattern[] = [
     mustLookRandom: 'mixed',
   },
   {
+    // The shape of every Google API key. Which ones are secret depends on what is around them (see googleKeyUse).
+    id: 'google-api-key',
+    name: 'Google AI (Gemini) API key',
+    re: /\bAIza[0-9A-Za-z_-]{35}(?![0-9A-Za-z_-])/g,
+    severity: 'critical',
+    envName: 'GEMINI_API_KEY',
+    rotate: 'aistudio.google.com → API keys (or Google Cloud → APIs & Services → Credentials)',
+  },
+  {
     id: 'private-key',
     name: 'private key',
     // After the header: real line breaks, or the escaped ones of a key written on one line in a string ("\n", or "\r\n"
@@ -231,6 +240,34 @@ function keyKind(ctx: ProjectContext, p: KeyPattern, m: Match): KeyPattern {
   return ctx.uses('@clerk/') && !ctx.usesAny(STRIPE_PACKAGES) ? clerk : p;
 }
 
+const GEMINI_CODE = /GoogleGenAI|GoogleGenerativeAI|generativelanguage|generativeai|\bgenai\b|GEMINI|@google\/genai/i;
+/** What a Firebase web config holds next to its apiKey, which is public by design. */
+const FIREBASE_CONFIG =
+  /authDomain|projectId|storageBucket|messagingSenderId|measurementId|google_app_id|GOOGLE_APP_ID|mobilesdk_app_id/;
+const BROWSER_GOOGLE = /MAP|FIREBASE|RECAPTCHA|YOUTUBE|ANALYTICS/i;
+
+/**
+ * What a Google key at `index` is for: "ai" (secret: it spends money), "public" (a Firebase web or Maps key, meant
+ * to be in the app) or "unknown". Only what is close by counts, so a bundle that holds both is judged key by key.
+ */
+function googleKeyUse(text: string, index: number): 'ai' | 'public' | 'unknown' {
+  const near = text.slice(Math.max(0, index - 300), index + 300);
+  const line = lineTextAt(text, index).slice(0, 600);
+  if (GEMINI_CODE.test(line)) return 'ai';
+  if (FIREBASE_CONFIG.test(near) || BROWSER_GOOGLE.test(line)) return 'public';
+  return GEMINI_CODE.test(near) ? 'ai' : 'unknown';
+}
+
+/** A Google key that may be a server key for another Google API. */
+const OTHER_GOOGLE_KEY: KeyPattern = {
+  id: 'google-api-key',
+  name: 'Google API key',
+  re: /\bAIza[0-9A-Za-z_-]{35}(?![0-9A-Za-z_-])/g,
+  severity: 'warning',
+  envName: 'GOOGLE_API_KEY',
+  rotate: 'Google Cloud → APIs & Services → Credentials',
+};
+
 /** Not in KEY_PATTERNS: a Lemon Squeezy key is a JWT, so only its context tells it apart. */
 const LEMON_SQUEEZY_KEY: KeyPattern = {
   id: 'lemonsqueezy-api-key',
@@ -271,6 +308,8 @@ export function matchKeys(text: string): KeyMatch[] {
       if (p.id !== 'private-key' && looksLikePlaceholder(value)) continue;
       if (p.mustLookRandom && !looksRandom(value, p.mustLookRandom)) continue;
       if (isPublishedSampleKey(value)) continue;
+      // Without the rest of the file, only a key that is clearly for AI counts.
+      if (p.id === 'google-api-key' && googleKeyUse(text, m.index) !== 'ai') continue;
       out.push({ pattern: p, value });
     }
   }
@@ -355,6 +394,10 @@ const KEY_DISPLAY: Record<string, { title: string; url?: string }> = {
   'clerk-test-secret-key': {
     title: 'Anyone can manage your Clerk test users: the development secret key is in your code',
     url: 'https://dashboard.clerk.com/last-active?path=api-keys',
+  },
+  'google-api-key': {
+    title: 'Anyone can run up your Google bill: the API key is in your code',
+    url: 'https://aistudio.google.com/app/apikey',
   },
   'lemonsqueezy-api-key': {
     title: 'Anyone can use your Lemon Squeezy store: the API key is in your code',
@@ -738,12 +781,40 @@ export const secretsCheck: Check = {
         if (p.id !== 'private-key' && looksLikePlaceholder(m.match[0])) continue;
         if (isPublishedSampleKey(m.match[0])) continue;
         if (p.mustLookRandom && !looksRandom(m.match[0], p.mustLookRandom)) continue;
-        const kind = keyKind(ctx, p, m);
+        let kind = keyKind(ctx, p, m);
+        if (p.id === 'google-api-key') {
+          let use = googleKeyUse(m.file.content, m.index);
+          if (use === 'unknown' && GEMINI_CODE.test(m.file.content)) use = 'ai';
+          // In the browser or the app, a Google key that is not for AI is normally restricted and meant to be there.
+          if (use === 'public' || (use === 'unknown' && ctx.isClient(m.file))) continue;
+          if (use === 'unknown') kind = OTHER_GOOGLE_KEY;
+        }
         const key = `${kind.id}|${m.file.path}`;
         if (seen.has(key)) continue;
         seen.add(key);
         if (++hardcoded > 10) break;
         out.findings.push(hardcodedFinding(ctx, kind, m));
+      }
+    }
+
+    // Built files under public/ are served to every visitor. They are not code anyone edits, so only keys are searched.
+    for (const file of ctx.builtAssets) {
+      for (const p of KEY_PATTERNS) {
+        const re = new RegExp(p.re.source, 'g');
+        for (let found = re.exec(file.content); found; found = re.exec(file.content)) {
+          const value = found[0];
+          if (p.id !== 'private-key' && looksLikePlaceholder(value)) continue;
+          if (isPublishedSampleKey(value) || (p.mustLookRandom && !looksRandom(value, p.mustLookRandom))) continue;
+          if (p.id === 'google-api-key' && googleKeyUse(file.content, found.index) !== 'ai') continue;
+          // A test key is meant for testing, not secret enough to raise above a warning, but it is public here.
+          const m: Match = { file, index: found.index, line: ctx.lineOf(file, found.index), match: found };
+          const finding = hardcodedFinding(ctx, p, m);
+          finding.severity = p.severity;
+          finding.why = `This built file is served to every visitor, so anyone can copy the key (${mask(value)}) and use your account.`;
+          out.findings.push(finding);
+          hardcoded++;
+          break;
+        }
       }
     }
 
