@@ -96,7 +96,7 @@ export function isSqliteSql(ctx: ProjectContext, file: SourceFile): boolean {
     const dir = f.path.slice(0, Math.max(0, f.path.lastIndexOf('/')));
     return file.path.startsWith(dir ? `${dir}/migrations/` : 'migrations/');
   });
-  return underSqliteSchema || /^\s*PRAGMA\s|\bAUTOINCREMENT\b/im.test(file.content);
+  return underSqliteSchema || /^[ \t]*PRAGMA\b|\bAUTOINCREMENT\b/im.test(file.content);
 }
 
 /** A file in an examples, samples, demo or docs folder, or a test: made to show something, not part of the app. */
