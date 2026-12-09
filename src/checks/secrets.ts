@@ -643,6 +643,34 @@ export function holdsRealSecret(content: string): boolean {
 /** Files to search for hard-coded secrets: everything except real .env files (secrets belong there). */
 const notRealEnv = (f: SourceFile) => !isRealEnvPath(f.path);
 
+const SAMPLE_DIR = /(^|\/)(examples?|samples?|demos?|docs?|documentation)\//i;
+const DOC_FILE = /\.(mdx?|rst|adoc|txt)$/i;
+const SAMPLE_WORD = /\b(dummy|example|sample|fake|mock|placeholder|test vector|not a real)\b/i;
+/** Kinds whose value is a made-up secret when it sits in a test, a doc or an example. */
+const SAMPLE_KINDS = new Set(['stripe-webhook-secret', 'private-key']);
+
+/** A webhook secret that is base64 of an English sentence ("This is an example of…") is a documentation sample. */
+function decodesToWords(value: string): boolean {
+  const b64 = /^whsec_([A-Za-z0-9+/=]{16,})$/.exec(value)?.[1];
+  if (!b64) return false;
+  const text = Buffer.from(b64, 'base64').toString('utf8');
+  return /^[\x20-\x7e]+$/.test(text) && /example|sample|dummy|test|fake/i.test(text);
+}
+
+/**
+ * Is this made-up on purpose: in a test, a doc page or an example folder, or marked "dummy" or "example" on its own
+ * line? A real-looking key in a comment elsewhere is still reported.
+ */
+function isSampleSecret(file: SourceFile, index: number, value: string): boolean {
+  return (
+    isTestPath(file.path) ||
+    SAMPLE_DIR.test(file.path) ||
+    DOC_FILE.test(file.path) ||
+    SAMPLE_WORD.test(lineTextAt(file.content, index)) ||
+    decodesToWords(value)
+  );
+}
+
 // ---------- secrets written into the code ----------
 
 /** process.env.X || "literal" (and ??), os.getenv("X", "literal"), os.environ.get("X") or "literal". */
@@ -781,6 +809,7 @@ export const secretsCheck: Check = {
       for (const m of ctx.find(p.re, notRealEnv)) {
         if (p.id !== 'private-key' && looksLikePlaceholder(m.match[0])) continue;
         if (isPublishedSampleKey(m.match[0])) continue;
+        if (SAMPLE_KINDS.has(p.id) && isSampleSecret(m.file, m.index, m.match[0])) continue;
         if (p.mustLookRandom && !looksRandom(m.match[0], p.mustLookRandom)) continue;
         let kind = keyKind(ctx, p, m);
         if (p.id === 'google-api-key') {
@@ -828,6 +857,9 @@ export const secretsCheck: Check = {
       const host = m.match[3]!;
       if (LOCAL_HOST_RE.test(host) || WEAK_PLACEHOLDER_PW.test(password) || looksLikePlaceholder(password)) continue;
       if (password.startsWith('$') || password.startsWith('[') || password.startsWith('%')) continue;
+      // A template like postgres://[user][:password]@[host], and a password written in a test, doc or example.
+      if (/[[\]<>{}]/.test(m.match[1]!) || /[\]<>{}]/.test(password) || isSampleSecret(m.file, m.index, password))
+        continue;
       const key = `db-url|${m.file.path}`;
       if (seen.has(key)) continue;
       seen.add(key);
