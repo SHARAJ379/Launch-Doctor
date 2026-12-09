@@ -25,7 +25,11 @@ import { join, relative } from 'node:path';
  * before it is opened, opened without following links or blocking where the OS supports that, and checked again
  * once open, so swapping it in between doesn't help.
  */
-export function readRegularFile(path: string, maxBytes: number): string | null {
+export function readRegularFile(
+  path: string,
+  maxBytes: number,
+  decode: (bytes: Buffer) => string | null = (bytes) => bytes.toString('utf8'),
+): string | null {
   let before: ReturnType<typeof lstatSync>;
   try {
     before = lstatSync(path);
@@ -43,7 +47,7 @@ export function readRegularFile(path: string, maxBytes: number): string | null {
   try {
     const after = fstatSync(fd);
     if (!after.isFile() || after.size > maxBytes || after.ino !== before.ino || after.dev !== before.dev) return null;
-    return readFileSync(fd, 'utf8');
+    return decode(readFileSync(fd));
   } catch {
     return null;
   } finally {

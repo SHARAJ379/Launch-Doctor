@@ -2,6 +2,7 @@ import { type Dirent, existsSync, lstatSync, readdirSync, readFileSync, type Sta
 import { homedir } from 'node:os';
 import { basename, dirname, extname, join, resolve } from 'node:path';
 import { stripComments } from './comments.js';
+import { decodeText } from './decode.js';
 import { git, gitStatus, SAFE_DIFF } from './git.js';
 import { compileIgnore, type IgnoreRule, matchesGitignore, matchesIgnore } from './ignore.js';
 import { type NotReadEntry, partlyReadLanguage, unreadLanguage } from './not-read.js';
@@ -17,6 +18,8 @@ export interface SourceFile {
   /** Path relative to the project root, always with forward slashes. */
   path: string;
   content: string;
+  /** Stored as UTF-16 (git itself cannot read a .gitignore like that). */
+  utf16?: true;
 }
 
 export interface Match {
@@ -422,7 +425,11 @@ export class ProjectContext {
       text = atRef;
     } else {
       // Only a regular file in the project: a symlink (to a file outside it, or /dev/zero) or a FIFO is skipped.
-      const read = readRegularFile(join(this.root, '.launchdoctorignore'), CONFIG_FILE_MAX_BYTES);
+      const read = readRegularFile(
+        join(this.root, '.launchdoctorignore'),
+        CONFIG_FILE_MAX_BYTES,
+        (bytes) => decodeText(bytes)?.text ?? null,
+      );
       if (read === null) return;
       text = read;
     }
@@ -515,8 +522,13 @@ export class ProjectContext {
             continue;
           }
           this.bytesRead += size;
-          // Strip the byte-order mark some Windows editors add, or JSON.parse fails.
-          const file = { path: relPath, content: readFileSync(full, 'utf8').replace(/^﻿/, '') };
+          const decoded = decodeText(readFileSync(full));
+          if (!decoded) {
+            this.skipCounts.notText++;
+            this.notRead.push({ reason: 'undecodable', path: relPath });
+            continue;
+          }
+          const file: SourceFile = { path: relPath, content: decoded.text, ...(decoded.utf16 ? { utf16: true } : {}) };
           this.files.push(file);
           this.byPath.set(relPath, file);
           const language = partlyReadLanguage(ext);
@@ -850,7 +862,9 @@ export class ProjectContext {
       const fromGit = gitCheckIgnore(this.root, paths);
       if (fromGit) return fromGit;
     }
-    const gitignore = this.byPath.get('.gitignore')?.content ?? '';
+    // Git does not read a UTF-16 .gitignore, so nothing listed in one is really ignored.
+    const file = this.byPath.get('.gitignore');
+    const gitignore = file && !file.utf16 ? file.content : '';
     return new Set(paths.filter((p) => matchesGitignore(gitignore, p)));
   }
 
