@@ -747,7 +747,7 @@ const REQUEST_TOKEN =
 function devOnlyRouters(ctx: ProjectContext): Set<string> {
   const names = new Set<string>();
   const re =
-    /^[ \t]*if\b[^\n]*(?:development|\blocal\b|\bdev\b|DEBUG)[^\n]*:[ \t]*\r?\n[ \t]+\w+\.include_router\(\s*(\w+)\.router/gim;
+    /^[ \t]*if\b[^\n]{0,200}?(?:development|\blocal\b|\bdev\b|DEBUG)[^\n]{0,200}:[ \t]*\r?\n[ \t]+\w+\.include_router\(\s*(\w+)\.router/gim;
   for (const f of ctx.files) {
     if (!f.path.endsWith('.py')) continue;
     for (const m of ctx.codeOf(f).matchAll(re)) names.add(m[1]!);
