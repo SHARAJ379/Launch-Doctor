@@ -33,12 +33,24 @@ import {
 } from './grades.js';
 import { DEFAULT_HISTORY_DEPTH } from './history.js';
 import { type HookKind, runHook } from './hook.js';
-import { pinnedPackage, setupHooks, upgradeHooks } from './hooks-setup.js';
+import { pinnedPackage, setupHooks, upgradeHooks, PRE_COMMIT_EXIT_CODE } from './hooks-setup.js';
 import { CATEGORY_IDS, categoriesLeft } from './index.js';
-import { badgeUrl, ensureGitignore, GRADES_BRANCH, githubRepo, mcpSetupText, runInit, windowsPackage } from './init.js';
+import {
+  badgeUrl,
+  ensureGitignore,
+  FIXES_FILE,
+  GRADES_BRANCH,
+  githubRepo,
+  INIT_IGNORES,
+  keepOutOfGit,
+  LIVE_FIXES_FILE,
+  mcpSetupText,
+  runInit,
+  windowsPackage,
+} from './init.js';
 import { runLiveScan } from './live.js';
 import { runMcpServer } from './mcp.js';
-import { assertConfigRef } from './project.js';
+import { assertConfigRef, findGitRoot } from './project.js';
 import { copyToClipboard, separateProjects, separateProjectsNote, unsupportedLanguage } from './prompt.js';
 import { bold, dim, renderReport, wrap } from './report.js';
 import { REPORT_FILE, renderReportMd } from './report-md.js';
@@ -55,7 +67,7 @@ const HELP = `
   ${bold('Usage')}
     npx launch-doctor [folder] [options]
     npx launch-doctor init [folder]     Create .launchdoctorignore and a GitHub Actions workflow
-    npx launch-doctor init --hooks      Set up hooks that check every AI edit and every commit
+    npx launch-doctor init --hooks      Set up checks for Claude Code, Cursor and git commits
     npx launch-doctor init --hooks --upgrade
                                         Move those hooks onto this version (only the launch-doctor command changes)
     npx launch-doctor init --monitor    Add a GitHub Actions workflow that re-checks the project every week
@@ -91,6 +103,7 @@ const HELP = `
                           can't silence its own findings
     --changed             Only report on files changed since the last commit (fast, for hooks)
     --staged              Only report on files staged for the next commit (for a pre-commit hook)
+    --pre-commit          With --ci, exit 42 (not 1) for problems, so a hook can tell them from a failure to run
     --demo                Scan a built-in sample app full of mistakes
     --verbose             Show the full report: every category and every finding
     --report              Also write .launchdoctor/report.md: every finding explained, with its fix prompt number
@@ -129,6 +142,7 @@ interface Args {
   json: boolean;
   offline: boolean;
   ci: boolean;
+  preCommit: boolean;
   failOn: Severity;
   /** --fail-on was given (it only changes anything with --ci). */
   failOnSet: boolean;
@@ -162,6 +176,7 @@ function parseArgs(argv: string[]): Args {
     json: false,
     offline: false,
     ci: false,
+    preCommit: false,
     failOn: 'critical',
     failOnSet: false,
     prComment: false,
@@ -197,6 +212,7 @@ function parseArgs(argv: string[]): Args {
     else if (a === '--json') args.json = true;
     else if (a === '--offline') args.offline = true;
     else if (a === '--ci') args.ci = true;
+    else if (a === '--pre-commit') args.preCommit = true;
     else if (a === '--demo') args.demo = true;
     else if (a === '--no-banner') args.banner = false;
     else if (a === '--verbose') args.verbose = true;
@@ -305,6 +321,15 @@ function core<T>(fn: () => T): T {
   }
 }
 
+/** Notes about a written file go to stderr, so they never mix into --json output. */
+function tell(notes: string[]): void {
+  // A warning about a tracked file, and the lines after it, are not dimmed: they need to be read.
+  const warning = notes.findIndex((n) => n.startsWith('WARNING'));
+  for (const [i, note] of notes.entries()) {
+    process.stderr.write(`  ${warning >= 0 && i >= warning ? note : dim(note)}\n`);
+  }
+}
+
 function fail(message: string): never {
   process.stderr.write(`launch-doctor: ${message}\n`);
   process.exit(2);
@@ -353,15 +378,21 @@ function init(argv: string[]): void {
   for (const f of created) process.stdout.write(`  created  ${f}\n`);
   for (const f of skipped) process.stdout.write(`  skipped  ${f} ${dim('(already exists)')}\n`);
   if (!monitor) {
-    const ignored = ensureGitignore(root);
-    if (ignored === 'created' || ignored === 'updated') {
+    const results = INIT_IGNORES.map((line) => [line, ensureGitignore(root, line)] as const);
+    const added = results.filter(([, r]) => r === 'created' || r === 'updated').map(([line]) => line);
+    if (added.length) {
+      const how = results.some(([, r]) => r === 'created') ? 'created' : 'updated';
+      process.stdout.write(`  ${how}  .gitignore ${dim(`(added ${added.join(', ')}: these stay on your computer)`)}\n`);
+    } else if (results.some(([, r]) => r === 'skipped')) {
       process.stdout.write(
-        `  ${ignored}  .gitignore ${dim('(added .launchdoctor/, where grades and report.md are kept)')}\n`,
+        `  skipped  .gitignore ${dim(`(a link or special file: add ${INIT_IGNORES.join(', ')} to it yourself)`)}\n`,
       );
-    } else if (ignored === 'skipped') {
-      process.stdout.write(
-        `  skipped  .gitignore ${dim('(a link or special file: add .launchdoctor/ to it yourself)')}\n`,
-      );
+    }
+    for (const file of [FIXES_FILE, LIVE_FIXES_FILE]) {
+      // The lines are in place now, so this only has something to say when git already tracks the file.
+      for (const note of keepOutOfGit(root, file).filter((n) => !n.startsWith('Left '))) {
+        process.stdout.write(`  ${note}\n`);
+      }
     }
   }
   if (monitor && created.length) {
@@ -383,7 +414,10 @@ function upgradeHooksCommand(root: string): void {
     out(`  ${c.file}`);
     for (const line of c.before) out(`    - ${line}`);
     for (const line of c.after) out(`    + ${line}`);
-    out(`  upgraded  ${c.file} ${dim(`(only the launch-doctor command changed)`)}`);
+    const what = c.file.endsWith('pre-commit')
+      ? "the lines between Launch Doctor's markers"
+      : 'the launch-doctor command';
+    out(`  upgraded  ${c.file} ${dim(`(only ${what} changed)`)}`);
   }
   for (const [f, spec] of result.current) out(`  up to date  ${f} ${dim(`(${spec})`)}`);
   for (const f of result.unpinned) {
@@ -544,11 +578,15 @@ async function scan(argv: string[]): Promise<void> {
   let fixFile: string | undefined;
   const hasSomething = report.counts.critical + report.counts.warning > 0;
   if (writeFile && hasSomething) {
-    const target = out ? resolve(process.cwd(), out) : resolve(process.cwd(), 'LAUNCH_FIXES_LIVE.md');
+    const target = out ? resolve(process.cwd(), out) : resolve(process.cwd(), LIVE_FIXES_FILE);
     try {
       writeRegularFile(target, renderFixes(report));
       const rel = relative(process.cwd(), target);
       fixFile = rel && !rel.startsWith('..') ? rel : target;
+      // The live scan writes into whatever folder you are in: only a project's .gitignore is touched.
+      const here = process.cwd();
+      if (!out && (findGitRoot(here) || existsSync(join(here, '.gitignore'))))
+        tell(keepOutOfGit(here, LIVE_FIXES_FILE));
     } catch (err) {
       process.stderr.write(`${dim(`Couldn't write ${target}: ${(err as Error).message}`)}
 `);
@@ -931,13 +969,14 @@ async function main(): Promise<void> {
     ? isAbsolute(args.out)
       ? args.out
       : resolve(process.cwd(), args.out)
-    : join(root, 'LAUNCH_FIXES.md');
+    : join(root, FIXES_FILE);
   // Rewrite an existing file even when everything passes, so old problems don't linger in it.
   if (args.writeFile && (hasSomething || existsSync(target))) {
     try {
       writeRegularFile(target, renderFixes(report));
       const rel = relative(process.cwd(), target);
       fixFile = rel && !rel.startsWith('..') ? rel : target;
+      if (!args.out && !args.demo) tell(keepOutOfGit(root, FIXES_FILE));
     } catch (err) {
       process.stderr.write(`${dim(`Couldn't write ${target}: ${(err as Error).message}`)}\n`);
     }
@@ -1017,7 +1056,9 @@ async function main(): Promise<void> {
   }
   if (recorded) (args.json ? process.stderr : process.stdout).write(`  ${dim(recorded)}\n\n`);
 
-  if (args.ci && failingFindings(report, args.failOn).length > 0) process.exitCode = 1;
+  if (args.ci && failingFindings(report, args.failOn).length > 0) {
+    process.exitCode = args.preCommit ? PRE_COMMIT_EXIT_CODE : 1;
+  }
 }
 
 main().catch((err) => {

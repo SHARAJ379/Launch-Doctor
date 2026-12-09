@@ -15,14 +15,15 @@ delete process.env.GITHUB_EVENT_NAME;
 
 /**
  * The environment to run the CLI with from a test: this process's, without anything GitHub Actions adds
- * (GITHUB_STEP_SUMMARY, GITHUB_OUTPUT, GITHUB_EVENT_NAME, GITHUB_ACTIONS and the rest), with `extra` on top.
+ * (GITHUB_STEP_SUMMARY, GITHUB_OUTPUT, GITHUB_EVENT_NAME, GITHUB_ACTIONS and the rest) and without FORCE_COLOR and
+ * NO_COLOR, with `extra` on top.
  * A test of the job summary or the step outputs passes its own temp files in `extra`, for both variables, because one
  * scan writes both. A test never uses the runner's files.
  */
 export function cliEnv(extra: NodeJS.ProcessEnv = {}): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = {};
   for (const [name, value] of Object.entries(process.env)) {
-    if (!/^GITHUB_/i.test(name)) env[name] = value;
+    if (!/^(?:GITHUB_|(?:FORCE|NO)_COLOR$)/i.test(name)) env[name] = value;
   }
   return { ...env, ...extra };
 }

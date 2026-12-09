@@ -18,6 +18,12 @@ import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
 import { after } from 'node:test';
 
+// The test runner sets FORCE_COLOR for each test file when it runs in a terminal. That would put colour codes in the
+// reports a test renders and in the output of the CLI it spawns, which inherits this environment. A test that wants
+// colour, or none, sets the variable itself.
+delete process.env.FORCE_COLOR;
+delete process.env.NO_COLOR;
+
 const VARIABLES = ['GITHUB_STEP_SUMMARY', 'GITHUB_OUTPUT'] as const;
 
 const dir = mkdtempSync(join(tmpdir(), 'launch-doctor-runner-files-'));

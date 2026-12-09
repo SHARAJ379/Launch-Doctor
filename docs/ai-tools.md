@@ -22,7 +22,7 @@ Fix the issues in LAUNCH_FIXES.md one at a time, starting with the critical ones
 
 ## Hooks and fast mode
 
-An MCP tool only runs when the AI decides to call it. Hooks run every time, so problems are caught while the AI is still working on the file:
+An MCP tool only runs when the AI decides to call it. Hooks don't depend on the AI deciding to check. Each tool runs them at a different moment, listed below:
 
 ```bash
 npx launch-doctor init --hooks
@@ -32,11 +32,11 @@ This sets up three things, merging into files you already have (it never replace
 
 | Where | What it does |
 |---|---|
-| `.claude/settings.json` | A Claude Code `PostToolUse` hook. After Claude writes or edits a file, Launch Doctor checks that one file. If it finds a problem, Claude gets the problem and the fix prompt straight away (exit code 2), so it can fix it in the same turn. |
-| `.cursor/hooks.json` | A Cursor `stop` hook. When the agent finishes, Launch Doctor checks the files changed since the last commit and, if it finds problems, sends them back to the agent as a follow-up message. (Cursor's `afterFileEdit` hook is not used: its documentation doesn't say that its output reaches the agent.) |
-| `.git/hooks/pre-commit` (or wherever `core.hooksPath` points) | Checks the staged files before each commit. Only critical problems stop the commit; it prints nothing when all is well. Skip it once with `git commit --no-verify`. If the tool itself fails (for example npx can't reach npm), you see the error and the commit goes ahead. An existing shell hook keeps its content and the check is added at the top; a hook written in another language is left alone. |
+| `.claude/settings.json` | A Claude Code `PostToolUse` hook. After Claude's `Write`, `Edit` or `MultiEdit` tool, Launch Doctor checks that one file. Files that Claude changes with shell commands, and notebook edits, are not checked. If it finds a problem, Claude gets the problem and the fix prompt straight away (exit code 2), so it can fix it in the same turn. |
+| `.cursor/hooks.json` | A Cursor `stop` hook. Only when the agent finishes successfully (not after each edit, and not when you stop it), Launch Doctor checks every file changed since the last commit, which needs a git repository, and, if it finds problems, sends them back to the agent as a follow-up message. (Cursor's `afterFileEdit` hook is not used: its documentation doesn't say that its output reaches the agent.) |
+| `.git/hooks/pre-commit` (or wherever `core.hooksPath` points) | Checks the staged files before each commit. Only critical problems stop the commit; it prints nothing when all is well. Skip it once with `git commit --no-verify`. If Launch Doctor can't run (npx can't reach npm and has no cached copy, npx is not on the PATH, Node.js is older than 22, or it crashes), the commit goes ahead **unchecked**, and the hook prints `Launch Doctor check skipped: could not run` with the reason. An existing shell hook keeps its content and the check is added at the top; a hook written in another language is left alone. |
 
-The hooks run `npx --yes "launch-doctor@X.Y.Z"`, pinned to the exact version that wrote them (for example `launch-doctor@0.4.10`), so a hook never runs a release that was published after you set it up. Older releases wrote a minor range (`launch-doctor@^0.4.0`); those hooks still work and are recognised. npx uses your installed copy if it matches, and otherwise downloads that version from npm the first time. To move them to a newer version, run `npx launch-doctor@<version> init --hooks --upgrade`: it changes only the launch-doctor command in each hook, prints the lines before and after, and leaves your other hooks alone. Hooks installed without a version are reported, not rewritten. Everything else stays local.
+The hooks run `npx --yes "launch-doctor@X.Y.Z"`, pinned to the exact version that wrote them (for example `launch-doctor@0.4.11`), so a hook never runs a release that was published after you set it up. Older releases wrote a minor range (`launch-doctor@^0.4.0`); those hooks still work and are recognised. npx uses your installed copy if it matches, and otherwise downloads that version from npm the first time. To move them to a newer version, run `npx launch-doctor@<version> init --hooks --upgrade`: in the Claude Code and Cursor settings it changes only the launch-doctor command, and in the pre-commit hook it rewrites the block between Launch Doctor's markers. It prints the lines before and after, and leaves your other hooks and lines alone. Hooks installed without a version are reported, not rewritten. Everything else stays local.
 
 **`--changed` and `--staged`** are the fast mode the hooks use. You can run them yourself too:
 
@@ -63,13 +63,13 @@ Run a full `npx launch-doctor` before you launch, and keep `--ci` on pull reques
 **Claude Code:**
 
 ```bash
-claude mcp add launch-doctor -- npx -y "launch-doctor@0.4.10" mcp
+claude mcp add launch-doctor -- npx -y "launch-doctor@0.4.11" mcp
 ```
 
 On native Windows (PowerShell or cmd, not WSL), Claude Code needs `cmd /c` to start `npx`, and the version is written without the `^`, which cmd drops:
 
 ```powershell
-claude mcp add launch-doctor -- cmd /c npx -y launch-doctor@0.4.10 mcp
+claude mcp add launch-doctor -- cmd /c npx -y launch-doctor@0.4.11 mcp
 ```
 
 **Cursor** (`.cursor/mcp.json`) and other tools that use the same format:
@@ -77,7 +77,7 @@ claude mcp add launch-doctor -- cmd /c npx -y launch-doctor@0.4.10 mcp
 ```json
 {
   "mcpServers": {
-    "launch-doctor": { "command": "npx", "args": ["-y", "launch-doctor@0.4.10", "mcp"] }
+    "launch-doctor": { "command": "npx", "args": ["-y", "launch-doctor@0.4.11", "mcp"] }
   }
 }
 ```

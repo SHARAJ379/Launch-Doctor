@@ -16,7 +16,7 @@ Part of the [Launch Doctor](../README.md) documentation.
 | `npx launch-doctor scan <url>` | Check your deployed site from the outside |
 | `npx launch-doctor init` | Create `.launchdoctorignore` and a GitHub Actions workflow |
 | `npx launch-doctor init --mcp` | Print the setup for Claude Code, Cursor and Claude Desktop |
-| `npx launch-doctor init --hooks` | Check every AI edit and every commit (`--upgrade` moves them to a new version) |
+| `npx launch-doctor init --hooks` | Add checks for Claude Code edits, finished Cursor runs and commits (`--upgrade` moves them to a new version) |
 
 ## Full reference
 
@@ -37,6 +37,7 @@ npx launch-doctor hook <claude|cursor>
 | `--domain <domain>` | auto-detected | Domain you send email from; checks SPF, DKIM and DMARC |
 | `--out <file>` | `LAUNCH_FIXES.md` in the project | Where to save the fix prompts |
 | `--no-file` | off | Don't write the fix prompts file |
+| `--pre-commit` | off | With `--ci`, exit 42 instead of 1 for problems, so the git hook can tell them from a failure to run |
 | `--json` | off | Print the full report as JSON (no fix file unless `--out` is given) |
 | `--sarif <file>` | off | Also write a SARIF 2.1.0 file for GitHub code scanning |
 | `--pr-comment` | off | On a GitHub pull request, post a summary comment and inline fix prompts (see [Pull request comments](ci.md#pull-request-comments)) |
@@ -84,6 +85,7 @@ Category ids for `--only` and `--skip`: `secrets`, `database`, `access`, `paymen
 |---|---|
 | `0` | The scan finished (and with `--ci`, no findings at or above `--fail-on`) |
 | `1` | `--ci` was given and there are findings at or above `--fail-on` (baseline findings excluded); also when Node.js is older than 22 |
+| `42` | The same, with `--pre-commit` added (the git hook uses this) |
 | `2` | Usage error (unknown flag, invalid argument, folder not found, no project files in the folder) or a crash |
 
 ## Example output
@@ -107,7 +109,7 @@ This is the short report `npx launch-doctor --demo` prints in an 80-column termi
   ██║  ██║██║   ██║██║        ██║   ██║   ██║██╔══██╗
   ██████╔╝╚██████╔╝╚██████╗   ██║   ╚██████╔╝██║  ██║
   ╚═════╝  ╚═════╝  ╚═════╝   ╚═╝    ╚═════╝ ╚═╝  ╚═╝
-  Launch Doctor v0.4.10 · my-weekend-saas · 13 files · Vite, React, Supabase +2
+  Launch Doctor v0.4.11 · my-weekend-saas · 13 files · Vite, React, Supabase +2
 
   NOT READY TO LAUNCH: 6 critical problems
 
