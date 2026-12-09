@@ -27,8 +27,20 @@ const READS_BODY =
   /\b(?:req|request|c\.req)\.(?:text|json|arrayBuffer|body|rawBody|raw|on)\b|\brawBody\b|\bbuffer\s*\(\s*req\b/;
 const SIGNATURE_PASSED = 'Stripe webhooks check the signature, so fake "payment succeeded" messages are rejected';
 
+/**
+ * The body is read as JSON before the signature check. Judged check by check, by the last body read before each one:
+ * a file holding several examples (one reading req.json(), another req.text()) is not one webhook.
+ */
+function jsonBeforeVerify(content: string): boolean {
+  const reads = [...content.matchAll(/\b(?:req|request)\.(json|text|arrayBuffer)\s*\(\s*\)/g)];
+  if (!reads.some((r) => r[1] === 'json')) return false;
+  const checks = [...content.matchAll(new RegExp(VERIFY_RE.source, `${VERIFY_RE.flags}g`))];
+  if (!checks.length) return true; // the check is somewhere we cannot see (a helper): any JSON read is suspect
+  return checks.some((c) => reads.filter((r) => r.index < c.index).at(-1)?.[1] === 'json');
+}
+
 function parsesJsonFirst(path: string, content: string): boolean {
-  const parsesJson = /\b(?:req|request)\.json\s*\(\s*\)/.test(content);
+  const parsesJson = jsonBeforeVerify(content);
   const pagesApiWithParser = /(^|\/)pages\/api\//.test(path) && !/bodyParser\s*:\s*false/.test(content);
   return parsesJson || pagesApiWithParser;
 }

@@ -4,7 +4,7 @@ Launch Doctor 0.0.0, 2026-01-01. Not ready to launch: fix 8 critical issues firs
 
 **Security basics:** F · **Launch readiness:** B · overall F (39/100)
 
-8 critical problems · 5 warnings · 8 to check by hand
+8 critical problems · 5 warnings · 9 to check by hand
 
 ## What was checked
 
@@ -247,10 +247,11 @@ Launch Doctor 0.0.0, 2026-01-01. Not ready to launch: fix 8 critical issues firs
 
 **Fix prompt:** `npx launch-doctor prompt 13 --copy` (also number 13 in LAUNCH_FIXES.md)
 
-## Check by hand (8)
+## Check by hand (9)
 
 Things Launch Doctor can't see from your code:
 
+- [ ] **Restrict your Google Maps / Firebase key to your own domain** - This key is public by design, but unrestricted anyone can use it on their own site at your cost. In Google Cloud → APIs &amp; Services → Credentials, set "Websites" \(HTTP referrers\) to your domain and limit it to the APIs you use.
 - [ ] **Use separate keys for testing and for the live app** - Use test-mode keys on your laptop and live keys only in your hosting dashboard \(Vercel, Netlify, Render…\). If you ever pasted a key into a chat, screenshot or public repo, rotate it.
 - [ ] **Turn on automatic backups and test a restore** - Turn on scheduled Firestore backups \(Google Cloud → Firestore → Disaster recovery\), then restore one into a test project once.
 - [ ] **Try to open another user's data** - Create two test accounts. Signed in as the second one, open, edit and delete the first one's records by changing the id in the URL or in the request \(your browser's network tab shows it\). Every attempt should fail with "not found" or "forbidden". Also try your admin pages and API while signed in as a normal user.

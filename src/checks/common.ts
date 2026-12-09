@@ -84,3 +84,36 @@ export function middlewareSources(ctx: ProjectContext): { file: SourceFile; code
       return { file, code: [code, ...(delegates ? helpers.map((h) => ctx.codeOf(h)) : [])].join('\n') };
     });
 }
+
+/**
+ * A .sql file written for SQLite, not Postgres: it is a Prisma migration of a schema whose provider is "sqlite", or
+ * it says so itself (PRAGMA, AUTOINCREMENT). Row Level Security does not exist there, so rules about it do not apply.
+ * Only Prisma's own <schema folder>/migrations/ counts, so a Supabase folder in the same repo is still read.
+ */
+export function isSqliteSql(ctx: ProjectContext, file: SourceFile): boolean {
+  const underSqliteSchema = ctx.files.some((f) => {
+    if (!f.path.endsWith('.prisma') || !/provider\s*=\s*"sqlite"/.test(f.content)) return false;
+    const dir = f.path.slice(0, Math.max(0, f.path.lastIndexOf('/')));
+    return file.path.startsWith(dir ? `${dir}/migrations/` : 'migrations/');
+  });
+  return underSqliteSchema || /^\s*PRAGMA\s|\bAUTOINCREMENT\b/im.test(file.content);
+}
+
+/** A file in an examples, samples, demo or docs folder, or a test: made to show something, not part of the app. */
+export const isExamplePath = (p: string): boolean =>
+  /(^|\/)(examples?|samples?|demos?|docs?|documentation)\//i.test(p) || isTestPath(p);
+
+/**
+ * A .sql file inside a sub-project (an example or workspace with its own package.json) that does not use Supabase,
+ * outside any supabase/ folder: it belongs to that sub-project's own database, not to Supabase.
+ */
+export function isOtherProjectSql(ctx: ProjectContext, file: SourceFile): boolean {
+  if (/(^|\/)supabase\//i.test(file.path)) return false;
+  let dir = file.path.slice(0, Math.max(0, file.path.lastIndexOf('/')));
+  while (dir) {
+    const pkg = ctx.files.find((f) => f.path === `${dir}/package.json`);
+    if (pkg) return !/supabase/i.test(pkg.content);
+    dir = dir.slice(0, Math.max(0, dir.lastIndexOf('/')));
+  }
+  return false;
+}
