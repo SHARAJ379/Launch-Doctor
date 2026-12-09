@@ -101,6 +101,18 @@ export interface CategoryResult extends CheckOutput {
   grade: Grade | null;
 }
 
+export type NotReadReason = 'language' | 'partly-read' | 'too-large' | 'unreadable' | 'vanished' | 'ignored';
+
+/** Something in the project that was not checked. Never counted as passed. */
+export interface NotRead {
+  reason: NotReadReason;
+  /** The language, for "language" and "partly-read". */
+  language?: string;
+  count: number;
+  /** The first few paths; a folder ends with "/". */
+  paths: string[];
+}
+
 /** What the file walk read and left out of a project scan, as counts. The folders left out are named; files are not. */
 export interface ScanCoverage {
   /** Files the walk found (text files and others), not counting folders it left out. */
@@ -119,7 +131,7 @@ export interface ScanCoverage {
     ignoredByFile: number;
     /** Text files not read because the 128 MB limit was reached. */
     pastByteLimit: number;
-    /** Files that could not be read. */
+    /** Files and folders that could not be read, or that disappeared while the scan ran. */
     unreadable: number;
   };
   /** Folders not entered (dependencies, build output, hidden folders): how many, and the first names. */
@@ -152,6 +164,8 @@ export interface Report {
   ignoreLinesSkipped?: number;
   /** Folders left out because they are separate git repositories (they have their own .git folder). */
   nestedRepos?: string[];
+  /** What was not checked, and why. Absent when everything was read (and for a live site scan). */
+  notRead?: NotRead[];
   /** What the file walk read and left out. Absent for a live site scan. */
   coverage?: ScanCoverage;
   /** Set with the probe option: for each path asked about, whether the scan read it ("missing" = it is not there). */

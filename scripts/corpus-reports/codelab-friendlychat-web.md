@@ -10,6 +10,8 @@ Launch Doctor 0.0.0, 2026-01-01. Not ready to launch: fix 8 critical issues firs
 
 - 174 files checked.
 - Not applicable: Payments \(No payment provider found\); AI &amp; API costs \(No paid AI or SMS APIs found\); Email delivery \(Your app doesn't send email\).
+- Not checked: 2 files over 1 MB \(performance-monitoring-start/public/scripts/main.js, performance-monitoring/public/scripts/main.js\).
+- Not checked: 7 Terraform files \(web/terraform-checkpoints/create-firebase-project-checkpoint.tf, web/terraform-checkpoints/register-app-checkpoint.tf, web/terraform-checkpoints/replicate-config/main-foreach.tf and 4 more\). Launch Doctor does not read Terraform code.
 - Not checked from the code: dashboard settings \(Supabase, Stripe, hosting\), production environment variables, backups and real sign-ins.
 
 ## What it cannot see

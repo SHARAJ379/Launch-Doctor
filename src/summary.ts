@@ -1,6 +1,7 @@
 import { shortWhere } from './checks/common.js';
 import { gradeText } from './grade.js';
 import { needsScopeLine, SECURITY_GRADE_LABEL, securityScopeLine } from './coverage-blind-spots.js';
+import { notReadLines } from './not-read.js';
 import { md, mdCode } from './sanitize.js';
 import type { Finding, Report } from './types.js';
 
@@ -49,6 +50,12 @@ export function gradeLines(report: Report): string[] {
   return out;
 }
 
+/** What was not checked, as Markdown (the job summary, the pull request comment and LAUNCH_FIXES.md). */
+export function notReadMd(report: Report): string[] {
+  const lines = notReadLines(report);
+  return lines.length ? [...lines.map((l) => `**${md(l)}**  `), ''] : [];
+}
+
 /**
  * Markdown for the GitHub Actions job summary page (the GITHUB_STEP_SUMMARY file):
  * the grade, a category table, and the critical and warning titles with file:line.
@@ -64,6 +71,7 @@ export function renderStepSummary(report: Report): string {
     `**${escapeCell(report.verdict)}** · ${md(report.projectName)} · ${report.filesScanned} ${report.mode === 'live' ? 'requests' : 'files'} checked`,
     '',
     ...(report.historyCut ? [`**${md(report.historyCut)}**`, ''] : []),
+    ...notReadMd(report),
     ...gradeLines(report),
     ...categoryTable(report),
     '',

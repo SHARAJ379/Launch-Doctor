@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **Not read means not passed.** Code in languages Launch Doctor does not read (Rust, Swift, Kotlin, Java, C#, shell scripts and others), folders that cannot be read, files over 1 MB, paths left out by `.launchdoctorignore` and files that disappear during the scan are now listed as "not checked" in the terminal, `--json` (new field `notRead`), `report.md`, `LAUNCH_FIXES.md`, the job summary, the pull request comment and the MCP tools. With anything on that list, no output says "all good" or "Nice work", and every passed line ends with "(only in the files that were read)". Go, Ruby and PHP files are read for keys and a few patterns, and are listed as only partly checked.
+- A folder where every file is ignored or unreadable no longer says there are no project files.
+
 ## [0.4.11] - 2026-12-08
 
 A small release about trust and safety. No new checks, and grades do not change.

@@ -28,6 +28,8 @@ export interface CoverageLimit {
 export interface CoverageReport {
   categories: CoverageCategory[];
   stack: string[];
+  /** What was not checked, and why. */
+  notRead?: Report['notRead'];
   /** Counters of the file walk; null for a report that has none (an older report). */
   files: (ScanCoverage & { nestedRepos: string[] }) | null;
   limits: CoverageLimit[];
@@ -62,6 +64,7 @@ export function coverageReport(report: Report, options: { offline?: boolean } = 
   return {
     categories,
     stack: report.stack,
+    ...(report.notRead ? { notRead: report.notRead } : {}),
     files: counters ? { ...counters, nestedRepos: report.nestedRepos ?? [] } : null,
     limits: [
       { name: 'files', limit: `${MAX_FILES.toLocaleString('en-US')} files`, hit: report.truncated },

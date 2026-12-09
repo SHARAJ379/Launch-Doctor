@@ -45,6 +45,7 @@ export function sanitizeReport(report: Report): Report {
   clean.projectName = neutralise(clean.projectName);
   clean.unknownIgnoreIds = clean.unknownIgnoreIds.map(neutralise);
   if (clean.nestedRepos) clean.nestedRepos = clean.nestedRepos.map(neutralise);
+  if (clean.notRead) clean.notRead = neutraliseDeep(clean.notRead);
   for (const c of clean.categories) {
     if (c.note) c.note = neutralise(c.note);
     c.passed = c.passed.map(neutralise);
