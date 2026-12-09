@@ -113,6 +113,8 @@ Inputs, SARIF code scanning and weekly monitoring: [docs/ci.md](docs/ci.md).
 - [Using it as a library](docs/library.md) (experimental)
 - [Roadmap](docs/roadmap.md), [architecture](docs/architecture.md) and the [MCP tools design](docs/mcp-tools.md)
 
+Want a guided launch checklist? Try [Launch Kit](https://github.com/SHARAJ379/Launch-Kit), free Claude Code skills that use Launch Doctor.
+
 ## Contributing
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) to set up the project and add checks. Everyone is expected to follow the [Code of Conduct](CODE_OF_CONDUCT.md).
