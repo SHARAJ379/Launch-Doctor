@@ -397,6 +397,63 @@ function writes(u: Unit, env: Env): boolean {
   return env.firebaseAdmin && FIREBASE_ADMIN_WRITE.test(code);
 }
 
+// ---------- destructive handlers and bulk lists ----------
+
+const JS_DESTROY = [
+  /\b(?:prisma|db|tx|ctx\.db|ctx\.prisma|database)\s*\.\s*[\w$]+\s*\.\s*(?:update|updateMany|delete|deleteMany)\s*\(/,
+  /\b(?:db|tx|database)\s*\.\s*(?:update|delete)\s*\(\s*[\w$.]+\s*\)/,
+  /\b(?!(?:Object|Array|Promise|Response|NextResponse|Error|Map|Set|URL|JSON|Math|Reflect|Symbol|Buffer|Date|String|Number|Intl|React)\.)[A-Z][\w$]*\.(?:updateOne|updateMany|deleteOne|deleteMany|findByIdAndUpdate|findByIdAndDelete|findByIdAndRemove|findOneAndUpdate|findOneAndDelete|findOneAndRemove|replaceOne|destroy)\s*\(/,
+  /\bsql\s*`\s*(?:update|delete)\b/i,
+  /\.(?:query|execute)\s*\(\s*["'`]\s*(?:update|delete)\b/i,
+  /\.collection\(\s*["'`][^"'`]+["'`]\s*\)\s*\.(?:updateOne|updateMany|deleteOne|deleteMany|replaceOne|findOneAndUpdate|findOneAndDelete)\s*\(/,
+];
+const SUPABASE_DESTROY = /\.from\(\s*["'`][\w.-]+["'`]\s*\)\s*\.(?:update|delete)\s*\(/;
+const FIREBASE_ADMIN_DESTROY = /\.(?:doc|collection)\([^)]*\)\s*\.(?:update|delete)\s*\(/;
+const PY_DESTROY =
+  /\b(?:db|session|self\.db|db\.session)\.delete\s*\(|\.delete\s*\(\s*\)|\.(?:update_one|update_many|delete_one|delete_many|replace_one)\s*\(|\.objects\.[^\n]{0,200}\.update\s*\(|\.table\(\s*["'][^"']+["']\s*\)\.(?:update|delete)\s*\(/;
+/** The record is picked by a secret only its owner has (an unsubscribe or confirmation link). */
+const TOKEN_FILTER =
+  /\bwhere\s*:\s*\{\s*\w*(?:[tT]oken|[sS]ecret|[cC]ode|[hH]ash)\b|\beq\(\s*(?:[\w$.]+\.|["'`])\w*(?:token|Token|secret|Secret)\b|\bfindOne\w*\(\s*\{\s*\w*(?:[tT]oken|[sS]ecret)\b/;
+
+/** Does this unit delete or overwrite stored records (not only add new ones)? */
+function destroys(u: Unit, env: Env): boolean {
+  if (!writes(u, env)) return false;
+  if (/^(?:DELETE|PUT|PATCH)$/.test(u.method)) return true;
+  // Only what this handler calls: another function of an imported module deleting something says nothing about it.
+  const code = ownCode(u);
+  if (u.kind === 'python') return PY_DESTROY.test(u.text);
+  if (JS_DESTROY.some((re) => re.test(code))) return true;
+  if (SUPABASE_DESTROY.test(code) && usesServiceRole(u)) return true;
+  return env.firebaseAdmin && FIREBASE_ADMIN_DESTROY.test(code);
+}
+
+/** Records about people: listing all of them to anyone is a leak. Products and posts are meant to be listed. */
+const PERSONAL_MODEL =
+  /^(?:app_?)?(?:users?|accounts?|customers?|subscribers?|subscriptions?|contacts?(?:_?(?:messages?|submissions?|requests?))?|messages?|orders?|payments?|invoices?|leads?|emails?|wait_?list\w*|submissions?|feedbacks?|inquir(?:y|ies)|enquir(?:y|ies)|sign_?ups?|members?|bookings?|reservations?|appointments?|patients?|applicants?|donations?)$/i;
+
+const BULK_READS = [
+  /\b(?:prisma|db|tx|ctx\.db|ctx\.prisma|database)\s*\.\s*([\w$]+)\s*\.\s*findMany\s*\(\s*(?!\{[^{}]{0,200}\bwhere\b)/g,
+  /\b([A-Z][\w$]*)\.(?:find|findAll)\s*\(\s*(?:\{\s*\}\s*)?\)/g,
+  /\.select\s*\([^()]{0,200}\)\s*\.from\(\s*([\w$]+)\s*\)(?!\s*\.(?:where|innerJoin|leftJoin))/g,
+  /\bselect\s+[\w*,. "]{1,200}\bfrom\s+["]?([\w]+)["]?(?![\w"])(?!\s+where)/gi,
+];
+const PY_BULK_READS = [
+  /\b([A-Z]\w*)\.objects\.(?:all|values|values_list)\s*\(/g,
+  /\.query\(\s*([A-Z]\w*)\s*\)\s*(?:\.(?:offset|limit)\([^()]{0,60}\)\s*)*\.all\s*\(/g,
+  /\bselect\(\s*([A-Z]\w*)\s*\)(?!\s*\.(?:where|filter|join))/g,
+];
+
+/** The records about people that this unit returns all of, or null. */
+function listsPeople(u: Unit): { model: string; index: number } | null {
+  if (u.method === 'DELETE' || u.method === 'PUT' || u.method === 'PATCH') return null;
+  for (const re of u.kind === 'python' ? PY_BULK_READS : BULK_READS) {
+    for (const m of u.text.matchAll(re)) {
+      if (PERSONAL_MODEL.test(m[1]!)) return { model: m[1]!, index: m.index };
+    }
+  }
+  return null;
+}
+
 // ---------- endpoints that are meant to be public ----------
 
 /**
@@ -454,15 +511,13 @@ const CAPABILITY_PARAM = /^(?:signed_\w+|\w*token|ping_key|api_key|secret|\w+_se
 const hasCapabilityParam = (params: string) =>
   params.split(',').some((p) => CAPABILITY_PARAM.test(p.split(/[:=]/)[0]!.trim()));
 
-function meantToBePublic(u: Unit): boolean {
-  if (
-    u.kind !== 'route' &&
-    (PUBLIC_FLOW_NAME.test(u.name) || (PUBLIC_FORM_NAME.test(u.name) && !managesRecords(u.name)))
-  )
-    return true;
+function meantToBePublic(u: Unit, env: Env): boolean {
+  // A public form takes a submission. One that deletes, overwrites or lists records is not a form.
+  const onlySubmits = (!destroys(u, env) || TOKEN_FILTER.test(u.text)) && !listsPeople(u);
+  const form = (text: string, re: RegExp) => onlySubmits && re.test(text) && !managesRecords(text);
+  if (u.kind !== 'route' && (PUBLIC_FLOW_NAME.test(u.name) || form(u.name, PUBLIC_FORM_NAME))) return true;
   if (u.kind === 'python' && hasCapabilityParam(u.params)) return true;
-  const publicPath = (path: string) =>
-    PUBLIC_FLOW_PATH.test(path) || (PUBLIC_FORM_PATH.test(path) && !managesRecords(path));
+  const publicPath = (path: string) => PUBLIC_FLOW_PATH.test(path) || form(path, PUBLIC_FORM_PATH);
   if (publicPath(u.urlPath ?? '')) return true;
   // A Next.js route file is one URL, so its path is the URL. Files holding many routes are judged route by route.
   if (u.kind === 'route' && publicPath(u.file.path)) return true;
@@ -680,6 +735,7 @@ export const accessCheck: Check = {
     'open-email-relay',
     'server-action-no-auth',
     'api-write-no-auth',
+    'api-list-no-auth',
     'missing-ownership-check',
     'user-metadata-role',
     'mass-assignment',
@@ -796,9 +852,14 @@ export const accessCheck: Check = {
 
     // 1. Server Actions that change data without asking who is calling.
     const actions = units.filter((u) => u.kind === 'action');
-    const openActions = hasAccounts
-      ? actions.filter((u) => !reportedAdmin.has(u) && writes(u, env) && !signsInCaller(u) && !meantToBePublic(u))
-      : [];
+    // Without any sign-in in the app, adding a record is how a public app works; deleting or overwriting is not.
+    const open = (u: Unit) =>
+      !reportedAdmin.has(u) &&
+      !signsInCaller(u) &&
+      !meantToBePublic(u, env) &&
+      (hasAccounts || (destroys(u, env) && !TOKEN_FILTER.test(u.text) && !comparesSecret(ownCode(u))));
+    const openActions = actions.filter((u) => writes(u, env) && open(u));
+    const noSignIn = 'We found no sign-in anywhere in your app';
     const middlewareOnly = openActions.length > 0 && middlewareCoversPages(ctx);
     if (middlewareOnly) {
       out.manual.push({
@@ -854,27 +915,23 @@ export const accessCheck: Check = {
     // 2. API routes that change data without asking who is calling.
     const apiUnits = units.filter((u) => u.kind !== 'action');
     const writeUnits = apiUnits.filter((u) => u.method !== 'GET' && u.method !== 'HEAD' && writes(u, env));
-    const openRoutes = hasAccounts
-      ? writeUnits.filter(
-          (u) =>
-            !reportedAdmin.has(u) &&
-            !signsInCaller(u) &&
-            !meantToBePublic(u) &&
-            !(u.kind === 'route' && middlewareCovers(ctx, u.urlPath)),
-        )
-      : [];
+    const openRoutes = writeUnits.filter((u) => open(u) && !(u.kind === 'route' && middlewareCovers(ctx, u.urlPath)));
     for (const u of openRoutes.slice(0, MAX_PER_ID)) {
       out.findings.push({
         id: 'api-write-no-auth',
         severity: 'warning',
         title: `Endpoint changes data without checking who is calling (${label(u)})`,
         why:
-          'Your app has user accounts, but this endpoint writes to the database without a sign-in check, so anyone who finds the URL can call it. ' +
+          (hasAccounts
+            ? 'Your app has user accounts, but this endpoint writes to the database without a sign-in check, so anyone who finds the URL can call it. '
+            : `${noSignIn}, and this endpoint deletes or changes stored data, so anyone who finds the URL can wipe or rewrite it. `) +
           "We looked in the handler, the helpers it imports and its middleware. If it is meant to be public, or something we couldn't see protects it, you can ignore this.",
         location: loc(u),
         fixPrompt:
           `The ${label(u)} handler in ${where(loc(u))} changes data in my database but doesn't check who is calling. Please:\n` +
-          `1. Reject callers who aren't signed in (HTTP 401) using the auth system my app already uses${authLib ? ` (${authLib})` : ''}, and use the result of the check, not just call it.\n` +
+          (hasAccounts
+            ? `1. Reject callers who aren't signed in (HTTP 401) using the auth system my app already uses${authLib ? ` (${authLib})` : ''}, and use the result of the check, not just call it.\n`
+            : '1. My app has no sign-in yet: add one (or, if only I use this, require a secret from an environment variable), and reject every other caller with HTTP 401.\n') +
           '2. If it changes an existing record, only allow it when the record belongs to the signed-in user (filter by the user id from the session).\n' +
           '3. Take the user id from the session, never from the request body or URL.\n' +
           'If this endpoint is meant to be public (a webhook, a contact form), tell me how it is protected instead (a signature check, a rate limit) and leave it.',
@@ -888,6 +945,45 @@ export const accessCheck: Check = {
     );
     if (hasAccounts && writeUnits.length && !openRoutes.length && !admins.length)
       out.passed.push('Endpoints that change data check who is calling');
+
+    // 2b. Endpoints that hand every user, subscriber or order to anyone.
+    // A Python function is only an endpoint here when a URL leads to it (not a helper that takes a request).
+    const urlFiles = ctx.files.filter((f) => /(^|\/)urls\.py$/.test(f.path)).map((f) => ctx.codeOf(f));
+    const routed = (u: Unit) =>
+      u.kind !== 'python' ||
+      u.urlPath !== null ||
+      urlFiles.some((code) => new RegExp(`\\b${escapeRe(u.name)}\\b`).test(code));
+    const lists = apiUnits
+      .filter(routed)
+      .map((u) => ({ u, found: listsPeople(u) }))
+      .filter((x): x is { u: Unit; found: { model: string; index: number } } => x.found !== null)
+      .filter(
+        ({ u }) =>
+          !reportedAdmin.has(u) &&
+          !openRoutes.includes(u) &&
+          !signsInCaller(u) &&
+          !u.adminOnly &&
+          !meantToBePublic(u, env) &&
+          !(u.kind === 'route' && middlewareCovers(ctx, u.urlPath)) &&
+          !comparesSecret(ownCode(u)),
+      );
+    for (const { u, found } of lists.slice(0, MAX_PER_ID)) {
+      const l = loc(u, found.index);
+      out.findings.push({
+        id: 'api-list-no-auth',
+        severity: 'warning',
+        title: `Anyone can list your ${found.model} records (${label(u)})`,
+        why: 'This endpoint returns every record, and we found no sign-in check, so anyone who finds the URL can download the names, emails or orders in it. If something we could not see protects it, you can ignore this.',
+        location: l,
+        fixPrompt: `The ${label(u)} handler in ${where(l)} returns every ${found.model} record to anyone. Please require a signed-in admin (HTTP 401 or 403 otherwise), or return only the signed-in user's own records, and only the fields the page needs.`,
+      });
+    }
+    noteCut(
+      out,
+      'api-list-no-auth',
+      MAX_PER_ID,
+      lists.map((x) => `${label(x.u)} (${x.u.file.path})`),
+    );
 
     // 3. Records looked up by an id from the request, with nothing tying them to the caller.
     let lookupsSeen = 0;

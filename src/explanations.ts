@@ -281,6 +281,13 @@ export const RULE_EXPLANATIONS: Record<string, RuleExplanation> = {
     howToFix: 'Read it only from the environment and fail at start-up when it is missing. Then use a new value.',
     falsePositiveHint: `A value used only for local development still ships with the code. ${IGNORE_HINT}`,
   },
+  'api-list-no-auth': {
+    title: 'Endpoint lists people to anyone',
+    whyItMatters: 'Every user, subscriber or order can be downloaded by anyone who finds the URL.',
+    howToConfirm: 'Open the URL in a private browser window, signed out, and see what comes back.',
+    howToFix: 'Require a signed-in admin, or return only the records of the person who is signed in.',
+    falsePositiveHint: `Middleware in another file, a gateway in front of the app, or records that are meant to be public can be flagged. ${IGNORE_HINT}`,
+  },
   'api-write-no-auth': {
     title: 'API route changes data without checking who calls it',
     whyItMatters: 'Anyone who finds the URL can call it with curl and change or delete data, no account needed.',
