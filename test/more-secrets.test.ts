@@ -31,18 +31,26 @@ test('a Gemini key written next to the client is critical', async () => {
   }
 });
 
-test('a Firebase web config and a browser Maps key are public by design', async () => {
+test('a Firebase web config and a browser Maps key are not a leak, but must be restricted', async () => {
   const firebase = `export const firebaseConfig = {\n  apiKey: '${GOOGLE}',\n  authDomain: 'x.firebaseapp.com',\n  projectId: 'x',\n};\n`;
-  assert.deepEqual(found(await secrets({ 'lib/firebase.ts': firebase })), []);
+  const restrict = (c: { manual: { id: string }[] }) => c.manual.some((m) => m.id === 'restrict-google-key');
+  const fb = await secrets({ 'lib/firebase.ts': firebase });
+  assert.deepEqual(found(fb), []);
+  assert.ok(restrict(fb), 'a checklist item says to restrict the key');
   const maps = `'use client';\nexport const MAPS_KEY = '${GOOGLE}';\n`;
-  assert.deepEqual(found(await secrets({ 'app/map.tsx': maps })), []);
+  const m1 = await secrets({ 'app/map.tsx': maps });
+  assert.deepEqual(found(m1), []);
+  assert.ok(restrict(m1));
   const django = `# demo key\nGOOGLE_MAP_API_KEY = "${GOOGLE}"\n`;
-  assert.deepEqual(found(await secrets({ 'settings/base.py': django })), []);
+  const m2 = await secrets({ 'settings/base.py': django });
+  assert.deepEqual(found(m2), []);
+  assert.ok(restrict(m2));
+  assert.ok(!restrict(await secrets({ 'lib/none.ts': 'export const x = 1;\n' })), 'no key, no checklist item');
 });
 
-test('another Google key in server code is a warning', async () => {
+test('another Google key in server code is critical', async () => {
   const c = await secrets({ 'server/translate.ts': `export const key = '${GOOGLE}';\n` });
-  assert.deepEqual(found(c), ['warning google-api-key']);
+  assert.deepEqual(found(c), ['critical google-api-key']);
 });
 
 for (const path of ['public/build/app.js', 'public/dist/assets/app.js', 'public/vendor/app.min.js']) {

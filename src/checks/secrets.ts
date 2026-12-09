@@ -263,7 +263,7 @@ const OTHER_GOOGLE_KEY: KeyPattern = {
   id: 'google-api-key',
   name: 'Google API key',
   re: /\bAIza[0-9A-Za-z_-]{35}(?![0-9A-Za-z_-])/g,
-  severity: 'warning',
+  severity: 'critical',
   envName: 'GOOGLE_API_KEY',
   rotate: 'Google Cloud → APIs & Services → Credentials',
 };
@@ -775,6 +775,7 @@ export const secretsCheck: Check = {
 
     // 1. Hard-coded API keys
     const seen = new Set<string>();
+    let publicGoogleKey = false;
     let hardcoded = 0;
     for (const p of KEY_PATTERNS) {
       for (const m of ctx.find(p.re, notRealEnv)) {
@@ -785,8 +786,11 @@ export const secretsCheck: Check = {
         if (p.id === 'google-api-key') {
           let use = googleKeyUse(m.file.content, m.index);
           if (use === 'unknown' && GEMINI_CODE.test(m.file.content)) use = 'ai';
-          // In the browser or the app, a Google key that is not for AI is normally restricted and meant to be there.
-          if (use === 'public' || (use === 'unknown' && ctx.isClient(m.file))) continue;
+          // A Maps or Firebase key in the browser is meant to be there: no leak, but it must be restricted (see below).
+          if (use === 'public' || (use === 'unknown' && ctx.isClient(m.file))) {
+            publicGoogleKey = true;
+            continue;
+          }
           if (use === 'unknown') kind = OTHER_GOOGLE_KEY;
         }
         const key = `${kind.id}|${m.file.path}`;
@@ -1104,6 +1108,14 @@ export const secretsCheck: Check = {
         exposed.map((f) => f.path),
       );
       if (!committed.length && !exposed.length) out.passed.push('.env files are kept out of git');
+    }
+
+    if (publicGoogleKey) {
+      out.manual.push({
+        id: 'restrict-google-key',
+        title: 'Restrict your Google Maps / Firebase key to your own domain',
+        how: 'This key is public by design, but unrestricted anyone can use it on their own site at your cost. In Google Cloud → APIs & Services → Credentials, set "Websites" (HTTP referrers) to your domain and limit it to the APIs you use.',
+      });
     }
 
     out.manual.push({
