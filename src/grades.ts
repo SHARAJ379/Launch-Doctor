@@ -85,8 +85,9 @@ export function loadGrades(root: string): GradeEntry[] {
 export function entryFor(report: Report, commit?: string): GradeEntry {
   return {
     date: report.generatedAt,
-    grade: report.grade,
-    score: report.score,
+    // Only a graded report is recorded.
+    grade: report.grade!,
+    score: report.score!,
     critical: report.counts.critical,
     warning: report.counts.warning,
     manual: report.counts.manual,

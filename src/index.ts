@@ -22,6 +22,7 @@ import {
 import { scanHistory } from './history.js';
 import { groupNotRead, NOT_ALL_READ_VERDICT, READ_ONLY_SUFFIX } from './not-read.js';
 import { ProjectContext, isCodeFile } from './project.js';
+import { unsupportedLanguage } from './prompt.js';
 import { sanitizeReport } from './sanitize.js';
 import type { CategoryResult, Check, CheckOutput, Finding, Options, Report } from './types.js';
 import { plural } from './util.js';
@@ -81,6 +82,11 @@ export function partialVerdict(files: number): string {
   return files
     ? `Only ${plural(files, 'changed file')} checked: this is not a grade for the whole project`
     : 'No changed files to check: this is not a grade for the whole project';
+}
+
+/** The verdict of a project in a language that is not read. */
+function otherLanguageVerdict(found: { language: string; marker: string }): string {
+  return `Not graded: this looks like a ${found.language} project (${found.marker}), and the checks are written for JavaScript, TypeScript and Python apps`;
 }
 
 export async function runDoctor(root: string, options: Options = {}): Promise<Report> {
@@ -203,15 +209,19 @@ export async function runDoctor(root: string, options: Options = {}): Promise<Re
     !options.only?.length &&
     !categories.some((c) => c.findings.length) &&
     ctx.files.filter(isCodeFile).length < 3;
-  if (tooLittle) {
+  ctx.noteVanished();
+  // A project in a language whose code is not read: a grade would be about the few other files in it.
+  const otherLanguage = options.onlyFiles ? null : unsupportedLanguage(ctx.root, { stack: ctx.stack(), categories });
+  if (tooLittle || otherLanguage) {
     for (const c of categories) {
       if (!c.applicable) continue;
       c.notChecked = true;
       c.score = null;
       c.grade = null;
+      // Nothing passes in a project whose code was not read.
+      if (otherLanguage || ctx.notRead.some((n) => n.reason === 'language')) c.passed = [];
     }
   }
-  ctx.noteVanished();
   // A report on some files only lists what it could not read among those files.
   const notRead = groupNotRead(only ? ctx.notRead.filter((n) => only.has(n.path)) : ctx.notRead);
   // No "passed" line may read as a statement about code that was not read.
@@ -244,13 +254,23 @@ export async function runDoctor(root: string, options: Options = {}): Promise<Re
     ...(options.reportSilenced ? { silenced: silencedRefs } : {}),
     ...(options.onlyFiles ? { partial: { files: options.onlyFiles } } : {}),
     ...summary,
-    ...(ungraded ? { ungraded: true as const, verdict: TOO_LITTLE_VERDICT } : {}),
+    ...(ungraded
+      ? {
+          ungraded: true as const,
+          grade: null,
+          score: null,
+          verdict: otherLanguage ? otherLanguageVerdict(otherLanguage) : TOO_LITTLE_VERDICT,
+        }
+      : {}),
+    ...(ungraded && otherLanguage ? { otherLanguage } : {}),
     // A scan of only some files grades those files, not the project, so its verdict never reads as the project's.
     ...(options.onlyFiles ? { verdict: partialVerdict(options.onlyFiles.length) } : {}),
-    grades: {
-      security: groupGrade(categories, GRADE_GROUPS.security),
-      launch: groupGrade(categories, GRADE_GROUPS.launch),
-    },
+    grades: ungraded
+      ? { security: { score: null, grade: null }, launch: { score: null, grade: null } }
+      : {
+          security: groupGrade(categories, GRADE_GROUPS.security),
+          launch: groupGrade(categories, GRADE_GROUPS.launch),
+        },
     categories,
     generatedAt: new Date().toISOString(),
   };

@@ -28,8 +28,13 @@ export const CLEAN_VERDICT = 'Nice work: no problems found in what this scan che
 /** The verdict for a folder with next to no code: finding nothing there means nothing. */
 export const TOO_LITTLE_VERDICT = 'Too little code here to judge: finding no problems does not mean the app is ready';
 
+/** "B (82/100)", or "not graded" when there is no grade. */
+export const gradeAndScore = (state: { grade: string | null; score: number | null }): string =>
+  state.grade === null || state.score === null ? 'not graded' : `${state.grade} (${state.score}/100)`;
+
 /** The overall grade as shown: "-" when the scan had too little to grade. */
-export const gradeText = (report: Pick<Report, 'grade' | 'ungraded'>): string => (report.ungraded ? '-' : report.grade);
+export const gradeText = (report: Pick<Report, 'grade' | 'ungraded'>): string =>
+  report.ungraded ? '-' : (report.grade ?? '-');
 
 /**
  * The verdict with warnings and no critical issue. An A needs every warning fixed, so that is the number. `grades`

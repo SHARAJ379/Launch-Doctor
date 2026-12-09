@@ -11,6 +11,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Not read means not passed.** Code in languages Launch Doctor does not read (Rust, Swift, Kotlin, Java, C#, shell scripts and others), folders that cannot be read, files over 1 MB, paths left out by `.launchdoctorignore` and files that disappear during the scan are now listed as "not checked" in the terminal, `--json` (new field `notRead`), `report.md`, `LAUNCH_FIXES.md`, the job summary, the pull request comment and the MCP tools. With anything on that list, no output says "all good" or "Nice work", and every passed line ends with "(only in the files that were read)". Go, Ruby and PHP files are read for keys and a few patterns, and are listed as only partly checked.
 - A folder where every file is ignored or unreadable no longer says there are no project files.
+- **No grade means no grade everywhere.** A project in a language that is not read (Rust, for example), or with next to no code, showed "can't grade" in the terminal while `--json` said `"grade": "A"` and MCP said `A (100/100)`. Now `grade` and `score` are `null` in `--json` and MCP (with `ungraded: true` and, for another language, `otherLanguage`), and the Action's `score` output is empty. A script that reads `grade` must allow for `null`.
+- The MCP `coverage` tool says `not_checked`, not `ran`, for a category in which nothing could be verified.
 
 ## [0.4.11] - 2026-12-08
 

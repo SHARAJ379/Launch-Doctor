@@ -356,8 +356,8 @@ test('a project in a language the checks do not read gets an explanation, not a 
   assert.match(res.stdout, /This looks like a Rust project \(Cargo\.toml\)/);
   assert.match(res.stdout, /npx launch-doctor scan https:\/\/your-site\.com/);
   assert.doesNotMatch(res.stdout, /Security|NOT READY|Almost ready|Getting there|Nice work/);
-  // --json and --ci still grade it as before.
-  assert.ok(JSON.parse(run([dir, '--json']).stdout).grade);
+  // --json agrees with the terminal: there is no grade.
+  assert.equal(JSON.parse(run([dir, '--json']).stdout).grade, null);
   // With something to fix (a leaked key), the report is shown as usual.
   const leaky = makeProject({
     'Cargo.toml': '[package]\nname = "tool"\n',

@@ -177,8 +177,12 @@ export interface Report {
    * covers those files only, not the whole project.
    */
   partial?: { files: string[] };
-  score: number;
-  grade: Grade;
+  /** Null when the scan has no grade (see `ungraded`). */
+  score: number | null;
+  /** Null when the scan has no grade (see `ungraded`). */
+  grade: Grade | null;
+  /** A project in a language whose code the checks do not read, which is why it is ungraded. */
+  otherLanguage?: { language: string; marker: string };
   /** Security and Launch readiness grades, shown in the terminal report. Absent for a live site scan. */
   grades?: { security: GroupGrade; launch: GroupGrade };
   verdict: string;

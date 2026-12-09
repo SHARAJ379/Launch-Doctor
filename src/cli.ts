@@ -52,7 +52,7 @@ import { runLiveScan } from './live.js';
 import { runMcpServer } from './mcp.js';
 import { assertConfigRef, findGitRoot } from './project.js';
 import { nothingReadMessage } from './not-read.js';
-import { copyToClipboard, separateProjects, separateProjectsNote, unsupportedLanguage } from './prompt.js';
+import { copyToClipboard, separateProjects, separateProjectsNote } from './prompt.js';
 import { bold, dim, renderReport, wrap } from './report.js';
 import { REPORT_FILE, renderReportMd } from './report-md.js';
 import { writeInside, writeRegularFile } from './safe-fs.js';
@@ -629,7 +629,7 @@ function writeStepOutputs(report: Report): void {
   if (!file) return;
   const lines = [
     `grade=${gradeText(report)}`,
-    `score=${report.score}`,
+    `score=${report.score ?? ''}`,
     `critical=${report.counts.critical}`,
     `warnings=${report.counts.warning}`,
   ];
@@ -947,9 +947,7 @@ async function main(): Promise<void> {
 
   // A project in a language the checks don't read gets an explanation instead of a meaningless grade.
   const otherLanguage =
-    short && !args.updateBaseline && !args.record && !args.sarif && !args.out
-      ? unsupportedLanguage(root, report)
-      : null;
+    short && !args.updateBaseline && !args.record && !args.sarif && !args.out ? report.otherLanguage : null;
   if (otherLanguage) {
     process.stdout.write(renderOtherLanguage(report, otherLanguage));
     return;
