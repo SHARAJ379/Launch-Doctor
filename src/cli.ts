@@ -288,6 +288,11 @@ function categoriesArg(flag: string, input: string): string[] {
   return ids;
 }
 
+/** The `--only`/`--skip` a scan used, to repeat after `prompt <n>` so the number means the same finding. */
+function scopeFlags(only?: string[], skip?: string[]): string {
+  return `${only ? ` --only ${only.join(',')}` : ''}${skip ? ` --skip ${skip.join(',')}` : ''}`;
+}
+
 function depthArg(input: string): number {
   const n = Number(input);
   if (!Number.isInteger(n) || n < 1)
@@ -695,6 +700,7 @@ const PROMPT_HELP = `
 
   ${bold('Options')}
     --copy                Copy the prompt to the clipboard (clip, pbcopy, wl-copy or xclip)
+    --only <ids>, --skip <ids>  Use the same categories as the scan that printed the number
     --demo                Use the built-in sample app
     --offline             Skip network checks (email DNS)
     --domain <domain>     Domain you send email from
@@ -717,13 +723,22 @@ async function prompt(argv: string[]): Promise<void> {
   let demo = false;
   let offline = false;
   let domain: string | undefined;
+  let only: string[] | undefined;
+  let skip: string[] | undefined;
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i]!;
     if (a === '-h' || a === '--help') {
       process.stdout.write(PROMPT_HELP);
       return;
     }
-    if (a === '--copy') copy = true;
+    if (a === '--only' || a === '--skip') {
+      const v = argv[++i];
+      if (!v || v.startsWith('--')) fail(`${a} needs a value`);
+      if (a === '--only') only = categoriesArg(a, v!);
+      else skip = categoriesArg(a, v!);
+    } else if (a.startsWith('--only=')) only = categoriesArg('--only', a.slice(7));
+    else if (a.startsWith('--skip=')) skip = categoriesArg('--skip', a.slice(7));
+    else if (a === '--copy') copy = true;
     else if (a === '--demo') demo = true;
     else if (a === '--offline') offline = true;
     else if (a === '--domain') {
@@ -744,7 +759,7 @@ async function prompt(argv: string[]): Promise<void> {
   if (n === undefined) fail('prompt needs a number, for example: npx launch-doctor prompt 1 --copy');
   if (demo && folder) fail('--demo uses a built-in sample app, so leave out the folder');
 
-  const request = (root: string) => scanProject({ root, offline: demo || offline, domain });
+  const request = (root: string) => scanProject({ root, offline: demo || offline, domain, only, skip });
   const report = demo ? await withDemo(request) : await request(core(() => projectRoot(folder ?? '.')));
   if (report.filesScanned === 0) fail(noProjectFiles(report));
   // The numbers prompt <n> accepts: every finding in report order, baseline ones included (counts already include them).
@@ -778,17 +793,26 @@ async function explain(argv: string[]): Promise<void> {
   let demo = false;
   let offline = false;
   let domain: string | undefined;
+  let only: string[] | undefined;
+  let skip: string[] | undefined;
   const rest: string[] = [];
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i]!;
-    if (a === '--demo') demo = true;
+    if (a === '--only' || a === '--skip') {
+      const v = argv[++i];
+      if (!v || v.startsWith('--')) fail(`${a} needs a value`);
+      if (a === '--only') only = categoriesArg(a, v!);
+      else skip = categoriesArg(a, v!);
+    } else if (a.startsWith('--only=')) only = categoriesArg('--only', a.slice(7));
+    else if (a.startsWith('--skip=')) skip = categoriesArg('--skip', a.slice(7));
+    else if (a === '--demo') demo = true;
     else if (a === '--offline') offline = true;
     else if (a === '--domain') {
       const v = argv[++i];
       if (!v || v.startsWith('--')) fail('--domain needs a value');
       domain = cleanDomain(v!);
     } else if (a.startsWith('--domain=')) domain = cleanDomain(a.slice(9));
-    else if (a.startsWith('-')) fail(`explain only takes --demo, --offline and --domain (got ${a})`);
+    else if (a.startsWith('-')) fail(`explain only takes --demo, --offline, --domain, --only and --skip (got ${a})`);
     else rest.push(a);
   }
   const [key, folder, more] = rest;
@@ -796,7 +820,7 @@ async function explain(argv: string[]): Promise<void> {
     fail('explain needs one finding: a number from the report or its id, for example: launch-doctor explain 1');
   if (demo && folder) fail('--demo uses a built-in sample app, so leave out the folder');
   // The same scan as the report and `prompt` (with the email DNS check unless --offline), so n is the same finding.
-  const request = (root: string) => scanProject({ root, offline: demo || offline, domain });
+  const request = (root: string) => scanProject({ root, offline: demo || offline, domain, only, skip });
   const report = demo ? await withDemo(request) : await request(core(() => projectRoot(folder ?? '.')));
   if (report.filesScanned === 0) fail(noProjectFiles(report));
   const finding = findFinding(report, key!);
@@ -820,7 +844,7 @@ async function explain(argv: string[]): Promise<void> {
     ...(d.rotate ? ['', `  ${bold('Rotate the key first:')} ${d.rotate}`] : []),
     ...(d.usage ? [`  ${bold('Check whether someone used it:')} ${d.usage}`] : []),
     '',
-    `  ${dim(`The fix prompt: npx launch-doctor prompt ${d.number}${demo ? ' --demo' : folder ? ` ${shellArg(folder)}` : ''} --copy`)}`,
+    `  ${dim(`The fix prompt: npx launch-doctor prompt ${d.number}${demo ? ' --demo' : folder ? ` ${shellArg(folder)}` : ''}${scopeFlags(only, skip)} --copy`)}`,
     '',
   ];
   process.stdout.write(`${out.join('\n')}\n`);
@@ -990,7 +1014,13 @@ async function main(): Promise<void> {
     const path = join(root, REPORT_FILE);
     try {
       // Never through a .launchdoctor that is a link to another folder: writeInside refuses one.
-      writeInside(root, REPORT_FILE, renderReportMd(report, { target: args.path ? ` ${shellArg(args.path)}` : '' }));
+      writeInside(
+        root,
+        REPORT_FILE,
+        renderReportMd(report, {
+          target: `${args.path ? ` ${shellArg(args.path)}` : ''}${scopeFlags(args.only, args.skip)}`,
+        }),
+      );
       const rel = relative(process.cwd(), path);
       reportFile = rel && !rel.startsWith('..') ? rel.replace(/\\/g, '/') : path;
     } catch (err) {
@@ -1047,7 +1077,7 @@ async function main(): Promise<void> {
       env: process.env,
     });
     const lastRecorded = last && describeEntry(last);
-    const target = args.demo ? ' --demo' : args.path ? ` ${shellArg(args.path)}` : '';
+    const target = `${args.demo ? ' --demo' : args.path ? ` ${shellArg(args.path)}` : ''}${scopeFlags(args.only, args.skip)}`;
     process.stdout.write(
       short
         ? renderShortReport(report, { fixFile, reportFile, lastRecorded, banner: showBanner, target, demo: args.demo })

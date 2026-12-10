@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **`prompt <n>` and `explain <n>` mean the same finding as the report after `--only` or `--skip`.** After `--only legal`, `prompt 1` numbered the whole scan and printed the Stripe key prompt while the report's number 1 was the privacy policy. Both commands now take `--only` and `--skip`, and every `prompt n` line in the short report, `report.md` and `explain` repeats the flags the scan used.
 - **A URL scan of a page that did not load is not graded.** A home page that answered 404, 401 or 403 was scanned and could score an A. Now the scan stops and says `answered 404 instead of a page, so nothing was checked`. A redirect loop and a server that does not answer in time have their own messages instead of "couldn't reach".
 - **Google and Gemini keys are found** (new rule `google-api-key`): an `AIza...` key used for Gemini is critical, and one used elsewhere in server code is a warning. Firebase web config and browser Maps keys, which are public by design, are not reported.
 - **Built files under `public/` are searched for keys.** A key in `public/build/app.js`, `public/dist/` or a `.min.js` there was served to every visitor and passed. Only keys are searched in them.
