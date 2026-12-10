@@ -17,25 +17,26 @@ import {
   withDemo,
 } from './core.js';
 import { removeOnSignal } from './demo.js';
+import { doctorLines, renderDoctor } from './doctor.js';
 import { orderedFindings, renderFixes } from './fixes.js';
 import { git } from './git.js';
 import { explainGitHubError, postPrFeedback, prContextFromEnv } from './github.js';
 import { failingFindings, gradeText } from './grade.js';
 import {
   BADGE_FILE,
+  DAMAGED_GRADES_FILE,
   describeEntry,
   entryFor,
   GRADES_FILE,
-  headCommit,
   gradesFileDamaged,
-  DAMAGED_GRADES_FILE,
+  headCommit,
   loadGrades,
   recordGrade,
   renderGradeTable,
 } from './grades.js';
 import { DEFAULT_HISTORY_DEPTH } from './history.js';
 import { type HookKind, runHook } from './hook.js';
-import { pinnedPackage, setupHooks, upgradeHooks, PRE_COMMIT_EXIT_CODE } from './hooks-setup.js';
+import { PRE_COMMIT_EXIT_CODE, pinnedPackage, setupHooks, upgradeHooks } from './hooks-setup.js';
 import { CATEGORY_IDS, categoriesLeft } from './index.js';
 import {
   badgeUrl,
@@ -52,8 +53,8 @@ import {
 } from './init.js';
 import { runLiveScan } from './live.js';
 import { runMcpServer } from './mcp.js';
-import { assertConfigRef, findGitRoot } from './project.js';
 import { nothingReadMessage } from './not-read.js';
+import { assertConfigRef, findGitRoot } from './project.js';
 import { copyToClipboard, separateProjects, separateProjectsNote } from './prompt.js';
 import { bold, dim, renderReport, wrap } from './report.js';
 import { REPORT_FILE, renderReportMd } from './report-md.js';
@@ -76,6 +77,7 @@ const HELP = `
     npx launch-doctor init --monitor    Add a GitHub Actions workflow that re-checks the project every week
     npx launch-doctor init --mcp        Print the setup for Claude Code, Cursor and Claude Desktop (changes nothing)
     npx launch-doctor grades [folder]   Show the grades saved with --record
+    npx launch-doctor doctor [folder]   Check that Launch Doctor works in this folder (reads only, writes nothing)
     npx launch-doctor explain <n> [folder]
                                         What finding n means: why it matters, how to confirm and fix it
     npx launch-doctor prompt <n> [folder] [--copy]
@@ -454,6 +456,24 @@ function upgradeHooksCommand(root: string): void {
   if (!result.changed.length && !result.current.length && !result.unpinned.length) {
     out(`  ${dim(`No launch-doctor hooks found. Set them up with: npx "${pinnedPackage()}" init --hooks`)}`);
   }
+}
+
+/** `launch-doctor doctor [folder]`: is Launch Doctor working in this folder? Read only. */
+async function doctor(argv: string[]): Promise<void> {
+  if (argv.includes('-h') || argv.includes('--help')) {
+    process.stdout.write(
+      '\n  launch-doctor doctor [folder]  Check that Launch Doctor works in this folder. It only reads: nothing is written.\n\n',
+    );
+    return;
+  }
+  const extra = argv.filter((a) => a.startsWith('-'));
+  if (extra.length) fail(`doctor takes only a folder (got ${extra.join(' ')})`);
+  if (argv.length > 1) fail('doctor takes at most one folder');
+  const root = core(() => projectRoot(argv[0] ?? '.'));
+  const report = await scanProject({ root, offline: true, baseline: false });
+  const lines = doctorLines(root, report);
+  process.stdout.write(renderDoctor(lines));
+  if (lines.some((l) => l.level === 'problem')) process.exitCode = 1;
 }
 
 /** `launch-doctor grades [folder] [--json]`: the grades saved with --record, newest first. */
@@ -889,6 +909,7 @@ async function main(): Promise<void> {
   if (process.argv[2] === 'mcp') return mcp(process.argv.slice(3));
   if (process.argv[2] === 'hook') return hook(process.argv.slice(3));
   if (process.argv[2] === 'grades') return grades(process.argv.slice(3));
+  if (process.argv[2] === 'doctor') return doctor(process.argv.slice(3));
   if (process.argv[2] === 'prompt') return prompt(process.argv.slice(3));
   if (process.argv[2] === 'explain') return explain(process.argv.slice(3));
   const args = parseArgs(process.argv.slice(2));

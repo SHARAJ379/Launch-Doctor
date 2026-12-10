@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **New command `launch-doctor doctor [folder]`**: a read-only check that Launch Doctor works in a folder. It lists the Node version, how many files were read, what was not checked, damaged `package.json`, baseline and grades files, whether `LAUNCH_FIXES.md` is committed, and which hooks are installed. It writes nothing, uses no network and exits `1` when it finds a problem.
+
 ### Fixed
 
 - **Plain messages for files that cannot be saved, and exit code 2 when a file you asked for is missing.** `--out` or `--sarif` into a folder that does not exist now says `the folder ... does not exist. Create it first.` (no `ENOENT` or `.tmp` name), a permission error says to use `--no-file` or `--out`, and `--out .` says it is a folder. `--out` failing used to exit 0; it exits 2 like `--sarif`. `prompt -1` says prompt numbers start at 1, and `launch-doctor version` or `help` says `Did you mean --version?`.

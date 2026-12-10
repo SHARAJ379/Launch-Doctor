@@ -15,6 +15,7 @@ Part of the [Launch Doctor](../README.md) documentation.
 | `npx launch-doctor --ci` | Exit with code 1 on critical problems, for CI |
 | `npx launch-doctor scan <url>` | Check your deployed site from the outside |
 | `npx launch-doctor init` | Create `.launchdoctorignore` and a GitHub Actions workflow |
+| `npx launch-doctor doctor` | Check that Launch Doctor works in this folder: Node version, files read, damaged files, hooks, whether `LAUNCH_FIXES.md` could be committed. It only reads and writes nothing. Exit code `1` when it finds a problem |
 | `npx launch-doctor init --mcp` | Print the setup for Claude Code, Cursor and Claude Desktop |
 | `npx launch-doctor init --hooks` | Add checks for Claude Code edits, finished Cursor runs and commits (`--upgrade` moves them to a new version) |
 
@@ -69,6 +70,7 @@ npx launch-doctor hook <claude|cursor>
 | `init --monitor` | `.` | Create `.github/workflows/launch-doctor-monitor.yml`, which re-checks the project every week (see [Scheduled monitoring](ci.md#scheduled-monitoring)). Never overwrites |
 | `explain <n> [folder]` | `.` | What finding n (a number from the report, or its id) means: why it matters, how to confirm it, how to fix it and when it is a false alarm. It scans exactly like the report and `prompt` do (so n is the same finding there; `--offline` and `--domain` work as for a scan). `--demo` for the sample app |
 | `prompt <n> [folder]` | `.` | Print fix prompt n: the numbers in the report and in `LAUNCH_FIXES.md`. Add `--copy` to put it on the clipboard, `--demo` for the sample app |
+| `doctor [folder]` | `.` | Read-only setup check (see above) |
 | `grades [folder]` | `.` | Show the grades saved with `--record`, newest first (`--json` for the raw list) |
 | `hook <claude|cursor>` | | What the Claude Code and Cursor hooks run. Reads the tool's JSON from stdin; you don't run it yourself |
 | `scan <url>` | | Check your deployed site from the outside (see [Live site scan](live-scan.md)) |
@@ -84,7 +86,7 @@ Category ids for `--only` and `--skip`: `secrets`, `database`, `access`, `paymen
 | Code | Meaning |
 |---|---|
 | `0` | The scan finished (and with `--ci`, no findings at or above `--fail-on`) |
-| `1` | `--ci` was given and there are findings at or above `--fail-on` (baseline findings excluded); also when Node.js is older than 22 |
+| `1` | `--ci` was given and there are findings at or above `--fail-on` (baseline findings excluded); also when Node.js is older than 22, and when `doctor` finds a problem |
 | `42` | The same, with `--pre-commit` added (the git hook uses this) |
 | `2` | Usage error (unknown flag, invalid argument, folder not found, no project files in the folder), a file you asked for with `--out` or `--sarif` that could not be written, or a crash. The default `LAUNCH_FIXES.md` and `--report` failing to save only print a note and keeps the code at `0` |
 
