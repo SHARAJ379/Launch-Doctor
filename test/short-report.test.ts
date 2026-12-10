@@ -72,10 +72,11 @@ function readNumbers(text: string) {
     securityCritical: n(security, /(\d+) critical/),
     securityWarnings: n(security, /(\d+) warnings?/),
     launchCritical: n(launch, /(\d+) critical/),
-    launchPolish: n(launch, /(\d+) polish items?/),
+    launchPolish: n(launch, /(\d+) warnings?/),
     alsoCritical: n(also, /(\d+) more critical/),
+    // The Also line has one warnings count (security and launch warnings together).
     alsoWarnings: n(also, /(\d+) warnings?/),
-    alsoPolish: n(also, /(\d+) polish items?/),
+    alsoPolish: 0,
     alsoManual: n(also, /(\d+) to check yourself/),
     shown: [...text.matchAll(/^ {2}\d+\. /gm)].length,
   };
@@ -143,7 +144,10 @@ test('FIX THESE FIRST shows criticals first, numbered like LAUNCH_FIXES.md', asy
   );
   const fixes = renderFixes(report);
   for (const { finding, n } of top) {
-    assert.ok(fixes.includes(`### ${n}. ${md(finding.title)}`), `LAUNCH_FIXES.md has prompt ${n} for ${finding.id}`);
+    assert.ok(
+      fixes.includes(`### ${n}. ${md(finding.display?.title ?? finding.title)}`),
+      `LAUNCH_FIXES.md has prompt ${n} for ${finding.id}`,
+    );
     assert.equal(promptFor(report, n), finding);
   }
 });

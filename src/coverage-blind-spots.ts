@@ -42,6 +42,12 @@ export const BLIND_SPOTS: BlindSpot[] = [
     applies: (c) => c.report.partial !== undefined,
   },
   {
+    id: 'webhook-other-file',
+    text: 'A webhook route whose own file never mentions Stripe is not flagged as an unverified Stripe webhook, because the route path alone does not say whose it is.',
+    readme: 'A webhook route whose own file never mentions Stripe is not flagged',
+    applies: (c) => c.ran.has('payments'),
+  },
+  {
     id: 'production-settings',
     text: 'Production environment variables (Vercel, Netlify, Render and others) are invisible, so a wrong key, a malformed URL or a bad model name in production is not caught.',
     readme: 'Production environment variables (Vercel, Netlify, Render and others) are invisible',

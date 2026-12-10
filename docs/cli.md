@@ -116,7 +116,7 @@ This is the short report `npx launch-doctor --demo` prints in an 80-column termi
   NOT READY TO LAUNCH: 6 critical problems
 
   Security basics   F   6 critical · 3 warnings
-  Launch readiness  D   13 polish items
+  Launch readiness  D   13 warnings
 
   FIX THESE FIRST
 
@@ -131,7 +131,7 @@ This is the short report `npx launch-doctor --demo` prints in an 80-column termi
   3. Anyone can read, change or delete every row in the profiles table
      supabase/migrations/20260101000000_init.sql:1  Row Level Security is off
 
-  Also: 3 more critical · 3 warnings · 13 polish items · 14 to check yourself
+  Also: 3 more critical · 3 warnings · 13 warnings · 14 to check yourself
 
   Next
     npx launch-doctor prompt 1 --demo --copy   copy the fix prompt for 1

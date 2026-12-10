@@ -13,6 +13,7 @@ Launch Doctor 0.0.0, 2026-01-01. Not ready to launch: fix 6 critical issues firs
 
 ## What it cannot see
 
+- A webhook route whose own file never mentions Stripe is not flagged as an unverified Stripe webhook, because the route path alone does not say whose it is.
 - Production environment variables \(Vercel, Netlify, Render and others\) are invisible, so a wrong key, a malformed URL or a bad model name in production is not caught.
 - Settings made in the Supabase, Firebase or Stripe dashboards are invisible. Tables created in the Supabase dashboard cannot be checked for Row Level Security from the code, so you only get a reminder.
 - It does not run your app, call your API or read your logs, so errors that only happen at runtime are not found.
