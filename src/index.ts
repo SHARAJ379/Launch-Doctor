@@ -1,3 +1,4 @@
+import { DEPENDENCY_IDS, dependencyCheck } from './deps-online.js';
 import { existsSync, statSync } from 'node:fs';
 import { resolve } from 'node:path';
 import {
@@ -204,6 +205,31 @@ export async function runDoctor(root: string, options: Options = {}): Promise<Re
     });
   }
 
+  // Opt-in (--online): the only check that sends anything about the project. Not for a partial report.
+  if (options.online && !options.only && !options.onlyFiles && !options.skip?.includes('dependencies')) {
+    await options.checkpoint?.();
+    options.onProgress?.('Dependencies');
+    let out: CheckOutput;
+    try {
+      out = await dependencyCheck(ctx, options.onlineFetch);
+    } catch (err) {
+      out = notRun(`This check crashed: ${(err as Error).message}`);
+    }
+    const failed = out.manual.some((m) => m.id === 'dependencies-not-checked');
+    if (ctx.ignoredIds.size) out = { ...out, findings: out.findings.filter((f) => !ctx.ignoredIds.has(f.id)) };
+    const unchecked = out.applicable && (failed || (!out.findings.length && !out.passed.length));
+    const score = out.applicable && !unchecked ? scoreCategory(out) : null;
+    categories.push({
+      ...out,
+      id: 'dependencies',
+      name: 'Dependencies',
+      weight: 2,
+      score,
+      grade: score === null ? null : toGrade(score),
+      ...(unchecked ? { notChecked: true as const } : {}),
+    });
+  }
+
   for (const c of categories) for (const f of c.findings) f.fingerprint = fingerprint(ctx, f);
   assignRefs(
     categories.flatMap((c) => c.findings),
@@ -245,7 +271,7 @@ export async function runDoctor(root: string, options: Options = {}): Promise<Re
   const summary = overall(categories);
   if (notRead.length && summary.verdict === CLEAN_VERDICT) summary.verdict = NOT_ALL_READ_VERDICT;
   const ungraded = !options.onlyFiles && !categories.some((c) => c.score !== null) && !summary.counts.critical;
-  const knownIds = new Set(CHECKS.flatMap((c) => c.ids));
+  const knownIds = new Set([...CHECKS.flatMap((c) => c.ids), ...DEPENDENCY_IDS]);
   const unknownIgnoreIds = [...ctx.ignoredIds].filter((id) => !knownIds.has(id)).sort();
   const report: Report = {
     tool: 'launch-doctor',

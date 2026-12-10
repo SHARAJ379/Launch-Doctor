@@ -80,7 +80,7 @@ export const BLIND_SPOTS: BlindSpot[] = [
   },
   {
     id: 'dependencies',
-    text: 'It does not check your dependencies for known vulnerabilities: use npm audit, pip-audit or Dependabot.',
+    text: 'Unless you run --online, which covers only npm packages the code imports, it does not check your dependencies for known vulnerabilities: use npm audit, pip-audit or Dependabot.',
     readme: "It doesn't check your dependencies for known vulnerabilities",
     gradeNote: 'vulnerable dependencies',
     applies: always,

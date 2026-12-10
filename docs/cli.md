@@ -43,6 +43,7 @@ npx launch-doctor hook <claude|cursor>
 | `--sarif <file>` | off | Also write a SARIF 2.1.0 file for GitHub code scanning |
 | `--pr-comment` | off | On a GitHub pull request, post a summary comment and inline fix prompts (see [Pull request comments](ci.md#pull-request-comments)) |
 | `--offline` | off | Skip network checks (email DNS) |
+| `--online` | off | Also check the npm packages your code imports against OSV.dev for known vulnerabilities, and flag dependencies that do not exist on npm. Sends package names and versions, nothing else. Not with `--offline`, `--only`, `--skip`, `--demo`, `--changed` or `--staged`. If the network fails, the report says the check was not done |
 | `--ci` | off | Exit with code 1 on findings at or above `--fail-on` (no fix file unless `--out`) |
 | `--fail-on <level>` | `critical` | With `--ci`, the lowest severity that fails: `critical` or `warning` |
 | `--only <ids>` | all | Run only these categories (comma-separated) |

@@ -93,6 +93,7 @@ const HELP = `
     --sarif <file>        Also write a SARIF 2.1.0 file (for GitHub code scanning)
     --pr-comment          On a GitHub pull request, post a summary comment and inline fix prompts
     --offline             Skip network checks (email DNS)
+    --online              Also check dependencies against OSV.dev and npm (sends package names and versions)
     --ci                  Exit with code 1 on findings at or above --fail-on (no fix file unless --out)
     --fail-on <level>     With --ci, the lowest severity that fails: critical (default) or warning
     --only <ids>          Run only these categories (comma-separated)
@@ -146,6 +147,7 @@ interface Args {
   writeFile: boolean;
   json: boolean;
   offline: boolean;
+  online: boolean;
   ci: boolean;
   preCommit: boolean;
   failOn: Severity;
@@ -180,6 +182,7 @@ function parseArgs(argv: string[]): Args {
     writeFile: true,
     json: false,
     offline: false,
+    online: false,
     ci: false,
     preCommit: false,
     failOn: 'critical',
@@ -216,6 +219,7 @@ function parseArgs(argv: string[]): Args {
     else if (a === '-v' || a === '--version') args.version = true;
     else if (a === '--json') args.json = true;
     else if (a === '--offline') args.offline = true;
+    else if (a === '--online') args.online = true;
     else if (a === '--ci') args.ci = true;
     else if (a === '--pre-commit') args.preCommit = true;
     else if (a === '--demo') args.demo = true;
@@ -269,6 +273,9 @@ function parseArgs(argv: string[]): Args {
     [Boolean(args.domain) && Boolean(args.offline), '--offline skips the email DNS check that --domain is for'],
   ];
   for (const [when, why] of ignored) if (when) process.stderr.write(`launch-doctor: ${why}, so it was ignored.\n`);
+  if (args.online && args.offline) fail('--online and --offline contradict each other: choose one');
+  if (args.online && (args.only || args.skip))
+    fail('--online checks the whole project, so leave out --only and --skip');
   if (args.updateBaseline && args.baseline === false) fail('Use either --update-baseline or --no-baseline, not both');
   for (const [flag, value] of [
     ['--sarif', args.sarif],
@@ -924,6 +931,7 @@ async function main(): Promise<void> {
 
   if (args.demo) {
     if (args.path) fail('--demo scans a built-in sample app, so leave out the folder');
+    if (args.online) fail('--demo never uses the network, so leave out --online');
     args.offline = true;
     if (!args.out) args.writeFile = false;
   }
@@ -963,6 +971,7 @@ async function main(): Promise<void> {
       [args.prComment, '--pr-comment'],
       [args.history, '--history'],
       [args.record, '--record'],
+      [args.online, '--online'],
     ] as const) {
       if (on) fail(`${flag} reports on some files only, so it can't be used with ${name}`);
     }
@@ -981,6 +990,7 @@ async function main(): Promise<void> {
       root: dir,
       onProgress: progress?.update,
       offline: args.offline,
+      online: args.online,
       domain: args.domain,
       only: args.only,
       skip: args.skip,
