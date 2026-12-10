@@ -74,6 +74,8 @@ export interface ScanRequest {
   /** Project folder (resolved against the current folder). */
   root: string;
   offline?: boolean;
+  /** Also check dependencies against OSV.dev and npm (sends package names and versions). */
+  online?: boolean;
   domain?: string;
   only?: string[];
   skip?: string[];
@@ -112,6 +114,7 @@ export async function scan(req: ScanRequest): Promise<Report> {
   const depth = req.history === true ? DEFAULT_HISTORY_DEPTH : typeof req.history === 'number' ? req.history : 0;
   const options: Options = {
     offline: req.offline,
+    online: req.online,
     domain: req.domain,
     only: req.only,
     skip: req.skip,

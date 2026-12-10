@@ -83,7 +83,7 @@ export function overall(categories: CategoryResult[]) {
 
 /** The two headline grades: the categories each one covers. */
 export const GRADE_GROUPS = {
-  security: ['secrets', 'database', 'access', 'payments', 'costs'],
+  security: ['secrets', 'database', 'access', 'payments', 'costs', 'dependencies'],
   launch: ['email', 'monitoring', 'legal', 'first-impressions'],
 } as const;
 

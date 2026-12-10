@@ -19,7 +19,7 @@ Launch Doctor 0.0.0, 2026-01-01. Not ready to launch: fix 6 critical issues firs
 - It does not run your app, call your API or read your logs, so errors that only happen at runtime are not found.
 - The access checks look for specific, common patterns, one handler at a time. A sign-in check, an owner filter or a permission check done where they cannot see it \(a shared data layer, a database rule set in a dashboard\) can cause a false alarm, and a handler that checks the wrong thing can pass.
 - It does not look for XSS, SQL injection, CSRF, SSRF or similar code-level vulnerabilities.
-- It does not check your dependencies for known vulnerabilities: use npm audit, pip-audit or Dependabot.
+- Unless you run --online, which covers only npm packages the code imports, it does not check your dependencies for known vulnerabilities: use npm audit, pip-audit or Dependabot.
 - It is not a penetration test, and its legal-page checks are reminders, not legal advice.
 - Logins, rate limiters and webhook checks are recognised by common names and libraries, so code written in an unusual way can be reported as missing \(a false alarm\) and code that only looks right can pass \(a miss\).
 - The admin-key and open-mail checks look at one handler and what it calls, so a gateway or private network can mean a false alarm; mail sent by calling a provider HTTP API directly is not recognised.

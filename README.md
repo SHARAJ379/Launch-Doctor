@@ -9,9 +9,9 @@ A pre-launch checkup for apps built with AI coding tools: one command, an A-F gr
 
 ![Launch Doctor demo: npx launch-doctor --demo, then npx launch-doctor prompt 1 --demo](https://raw.githubusercontent.com/SHARAJ379/Launch-Doctor/main/docs/demo/demo.gif)
 
-Launch Doctor is for people who ship with AI coding tools and may not read every line of the generated code. Each problem is explained in plain English, with a prompt you can paste into Claude Code, Cursor, Lovable or Bolt. It needs no account, and your code never leaves your machine.
+Launch Doctor is for people who ship with AI coding tools and may not read every line of the generated code. Each problem is explained in plain English, with a prompt you can paste into Claude Code, Cursor, Lovable or Bolt. It needs no account, and your code never leaves your machine. (The opt-in `--online` check sends package names and versions, nothing else.)
 
-**An A is not proof that an app is secure.** Launch Doctor does not look for XSS, SQL injection or vulnerable dependencies (see [what it doesn't check](#what-it-doesnt-check)).
+**An A is not proof that an app is secure.** Launch Doctor does not look for XSS or SQL injection, and checks vulnerable dependencies only if you run `--online` (see [what it doesn't check](#what-it-doesnt-check)).
 
 ## Quick start
 
@@ -50,7 +50,7 @@ Every check, and how the grades are worked out: [docs/how-it-works.md](docs/how-
 
 - **It is not a security review or a penetration test.** An A means none of the problems above were found.
 - No XSS, SQL injection, CSRF, SSRF, `eval` or other code-level vulnerabilities.
-- No known vulnerabilities in your dependencies (use `npm audit`, Dependabot, Socket or Snyk).
+- Known vulnerabilities in your dependencies, unless you run `--online`, which checks the npm packages your code imports against OSV.dev. It does not read `pnpm-lock.yaml` or `yarn.lock`, so use `npm audit`, Dependabot, Socket or Snyk too.
 - It can't see your dashboards or production settings: your host's environment variables and the Supabase, Firebase and Stripe dashboards.
 - It doesn't run your app. It reads your code with pattern rules, so it can raise false alarms and miss real problems.
 - It is new: version 0.x, maintained by one person, and not yet used on many real projects.
@@ -101,7 +101,7 @@ Inputs, SARIF code scanning and weekly monitoring: [docs/ci.md](docs/ci.md).
 
 - **It runs locally.** Your code, findings and keys are never uploaded. Keys are masked in reports (for example `sk_live_…exe9`).
 - **No telemetry.** It collects no usage data.
-- **Network use is small and listed.** A folder scan only makes email DNS lookups (`--offline` turns them off). `scan <url>` sends `GET` requests to the site you name. The full list is in [docs/how-it-works.md](docs/how-it-works.md#privacy-and-network-use).
+- **Network use is small and listed.** A folder scan only makes email DNS lookups (`--offline` turns them off). `--online` is opt-in and sends package names and versions to OSV.dev and the npm registry, nothing else. `scan <url>` sends `GET` requests to the site you name. The full list is in [docs/how-it-works.md](docs/how-it-works.md#privacy-and-network-use).
 - **Releases are built in the open.** Since 0.4.7, each release is published to npm from GitHub Actions with [npm provenance](https://docs.npmjs.com/generating-provenance-statements), so you can check which commit and workflow built it. It has no runtime dependencies.
 
 ## Learn more

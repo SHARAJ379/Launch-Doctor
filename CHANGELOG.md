@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **`--online`: an opt-in dependency check.** It looks up the npm packages your code imports (versions from `package-lock.json`, or the lowest version `package.json` allows) in OSV.dev and reports known vulnerabilities with the fixed version and a fix prompt (`dependency-vulnerable`, a warning; critical only for a package OSV lists as malware), and flags unscoped dependencies that do not exist on npm, which AI tools sometimes invent (`dependency-not-on-npm`). Only package names and versions are sent (to `api.osv.dev` and `registry.npmjs.org`); nothing else. It is off by default, and the MCP server, hooks, `--demo`, `--changed` and `--staged` never use it. If the network fails, the report says the dependency check was not done and gives no grade or pass for it. It adds a `Dependencies` category to Security basics only when you run it. `pnpm-lock.yaml`, `yarn.lock` and Python packages are not read.
+
 ### Fixed
 
 - **Listing every user is not flagged inside an `examples/` folder** (`api-list-no-auth`), like the samples rule for secrets.

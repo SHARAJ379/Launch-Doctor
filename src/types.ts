@@ -203,6 +203,10 @@ export interface Report {
 export interface Options {
   /** Skip network checks (email DNS). */
   offline?: boolean;
+  /** Opt in to the dependency check: package names and versions are sent to OSV.dev and the npm registry. */
+  online?: boolean;
+  /** Replaces fetch for the dependency check (tests). */
+  onlineFetch?: (url: string, init?: RequestInit) => Promise<Response>;
   /** Domain you send email from, e.g. "myapp.com". Auto-detected when possible. */
   domain?: string;
   /** Set to false to ignore git (used by tests). Default true. */
