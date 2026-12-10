@@ -11,6 +11,8 @@ A pre-launch checkup for apps built with AI coding tools: one command, an A-F gr
 
 Launch Doctor is for people who ship with AI coding tools and may not read every line of the generated code. Each problem is explained in plain English, with a prompt you can paste into Claude Code, Cursor, Lovable or Bolt. It needs no account, and your code never leaves your machine.
 
+**An A is not proof that an app is secure.** Launch Doctor does not look for XSS, SQL injection or vulnerable dependencies (see [what it doesn't check](#what-it-doesnt-check)).
+
 ## Quick start
 
 You need Node.js 22 or newer.
@@ -19,11 +21,12 @@ You need Node.js 22 or newer.
 npx launch-doctor           # check the project in this folder
 npx launch-doctor --demo    # see the report for a sample app full of mistakes
 npx launch-doctor init      # add a .launchdoctorignore file and a GitHub Actions workflow
+npx launch-doctor doctor    # check that Launch Doctor works here; reads only, writes nothing
 ```
 
 The report shows a verdict, two grades (Security basics and Launch readiness) and the problems to fix first. `npx launch-doctor prompt 1 --copy` copies the first fix prompt, and every prompt is also saved to `LAUNCH_FIXES.md`. That file lists your app's weak spots, so Launch Doctor adds it to your `.gitignore` by default. If a key leaked, rotate it first; the report says where. Run it again to see the grade change.
 
-All commands and options, and a full example report: [docs/cli.md](docs/cli.md).
+`doctor` lists the Node version, what was read and not checked, damaged files and installed hooks, and exits 1 if it finds a problem. All commands and options, exit codes, and a full example report: [docs/cli.md](docs/cli.md).
 
 ## What it checks
 
@@ -37,20 +40,20 @@ Launch Doctor reads your project and looks for common mistakes that hurt apps af
 - **Launch readiness:** email sender setup, error tracking, legal pages, account deletion, template leftovers.
 - **Your live site:** `npx launch-doctor scan https://myapp.com` checks the deployed site for exposed files, source maps, keys in the JavaScript and open Supabase tables. Only scan sites you own ([details](docs/live-scan.md)).
 
-What could not be checked is shown as **not checked**, never as passed.
+**What the report means:** anything that could not be read (a language it does not read, a file over 1 MB, an unreadable or damaged file, a path you ignored) is listed as **not checked**, never as passed. A project that cannot be graded shows no grade, not an A. More in [docs/limits.md](docs/limits.md).
 
 Every check, and how the grades are worked out: [docs/how-it-works.md](docs/how-it-works.md).
 
 ## What it doesn't check
 
-- **Security basics is not a full security review.** An A means none of the problems above were found, not that the app is secure. It is not a penetration test.
+- **It is not a security review or a penetration test.** An A means none of the problems above were found.
 - No XSS, SQL injection, CSRF, SSRF, `eval` or other code-level vulnerabilities.
 - No known vulnerabilities in your dependencies (use `npm audit`, Dependabot, Socket or Snyk).
 - It can't see your dashboards or production settings: your host's environment variables and the Supabase, Firebase and Stripe dashboards.
 - It doesn't run your app. It reads your code with pattern rules, so it can raise false alarms and miss real problems.
 - It is new: version 0.x, maintained by one person, and not yet used on many real projects.
 
-How often it is right, measured on real apps: [docs/accuracy.md](docs/accuracy.md). The full list of limits: [docs/limits.md](docs/limits.md).
+The full list of limits: [docs/limits.md](docs/limits.md). How it is tested: [docs/accuracy.md](docs/accuracy.md).
 
 ## Use it with your AI tool
 
