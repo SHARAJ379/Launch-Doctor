@@ -701,15 +701,40 @@ const notAValue = (v: string, name: string) =>
   /^(?:https?:\/\/|\/|\.\/)|\$\{|^(?:none|null|undefined|false|true)$/i.test(v) ||
   !v.trim();
 
-function writtenSecrets(ctx: ProjectContext): { m: Match; name: string; fallback: boolean }[] {
+/**
+ * Values AI coding tools reuse for a secret: "supersecretkey", "changeme", "keyboard cat", "password123". Compared
+ * after lower-casing and dropping - _ . and spaces, so "super-secret-key" and "SuperSecretKey" are one word.
+ */
+const WEAK_SECRET_VALUE =
+  /^(?:(?:super|my|your|the|some|top|very|ultra)?secret(?:key|jwt|token|value|string|code|word|phrase|here)?\d{0,4}|(?:jwt|session|cookie|auth|app|access|refresh|token)secret(?:key|here)?\d{0,4}|(?:jwt|session|token)(?:key)?|changeme|changethis|changeit|replaceme|replacethis\w{0,8}|password\d{0,6}|passw0rd|admin(?:123|password)?|letmein|qwerty\d{0,4}|1234567\d?\d?|default|keyboardcat|shhh+|test(?:secret|key)?|dev(?:secret|key)?|demo(?:secret)?|mysecret\w{0,8}|yoursecret\w{0,12}|supersecret\w{0,12})$/;
+export const isWeakSecretValue = (value: string): boolean =>
+  value.length <= 40 && WEAK_SECRET_VALUE.test(value.toLowerCase().replace(/[-_.\s]/g, ''));
+
+/** Code that signs or checks tokens or sessions with a secret: what makes a weak value forgeable. */
+const SIGNING_USE =
+  /\b(?:jwt|jsonwebtoken|jose|jws)\b|\bSignJWT\b|\.(?:sign|verify)\s*\(|\bjwt\.(?:encode|decode)\s*\(|\bexpress-session\b|\bsession\s*\(\s*\{|\bcookie-?parser\s*\(|\bcookieParser\s*\(|\bURLSafeTimedSerializer\b|SECRET_KEY\b/i;
+
+/** A weak literal handed straight to the call that signs: jwt.sign(p, "secret"), jwt.encode(p, "secret"), session({ secret: "..." }). */
+const SIGN_LITERAL_RES = [
+  /\.(?:sign|verify)\s{0,4}\(\s{0,4}(?:[\w.$]{1,60}|\{[^{}]{0,200}\})\s{0,4},\s{0,4}(["'`])([^"'`\n]{3,40})\1/g,
+  /\bjwt\.(?:encode|decode)\s{0,4}\(\s{0,4}[^,()\n]{1,80}(?:\([^()\n]{0,60}\))?\s{0,4},\s{0,4}(["'])([^"'\n]{3,40})\1/g,
+  /\bsecret\s{0,4}:\s{0,4}(["'`])([^"'`\n]{3,40})\1/g,
+  /\bcookie-?[pP]arser\s{0,4}\(\s{0,4}(["'`])([^"'`\n]{3,40})\1/g,
+  /\bencode\s{0,4}\(\s{0,4}(["'`])([^"'`\n]{3,40})\1\s{0,4}\)/g,
+];
+
+function writtenSecrets(
+  ctx: ProjectContext,
+): { m: Match; name: string; fallback: boolean; weak?: boolean; signs?: boolean }[] {
   const inCode = (f: SourceFile) => isCodeFile(f) && !isTestPath(f.path) && !NOT_CODE_THAT_SHIPS.test(f.path);
-  const out: { m: Match; name: string; fallback: boolean }[] = [];
+  const out: { m: Match; name: string; fallback: boolean; weak?: boolean; signs?: boolean }[] = [];
   const seen = new Set<string>();
-  const add = (m: Match, name: string, fallback: boolean) => {
+  const add = (m: Match, name: string, fallback: boolean, value = '') => {
     const key = `${m.file.path}:${m.line}`;
     if (seen.has(key) || matchKeys(m.match[0]).length) return; // a provider key is reported as that key
     seen.add(key);
-    out.push({ m, name, fallback });
+    const weak = isWeakSecretValue(value);
+    out.push({ m, name, fallback, ...(weak ? { weak, signs: SIGNING_USE.test(ctx.codeOf(m.file)) } : {}) });
   };
   for (const re of FALLBACK_RES) {
     for (const m of ctx.findCode(re, inCode, 200)) {
@@ -719,24 +744,90 @@ function writtenSecrets(ctx: ProjectContext): { m: Match; name: string; fallback
       if (/_(?:URL|URI|NAME|ID|PATH|LENGTH|EXPIRES?\w*|TTL|ALGORITHM|HEADER)$/i.test(name)) continue;
       // A stand-in for another service's key only makes its calls fail; a real-looking one is a leak.
       if ((OTHERS_SECRET.test(name) || !OWN_SECRET.test(name)) && !envValueLooksReal(value)) continue;
-      add(m, name, true);
+      add(m, name, true, value);
     }
   }
   for (const m of ctx.findCode(LITERAL_SECRET, inCode, 200)) {
-    if (!notAValue(m.match[3]!, m.match[1]!)) add(m, m.match[1]!, false);
+    if (!notAValue(m.match[3]!, m.match[1]!)) add(m, m.match[1]!, false, m.match[3]!);
+  }
+  // The weak value handed straight to the call that signs (no constant, no variable name to look at).
+  for (const re of SIGN_LITERAL_RES) {
+    for (const m of ctx.findCode(re, inCode, 200)) {
+      const value = m.match[2]!;
+      if (!isWeakSecretValue(value) || !SIGNING_USE.test(ctx.codeOf(m.file))) continue;
+      add(m, 'The secret that signs your tokens', false, value);
+    }
   }
   return out;
 }
 
-function writtenSecretFinding({ m, name, fallback }: { m: Match; name: string; fallback: boolean }): Finding {
+/** Names of secrets that sign logins, tokens or sessions (database and admin passwords are a different problem). */
+const SIGNING_NAME = /JWT|SESSION|COOKIE|AUTH_SECRET|APP_SECRET|SECRET_KEY|SIGNING|ENCRYPTION|TOKEN_SECRET|^SECRET$/i;
+
+/** A Compose file for development, testing or local use: a weak secret there is normal. */
+const LOCAL_COMPOSE = /(?:^|[/._-])(?:dev|development|test|testing|local|ci|e2e|demo|sandbox)(?:[/._-]|$)/i;
+
+/** A guessable token or session secret set in a Docker Compose file: a warning, since it may only be for local use. */
+function weakComposeSecrets(ctx: ProjectContext): Finding[] {
+  const out: Finding[] = [];
+  for (const f of ctx.files) {
+    if (
+      !/(^|\/)(?:docker-compose[\w.-]*|compose[\w.-]*)\.ya?ml$/i.test(f.path) ||
+      isTestPath(f.path) ||
+      SAMPLE_DIR.test(f.path) ||
+      DOC_FILE.test(f.path) ||
+      LOCAL_COMPOSE.test(f.path)
+    )
+      continue;
+    const lines = f.content.split('\n');
+    for (let i = 0; i < lines.length && out.length < 5; i++) {
+      const kv =
+        /^\s{0,40}(?:-\s{1,4})?([A-Z][A-Z0-9_]{1,60})\s{0,4}[:=]\s{0,4}["']?([^"'\s#$]{3,40})["']?\s{0,4}(?:#.*)?$/.exec(
+          lines[i]!,
+        );
+      if (!kv || !SIGNING_NAME.test(kv[1]!) || NOT_SECRET_NAME.test(kv[1]!) || OTHERS_SECRET.test(kv[1]!)) continue;
+      if (!isWeakSecretValue(kv[2]!) || SAMPLE_WORD.test(lines[i]!)) continue;
+      const loc = { file: f.path, line: i + 1 };
+      out.push({
+        id: 'weak-secret-value',
+        severity: 'warning',
+        title: `${kv[1]} is set to a value anyone can guess`,
+        why: `${kv[1]} is "${kv[2]}" in ${f.path}. If the app runs with it in production, anyone can forge logins or sessions. Docker Compose files are often committed and reused.`,
+        location: loc,
+        fixPrompt: `In ${where(loc)} ${kv[1]} is set to a guessable value. Please read it from an environment variable or secret instead (for example \${${kv[1]}:?set it}), generate a long random value with "openssl rand -base64 48" for each environment, and keep it out of git. If this file is only for local development, add a comment saying so.`,
+      });
+    }
+  }
+  return out;
+}
+
+function writtenSecretFinding({
+  m,
+  name,
+  fallback,
+  weak,
+  signs,
+}: {
+  m: Match;
+  name: string;
+  fallback: boolean;
+  weak?: boolean;
+  signs?: boolean;
+}): Finding {
   const loc = at(m);
+  // A guessable value that signs tokens or sessions: anyone can forge a login, even when it is only a fallback.
+  // The name has to be one that signs: a weak ADMIN_PASSWORD or API key in a file that also uses jwt is a different problem.
+  const forgeable =
+    weak === true && signs === true && (SIGNING_NAME.test(name) || name.startsWith('The secret that signs'));
   return {
     id: 'hardcoded-fallback-secret',
-    severity: fallback ? 'warning' : 'critical',
+    severity: fallback && !forgeable ? 'warning' : 'critical',
     title: fallback ? `${name} falls back to a value written in your code` : `${name} is written directly in your code`,
-    why: fallback
-      ? `If ${name} is ever missing on the server, your app quietly uses the value in the code, which anyone who sees the code knows. They could sign in as anyone or forge requests.`
-      : `Anyone who can read this code, or an old copy of it, knows ${name} and can use it to get in or forge sessions.`,
+    why: forgeable
+      ? `${name} is a value anyone can guess ("supersecretkey", "changeme" and the like are the first things an attacker tries), and your code uses it to sign logins or sessions. They can forge a token and sign in as any user, admin included.`
+      : fallback
+        ? `If ${name} is ever missing on the server, your app quietly uses the value in the code, which anyone who sees the code knows. They could sign in as anyone or forge requests.`
+        : `Anyone who can read this code, or an old copy of it, knows ${name} and can use it to get in or forge sessions.`,
     location: loc,
     fixPrompt:
       `In ${where(loc)} ${name} ${fallback ? 'has a hard-coded fallback' : 'is hard-coded'}. Please read it only from an environment variable, and make the app stop with a clear error at start-up when it is missing. ` +
@@ -787,6 +878,7 @@ export const secretsCheck: Check = {
   weight: 3,
   ids: [
     'hardcoded-fallback-secret',
+    'weak-secret-value',
     ...KEY_PATTERNS.map((p) => p.id),
     ...Object.values(CLERK_KEYS).map((p) => p.id),
     'lemonsqueezy-api-key',
@@ -923,6 +1015,7 @@ export const secretsCheck: Check = {
 
     const written = writtenSecrets(ctx);
     for (const w of written.slice(0, 5)) out.findings.push(writtenSecretFinding(w));
+    out.findings.push(...weakComposeSecrets(ctx));
     noteCut(
       out,
       'hardcoded-fallback-secret',
@@ -930,7 +1023,7 @@ export const secretsCheck: Check = {
       written.map((w) => `${w.name} (${where(at(w.m))})`),
     );
 
-    if (hardcoded === 0 && !written.length) {
+    if (hardcoded === 0 && !written.length && !out.findings.some((f) => f.id === 'weak-secret-value')) {
       out.passed.push(
         'No known API key formats, database URL passwords or written-in secret values found in your code',
       );
