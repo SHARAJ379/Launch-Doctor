@@ -38,7 +38,7 @@ npx launch-doctor hook <claude|cursor>
 | `--out <file>` | `LAUNCH_FIXES.md` in the project | Where to save the fix prompts |
 | `--no-file` | off | Don't write the fix prompts file |
 | `--pre-commit` | off | With `--ci`, exit 42 instead of 1 for problems, so the git hook can tell them from a failure to run |
-| `--json` | off | Print the full report as JSON (no fix file unless `--out` is given). `notRead` lists what was not checked and why (`language`, `partly-read`, `too-large`, `unreadable`, `vanished`, `undecodable`, `ignored`); it is absent when everything was read. `grade` and `score` are `null` when the project is not graded (`ungraded`) |
+| `--json` | off | Print the full report as JSON (no fix file unless `--out` is given). `notRead` lists what was not checked and why (`language`, `partly-read`, `too-large`, `unreadable`, `vanished`, `undecodable`, `damaged`, `ignored`); it is absent when everything was read. `grade` and `score` are `null` when the project is not graded (`ungraded`) |
 | `--sarif <file>` | off | Also write a SARIF 2.1.0 file for GitHub code scanning |
 | `--pr-comment` | off | On a GitHub pull request, post a summary comment and inline fix prompts (see [Pull request comments](ci.md#pull-request-comments)) |
 | `--offline` | off | Skip network checks (email DNS) |

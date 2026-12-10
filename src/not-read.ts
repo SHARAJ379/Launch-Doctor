@@ -62,6 +62,7 @@ const ORDER: NotReadReason[] = [
   'unreadable',
   'vanished',
   'undecodable',
+  'damaged',
   'too-large',
   'language',
   'partly-read',
@@ -104,6 +105,8 @@ export function notReadLabel(n: NotRead): string {
       return `${n.count} ignored ${things}`;
     case 'undecodable':
       return `${plural(n.count, 'file')} that could not be decoded`;
+    case 'damaged':
+      return `${plural(n.count, 'damaged file')}`;
   }
 }
 
@@ -112,6 +115,22 @@ export const notReadLabels = (report: Pick<Report, 'notRead'>): string[] => (rep
 function named(n: NotRead): string {
   const more = n.count - Math.min(n.paths.length, 3);
   return `${n.paths.slice(0, 3).join(', ')}${more > 0 ? ` and ${more} more` : ''}`;
+}
+
+/** A file Launch Doctor reads that is not valid JSON. The baseline file is ignored; package.json leaves checks undone. */
+function damagedSentence(n: NotRead): string {
+  const baseline = n.paths.filter((p) => p === '.launchdoctor-baseline.json');
+  const others = n.paths.filter((p) => p !== '.launchdoctor-baseline.json');
+  const out: string[] = [];
+  if (others.length)
+    out.push(
+      `Not checked: ${others.join(', ')} ${others.length === 1 ? 'is' : 'are'} not valid JSON, so some checks did not run. Fix ${others.length === 1 ? 'it' : 'them'} and run again.`,
+    );
+  if (baseline.length)
+    out.push(
+      'Your baseline file (.launchdoctor-baseline.json) is damaged and was ignored, so problems it hid are listed again. Run --update-baseline to recreate it.',
+    );
+  return out.join(' ');
 }
 
 function sentence(n: NotRead): string {
@@ -129,6 +148,8 @@ function sentence(n: NotRead): string {
       return `Not checked: ${n.count} ${things} disappeared while the scan ran (${named(n)}). Run again when nothing is changing them.`;
     case 'undecodable':
       return `Not checked: ${plural(n.count, 'file')} that could not be decoded as text (${named(n)}). Save ${n.count === 1 ? 'it' : 'them'} as UTF-8 and run again.`;
+    case 'damaged':
+      return damagedSentence(n);
     case 'ignored':
       return `Not checked: ${n.count} ${things} left out by .launchdoctorignore (${named(n)}).`;
   }

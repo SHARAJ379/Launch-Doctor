@@ -27,6 +27,8 @@ import {
   entryFor,
   GRADES_FILE,
   headCommit,
+  gradesFileDamaged,
+  DAMAGED_GRADES_FILE,
   loadGrades,
   recordGrade,
   renderGradeTable,
@@ -445,6 +447,11 @@ function grades(argv: string[]): void {
   if (extra.length) fail(`grades only takes --json (got ${extra.join(' ')})`);
   if (rest.length > 1) fail('grades takes at most one folder');
   const entries = core(() => gradeHistory(rest[0] ?? '.'));
+  if (!entries.length && core(() => gradesFileDamaged(projectRoot(rest[0] ?? '.')))) {
+    fail(
+      `${GRADES_FILE} is damaged, so the grade history can't be shown. Fix or delete it. The next --record keeps a copy as ${DAMAGED_GRADES_FILE} and starts a new history.`,
+    );
+  }
   if (json) process.stdout.write(`${JSON.stringify(entries, null, 2)}\n`);
   else process.stdout.write(renderGradeTable(entries));
 }
@@ -1060,7 +1067,12 @@ async function main(): Promise<void> {
   if (args.record) {
     try {
       if (report.ungraded) throw new Error(report.verdict);
+      const wasDamaged = gradesFileDamaged(root);
       recordGrade(root, entryFor(report, headCommit(root)));
+      if (wasDamaged)
+        process.stderr.write(
+          `\n  ${dim(`${GRADES_FILE} was damaged. A copy is kept as ${DAMAGED_GRADES_FILE}; a new history was started.`)}\n`,
+        );
       recorded = `Recorded grade ${report.grade} in ${GRADES_FILE} and ${BADGE_FILE}.`;
     } catch (err) {
       process.stderr.write(`\n  ${dim(`Couldn't record the grade: ${(err as Error).message}`)}\n`);
