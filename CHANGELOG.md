@@ -28,6 +28,7 @@ A hardening release. It stops reporting samples as leaks, stops saying "all good
 
 ### Added
 
+- **Ready for the official MCP Registry:** `package.json` has `mcpName` (`io.github.SHARAJ379/launch-doctor`) and the repository has a `server.json`. A test fails if their names or versions differ, and the release checklist now includes bumping `server.json`. New keywords: `mcp`, `mcp-server`.
 - **New command `launch-doctor doctor [folder]`**: a read-only check that Launch Doctor works in a folder. It lists the Node version, how many files were read, what was not checked, damaged `package.json`, baseline and grades files, whether `LAUNCH_FIXES.md` is committed, and which hooks are installed. It writes nothing, uses no network and exits `1` when it finds a problem.
 
 ### Fixed
