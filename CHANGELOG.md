@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Listing every user is not flagged inside an `examples/` folder** (`api-list-no-auth`), like the samples rule for secrets.
+- **One title per finding.** `LAUNCH_FIXES.md` used a longer title than the short report for the same finding ("Stripe live secret key is written directly in your code" against "Anyone can use your Stripe account..."). It now uses the short report's. The verbose report and `--json` keep theirs.
+- **The short report says "warnings", not "polish items"** (text only; `--json` is unchanged), and the "Also" line shows one warnings count.
+- **`--demo` ends with "This was a built-in sample app, not your project."**
+- **docs/limits.md names a known gap:** a `/webhook` route whose own file never mentions Stripe is not flagged.
 - **A Stripe webhook that names no Stripe event is no longer missed.** A handler such as `app.post('/webhook', ...)` that does `const event = req.body` and never calls `constructEvent` was reported as "No Stripe webhook found" and passed. Now a route whose path says webhook (Express, Fastify, Hono, a router mounted at `/webhook`, or `app/api/**/webhook/route.ts`), in a file that uses Stripe and reads the request body with no signature check, is critical like any other unverified Stripe webhook. A webhook for another service in the same app is left alone, and when a webhook-looking route exists the "no webhook" warning no longer claims there is none.
 
 ## [0.4.12] - 2026-12-10

@@ -4,7 +4,7 @@
   NOT READY TO LAUNCH: 6 critical problems
 
   Security basics   F   6 critical · 3 warnings
-  Launch readiness  D   13 polish items
+  Launch readiness  D   13 warnings
 
   FIX THESE FIRST
 
@@ -19,7 +19,7 @@
   3. Anyone can read, change or delete every row in the profiles table
      supabase/migrations/20260101000000_init.sql:1  Row Level Security is off
 
-  Also: 3 more critical · 3 warnings · 13 polish items · 14 to check yourself
+  Also: 3 more critical · 16 warnings · 14 to check yourself
 
   Next
     npx launch-doctor prompt 1 --demo --copy   copy the fix prompt for 1
@@ -27,4 +27,6 @@
     On your own project, every fix prompt is saved to LAUNCH_FIXES.md.
 
   Wrong finding? https://github.com/SHARAJ379/Launch-Doctor/issues
+
+  This was a built-in sample app, not your project.
 

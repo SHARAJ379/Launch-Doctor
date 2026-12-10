@@ -8,6 +8,7 @@ import {
   appCode,
   clientCode,
   emptyOutput,
+  isExamplePath,
   isRouteLike,
   isOtherProjectSql,
   isSqliteSql,
@@ -1012,6 +1013,7 @@ export const accessCheck: Check = {
           !signsInCaller(u) &&
           !u.adminOnly &&
           !meantToBePublic(u, env) &&
+          !isExamplePath(u.file.path) &&
           !(u.kind === 'route' && middlewareCovers(ctx, u.urlPath)) &&
           !comparesSecret(ownCode(u)),
       );

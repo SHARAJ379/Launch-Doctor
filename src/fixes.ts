@@ -16,7 +16,7 @@ function fence(text: string): string {
 // Titles, explanations and paths can hold text from scanned files, so they go through md() / mdCode() (no links,
 // HTML or @mentions); the prompts are in code fences, where nothing renders.
 function section(f: Finding, n: number): string {
-  const parts = [`### ${n}. ${md(f.title)}`, ''];
+  const parts = [`### ${n}. ${md(f.display?.title ?? f.title)}`, ''];
   if (f.location) parts.push(`**Where:** ${mdCode(shortWhere(f.location))}`, '');
   // Links come from Launch Doctor's own provider table, so they are written as links; other text is escaped.
   const link = (x: string) => (/^https:\/\/[^\s<>]+$/.test(x) ? `<${x}>` : md(x));
@@ -51,7 +51,9 @@ export function criticalPrompt(report: Report): string | null {
   return (
     `I ran Launch Doctor on my app and it found ${plural(critical.length, 'critical problem')}. ` +
     "Fix them one at a time, then tell me what you changed. For each one, explain the change in plain English and how to test it. Don't change anything unrelated, and ask me before deleting data.\n\n" +
-    critical.map((f, i) => `${i + 1}. ${f.title}${f.location ? ` — ${shortWhere(f.location)}` : ''}`).join('\n') +
+    critical
+      .map((f, i) => `${i + 1}. ${f.display?.title ?? f.title}${f.location ? ` — ${shortWhere(f.location)}` : ''}`)
+      .join('\n') +
     `\n\n${UNTRUSTED_NOTE}`
   );
 }
@@ -101,7 +103,11 @@ export function renderFixes(report: Report): string {
       fence(
         'I ran Launch Doctor on my app and it found the problems below. Fix them one at a time, in this order. ' +
           "For each one: explain the change in plain English, make it, and tell me how to test it. Don't change anything unrelated, and ask me before deleting data.\n\n" +
-          ordered.map((f, i) => `${i + 1}. ${f.title}${f.location ? ` — ${shortWhere(f.location)}` : ''}`).join('\n') +
+          ordered
+            .map(
+              (f, i) => `${i + 1}. ${f.display?.title ?? f.title}${f.location ? ` — ${shortWhere(f.location)}` : ''}`,
+            )
+            .join('\n') +
           `\n\n${UNTRUSTED_NOTE}`,
       ),
       '',

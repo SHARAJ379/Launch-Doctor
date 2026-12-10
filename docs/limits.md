@@ -20,6 +20,9 @@ Launch Doctor is useful because it is fast and specific. That also means it has 
 **Fast mode and hooks check less than a full scan**
 - `--changed`, `--staged` and the hooks report only on the files that changed, so project-wide problems and anything caused by a change in another file are missed. See [Hooks and fast mode](ai-tools.md#hooks-and-fast-mode) for the list. They are a safety net while you work, not a replacement for a full run before launch.
 
+**Payments webhooks**
+- A webhook route whose own file never mentions Stripe is not flagged as an unverified Stripe webhook. The route path says "webhook", but the Stripe client is in another file (for example `lib/stripe.ts`), and the same path could belong to Clerk, HubSpot or any other service. A file that imports Stripe, creates a client or has `stripe` in its path is checked.
+
 **It doesn't see your running app or your production settings**
 - Production environment variables (Vercel, Netlify, Render and others) are invisible. A malformed URL, a wrong key or a bad model name in production will not be caught.
 - Settings made in the Supabase, Firebase or Stripe dashboards are invisible. Tables created in the Supabase dashboard (rather than in SQL migrations in your repo) can't be checked for Row Level Security from the code, so you only get a reminder (`scan` can at least test whether they can be read on your live site). The same goes for Storage buckets made public in the dashboard: you get a checklist item to review them.

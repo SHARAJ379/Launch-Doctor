@@ -268,7 +268,7 @@ export function renderShortReport(report: Report, opts: ShortReportOptions = {})
     gradeRow(
       'Launch readiness',
       report.grades?.launch,
-      parts(counts.launch, 'polish item'),
+      parts(counts.launch, 'warning'),
       hiddenIn(GRADE_GROUPS.launch),
       uncheckedIn(GRADE_GROUPS.launch),
       report.notRead ? ['some files'] : [],
@@ -293,8 +293,9 @@ export function renderShortReport(report: Report, opts: ShortReportOptions = {})
   // 4. Everything else, counted
   const also = [
     ...(counts.also.critical ? [red(`${counts.also.critical} more critical`)] : []),
-    ...(counts.also.warning ? [yellow(plural(counts.also.warning, 'warning'))] : []),
-    ...(counts.also.polish ? [plural(counts.also.polish, 'polish item')] : []),
+    ...(counts.also.warning + counts.also.polish
+      ? [yellow(plural(counts.also.warning + counts.also.polish, 'warning'))]
+      : []),
     ...(counts.also.manual ? [`${counts.also.manual} to check yourself`] : []),
   ];
   if (also.length) lines.push(`  Also: ${also.join(dim(' · '))}`);
@@ -336,6 +337,7 @@ export function renderShortReport(report: Report, opts: ShortReportOptions = {})
   lines.push('');
 
   lines.push(`  ${dim(`Wrong finding? ${ISSUES_LIST_URL}`)}`, '');
+  if (opts.demo) lines.push('  This was a built-in sample app, not your project.', '');
   return `${lines.join('\n')}\n`;
 }
 
