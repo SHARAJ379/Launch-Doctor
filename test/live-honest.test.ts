@@ -58,3 +58,38 @@ test('L2: a script cut at the size limit is named, and "No API keys found" never
     assert.ok(!exposure.manual.some((m) => m.id === 'live-partly-read'));
   });
 });
+
+// 0.4.12 (QA 4.7): a page that did not load is never graded, and the message says why.
+test('a home page that answers 404 is not graded', async () => {
+  const server = createServer((_req, res) => res.writeHead(404).end('nope'));
+  await new Promise<void>((ok) => server.listen(0, '127.0.0.1', ok));
+  const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  try {
+    await assert.rejects(runLiveScan(url), /answered 404 instead of a page, so nothing was checked/);
+  } finally {
+    server.close();
+  }
+});
+
+test('a redirect loop says so', async () => {
+  const server = createServer((req, res) => res.writeHead(302, { location: req.url === '/' ? '/a' : '/' }).end());
+  await new Promise<void>((ok) => server.listen(0, '127.0.0.1', ok));
+  const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  try {
+    await assert.rejects(runLiveScan(url), /redirecting in a loop/);
+  } finally {
+    server.close();
+  }
+});
+
+test('a server that never answers says it timed out', async () => {
+  const server = createServer(() => {});
+  await new Promise<void>((ok) => server.listen(0, '127.0.0.1', ok));
+  const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  try {
+    await assert.rejects(runLiveScan(url, { timeoutMs: 2000 }), /did not answer within 2 seconds/);
+  } finally {
+    server.closeAllConnections();
+    server.close();
+  }
+});
