@@ -1,6 +1,7 @@
 import type { FileFilter, ProjectContext, SourceFile } from '../project.js';
 import type { Check, CheckOutput, Finding, Location } from '../types.js';
 import { uniqueBy } from '../util.js';
+import { importsOf, resolveImport } from '../routes.js';
 import { appCode, at, emptyOutput, isRouteLike, notApplicable, serverCode, where } from './common.js';
 import { verifyFallbacks } from './webhook-fallback.js';
 
@@ -25,6 +26,53 @@ const STRIPE_EVENTS_RE =
 const VERIFY_RE = /\bwebhooks?(?:\.|::)construct_?event(?:async)?\s*\(/i;
 const READS_BODY =
   /\b(?:req|request|c\.req)\.(?:text|json|arrayBuffer|body|rawBody|raw|on)\b|\brawBody\b|\bbuffer\s*\(\s*req\b/;
+/** A route call whose path names a webhook: app.post('/webhook', ...), router.post('/stripe/webhook', ...). */
+const WEBHOOK_ROUTE_CALL = /\.(?:post|all|put|route|use)\s*\(\s*["'`]([^"'`]*webhook[^"'`]*)["'`]/i;
+/** A webhook route that belongs to someone else, or code that already checks a signature its own way. */
+const OTHER_WEBHOOK_PROVIDER =
+  /clerk|github|svix|twilio|resend|sendgrid|mailgun|paddle|lemon|razorpay|shopify|slack|discord|supabase|vercel|paypal|plaid|zoom|telegram|whatsapp|facebook|meta|gitlab|bitbucket|paystack|flutterwave|mollie|square|adyen/i;
+/** Real use of Stripe in a file: the package named, a client made, or a call on it. `stripeConnectId` is not. */
+const STRIPE_IN_CODE = /["'`]stripe["'`]|\bnew\s+Stripe\b|\bStripe\s*\(|\bstripe\.\w+\.\w+/;
+const STRIPE_IN_PATH = /(?:^|[/._-])stripe(?:[/._-]|$)/i;
+const OWN_SIGNATURE_CHECK = /createHmac|timingSafeEqual|svix|x-hub-signature|verifySignature|isSignatureValid/i;
+
+/**
+ * Files that handle a webhook without ever naming a Stripe event: the route path says "webhook" (Express .post,
+ * Fastify, Hono, app/api/.../webhook/route.ts, a router mounted at /webhook) and the code reads the request body.
+ */
+function webhookPathFiles(ctx: ProjectContext, server: FileFilter): { file: SourceFile; route: boolean }[] {
+  const found = new Map<string, { file: SourceFile; route: boolean }>();
+  const add = (file: SourceFile) => {
+    if (!found.has(file.path)) found.set(file.path, { file, route: true });
+  };
+  for (const f of ctx.files) {
+    if (!server(f)) continue;
+    const code = ctx.codeOf(f);
+    const call = WEBHOOK_ROUTE_CALL.exec(code);
+    if (call && READS_BODY.test(code) && !OTHER_WEBHOOK_PROVIDER.test(call[1]!)) add(f);
+    else if (/webhook/i.test(f.path) && isRouteLike(f) && READS_BODY.test(code)) {
+      if (!OTHER_WEBHOOK_PROVIDER.test(f.path.replace(/stripe/gi, ''))) add(f);
+    }
+    // app.use('/webhook', stripeRouter): the handlers are in the file the router comes from.
+    for (const m of code.matchAll(
+      /\.use\s*\(\s*["'`][^"'`]*webhook[^"'`]*["'`]\s*,\s*(?:[\w.()]+\s*,\s*)*([A-Za-z_$][\w$]*)\s*\)/gi,
+    )) {
+      const imp = importsOf(code).find((i) => i.names.includes(m[1]!) && i.spec.startsWith('.'));
+      const target = imp ? resolveImport(ctx, f, imp.spec) : null;
+      if (target && server(target) && READS_BODY.test(ctx.codeOf(target))) add(target);
+    }
+  }
+  return (
+    [...found.values()]
+      .map((x) => x.file)
+      // The file itself has to be about Stripe: a project that takes payments also has webhooks for Cloudflare, HubSpot
+      // and others, and the route path alone does not say whose they are.
+      .filter((f) => STRIPE_IN_CODE.test(ctx.codeOf(f)) || STRIPE_IN_PATH.test(f.path))
+      .filter((f) => !OWN_SIGNATURE_CHECK.test(ctx.codeOf(f)))
+      .map((file) => ({ file, route: true }))
+  );
+}
+
 const SIGNATURE_PASSED = 'Stripe webhooks check the signature, so fake "payment succeeded" messages are rejected';
 
 /**
@@ -346,6 +394,11 @@ export const paymentsCheck: Check = {
         (m) => isRouteLike(m.file) && READS_BODY.test(m.file.content),
       );
 
+      // Handlers that only the route path gives away (no event name in the code), when the project uses Stripe.
+      const named = new Set(webhookRoutes.map((m) => m.file.path));
+      const lookAlikes = webhookPathFiles(ctx, server).filter((x) => !named.has(x.file.path));
+      const pathHints = stripeServer ? lookAlikes.filter((x) => !isVerified(ctx.codeOf(x.file))) : [];
+
       if (webhookRoutes.length) {
         const unverified = webhookRoutes.filter((m) => !isVerified(ctx.codeOf(m.file)));
         for (const m of unverified)
@@ -368,8 +421,14 @@ export const paymentsCheck: Check = {
         );
       }
 
+      for (const { file } of pathHints) {
+        const m = ctx.findCode(WEBHOOK_ROUTE_CALL, (x) => x.path === file.path, 1)[0];
+        out.findings.push(unverifiedFinding(m ? at(m) : { file: file.path }, isDenoFile(file.path, file.content)));
+      }
+      if (pathHints.length) out.passed = out.passed.filter((p) => p !== SIGNATURE_PASSED);
+
       // A global JSON body parser (Express) eats the raw body before any webhook route sees it.
-      if (verified.length || eventHints.length) {
+      if (verified.length || eventHints.length || pathHints.length) {
         // express.json({ verify: (req, res, buf) => { req.rawBody = buf } }) keeps the raw body on purpose: Stripe's own samples do this.
         const globalJson = ctx
           .find(GLOBAL_JSON_PARSER, server)
@@ -378,11 +437,17 @@ export const paymentsCheck: Check = {
         if (globalJson && !rawUsed) out.findings.push(parsedBodyFinding(at(globalJson), true));
       }
 
-      if (!verified.length && !eventHints.length) {
+      if (!verified.length && !eventHints.length && !pathHints.length) {
+        // A route that looks like a webhook exists but could not be tied to Stripe: do not say there is none.
+        const lookAlike = ctx.files.find(
+          (f) => server(f) && (WEBHOOK_ROUTE_CALL.test(ctx.codeOf(f)) || (isRouteLike(f) && /webhook/i.test(f.path))),
+        );
         out.findings.push({
           id: 'stripe-no-webhook',
           severity: 'warning',
-          title: 'No Stripe webhook found',
+          title: lookAlike
+            ? `Can't tell whether the webhook route in ${lookAlike.path} is for Stripe`
+            : 'No Stripe webhook found',
           why: 'If you unlock features from the "thank you" page, customers who close the tab after paying get nothing, and people who cancel or whose card fails keep access. Webhooks tell your server what really happened.',
           fixPrompt:
             `My app takes payments with Stripe but has no webhook. Please add a webhook endpoint that: verifies the signature with stripe.webhooks.constructEvent using the raw body and STRIPE_WEBHOOK_SECRET; ` +

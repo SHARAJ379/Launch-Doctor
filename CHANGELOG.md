@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **A Stripe webhook that names no Stripe event is no longer missed.** A handler such as `app.post('/webhook', ...)` that does `const event = req.body` and never calls `constructEvent` was reported as "No Stripe webhook found" and passed. Now a route whose path says webhook (Express, Fastify, Hono, a router mounted at `/webhook`, or `app/api/**/webhook/route.ts`), in a file that uses Stripe and reads the request body with no signature check, is critical like any other unverified Stripe webhook. A webhook for another service in the same app is left alone, and when a webhook-looking route exists the "no webhook" warning no longer claims there is none.
+
 ## [0.4.12] - 2026-12-10
 
 A hardening release. It stops reporting samples as leaks, stops saying "all good" about things that were not read, and finds several ways to delete or spend without signing in.
