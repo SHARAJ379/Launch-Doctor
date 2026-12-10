@@ -2,7 +2,18 @@ import { detectAuth, detectDatabase } from '../detect.js';
 import { isTestPath, type ProjectContext, type SourceFile } from '../project.js';
 import type { Check, Location } from '../types.js';
 import { lineAt, plural } from '../util.js';
-import { appCode, at, emptyOutput, NEW_MIGRATION, notApplicable, noteCut, where } from './common.js';
+import {
+  appCode,
+  at,
+  emptyOutput,
+  isExamplePath,
+  isOtherProjectSql,
+  isSqliteSql,
+  NEW_MIGRATION,
+  notApplicable,
+  noteCut,
+  where,
+} from './common.js';
 import { openness, replaySql } from './sql-replay.js';
 import { analyzeStorage, PRIVATE_BUCKET_NAME } from './supabase-storage.js';
 
@@ -75,7 +86,15 @@ function analyzeSupabaseSql(files: SourceFile[]) {
     else if (!writes && toEveryone) kind = 'public-read';
     else if (!writes && toSignedIn) kind = 'signed-in-read';
     const byRole = [p.using, p.check].some((c) => c !== null && /'anon'/.test(c));
-    if (kind) policies.push({ kind, name: p.name, table: p.table, loc: p.loc, ...(byRole ? { byRole } : {}) });
+    if (kind)
+      policies.push({
+        kind,
+        name: p.name,
+        table: p.table,
+        loc: p.loc,
+        ...(byRole ? { byRole } : {}),
+        ...(kind === 'open-write' && p.command === 'insert' ? { insertOnly: true } : {}),
+      });
   }
 
   const noRls = [...replay.tables.values()]
@@ -99,6 +118,8 @@ interface PolicyInfo {
   loc: Location;
   /** The rule is auth.role() = 'anon' rather than true. */
   byRole?: boolean;
+  /** The policy is for insert only: anyone can add rows, but not read, change or delete them. */
+  insertOnly?: boolean;
 }
 
 const policyLine = (p: { name: string; table: string; loc: Location }) =>
@@ -135,7 +156,9 @@ export const databaseCheck: Check = {
     const out = emptyOutput();
 
     const supabaseClient = ctx.usesAny(['@supabase/supabase-js', '@supabase/ssr', '@supabase/auth-helpers-nextjs']);
-    const sqlFiles = ctx.files.filter((f) => f.path.toLowerCase().endsWith('.sql'));
+    const sqlFiles = ctx.files.filter(
+      (f) => f.path.toLowerCase().endsWith('.sql') && !isSqliteSql(ctx, f) && !isOtherProjectSql(ctx, f),
+    );
 
     // ---- Supabase Row Level Security ----
     if (supabaseClient || dbs.includes('Supabase')) {
@@ -197,14 +220,20 @@ export const databaseCheck: Check = {
           id: 'supabase-open-policy',
           subjects: [`table:${p.table}`],
           severity: 'critical',
-          title: `Supabase policy "${p.name}" lets anyone change the ${p.table} table`,
+          title: p.insertOnly
+            ? `Supabase policy "${p.name}" lets anyone add rows to the ${p.table} table`
+            : `Supabase policy "${p.name}" lets anyone change the ${p.table} table`,
           display: {
-            title: `Anyone can add, edit or delete rows in the ${p.table} table`,
+            title: p.insertOnly
+              ? `Anyone can add rows to the ${p.table} table (they cannot read, edit or delete them)`
+              : `Anyone can add, edit or delete rows in the ${p.table} table`,
             reason: `policy "${p.name}" allows it with ${p.byRole ? "auth.role() = 'anon'" : '(true)'}`,
           },
-          why: p.byRole
-            ? "This policy's rule is auth.role() = 'anon', which every visitor who is not signed in passes, so anyone can write to this table with your public key."
-            : 'This policy uses "true" as its rule, so anyone (even people who are not signed in) can add, edit or delete rows. That is as bad as having no Row Level Security at all.',
+          why: p.insertOnly
+            ? 'This policy lets anyone, even people who are not signed in, add rows. That is normal for a contact or feedback form, but without a limit on size and how often, someone can fill the table with junk. It does not let them read, change or delete rows.'
+            : p.byRole
+              ? "This policy's rule is auth.role() = 'anon', which every visitor who is not signed in passes, so anyone can write to this table with your public key."
+              : 'This policy uses "true" as its rule, so anyone (even people who are not signed in) can add, edit or delete rows. That is as bad as having no Row Level Security at all.',
           location: p.loc,
           fixPrompt:
             `In ${where(p.loc)} the Supabase policy "${p.name}" on table "${p.table}" lets anyone write to it. ` +
@@ -520,7 +549,11 @@ export const databaseCheck: Check = {
     }
 
     // ---- SQLite on serverless hosting ----
-    const prismaSqlite = ctx.find(/provider\s*=\s*"sqlite"/, (f) => f.path.endsWith('.prisma'), 1)[0];
+    const prismaSqlite = ctx.find(
+      /provider\s*=\s*"sqlite"/,
+      (f) => f.path.endsWith('.prisma') && !isExamplePath(f.path),
+      1,
+    )[0];
     const sqliteLib = ctx.usesAny(['better-sqlite3', 'sqlite3']);
     // Serverless hosting only when the project says so (its config file or adapter). A plain Next.js app may run on
     // a server with a disk (a Dockerfile, a VPS, `next start`), where SQLite works, so Next.js alone is not enough.

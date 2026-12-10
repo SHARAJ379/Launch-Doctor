@@ -9,6 +9,8 @@ import {
   clientCode,
   emptyOutput,
   isRouteLike,
+  isOtherProjectSql,
+  isSqliteSql,
   notApplicable,
   serverCode,
   where,
@@ -79,8 +81,16 @@ function callsAuthHelper(u: Unit): boolean {
 /** Looking a user up with the admin key says nothing about who is calling, though its name reads like it. */
 const ADMIN_LOOKUP = /\bauth\.admin\.\w+|\.users\.getUser\w*/g;
 
+/** The Authorization header is read and the token is looked up in the database: the caller is identified by it. */
+const READS_AUTH_HEADER =
+  /headers(?:\.authorization\b|\[\s*["']authorization["']\s*\]|\.get\(\s*["']authorization["']\s*\))/i;
+const LOOKS_UP_TOKEN =
+  /\.(?:findUnique|findFirst|findOne|findUniqueOrThrow|findFirstOrThrow)\w*\s*\(\s*\{[\s\S]{0,200}?\b(?:token|accessToken|apiKey|key)\b/;
+const looksUpBearerToken = (text: string): boolean => READS_AUTH_HEADER.test(text) && LOOKS_UP_TOKEN.test(text);
+
 function signsInCaller(u: Unit): boolean {
   if (u.authOutside) return true;
+  if (u.kind !== 'python' && looksUpBearerToken(u.text)) return true;
   if (u.kind === 'python') return PY_AUTH.test(u.text) || callsAuthHelper(u);
   const text = u.text.replace(ADMIN_LOOKUP, '');
   return (
@@ -158,7 +168,7 @@ export function originOf(expr: string, u: Unit, depth = 0): Origin {
 // ---------- ownership evidence ----------
 
 const OWNER_FIELD =
-  /\b(?:user|owner|author|creator|created_?by|tenant|org|organi[sz]ation|account|team|workspace|member|profile|customer|seller|buyer)_?(?:id|Id|ID|uid)\b|\bcreated_?[bB]y\b|\buid\b/g;
+  /\b(?:user|owner|author|creator|created_?by|tenant|org|organi[sz]ation|account|team|workspace|project|member|profile|customer|seller|buyer)_?(?:id|Id|ID|uid)\b|\bcreated_?[bB]y\b|\buid\b/g;
 const OWNER_RELATION =
   /\b(?:user|owner|author|creator|tenant|organi[sz]ation|org|account|team|workspace|members?)\s*:\s*\{/;
 const PY_OWNER_KW =
@@ -185,7 +195,7 @@ function scopedQuery(query: string, u: Unit): boolean {
 }
 
 const OWNER_KEY =
-  '(?:user|owner|author|creator|created_?by|tenant|org|organi[sz]ation|account|team|workspace|profile|customer|seller)_?(?:id|Id|ID|uid)';
+  '(?:user|owner|author|creator|created_?by|tenant|org|organi[sz]ation|account|team|workspace|project|profile|customer|seller)_?(?:id|Id|ID|uid)';
 /** Fetch-then-compare: `if (note.userId !== session.user.id)` or `if note.owner_id != current_user.id`. */
 const OWNER_COMPARE = new RegExp(
   [
@@ -603,6 +613,10 @@ interface AdminUse {
   what: string;
 }
 
+/** "lists rows of profiles" -> "list rows of profiles": says what the handler does, no more. */
+const anyoneCan = (what: string): string =>
+  what.replace(/^calls /, 'run ').replace(/\b(lists|reads|changes|deletes)\b/g, (w) => w.slice(0, -1));
+
 function adminUse(u: Unit, env: Env): AdminUse | null {
   const code = ownCode(u);
   const dangerous = ADMIN_DANGEROUS.exec(code) ?? (env.firebaseAdmin ? FIREBASE_DANGEROUS.exec(code) : null);
@@ -726,6 +740,26 @@ function fileOnce(items: { file: SourceFile; index: number }[]): { file: SourceF
 const REQUEST_TOKEN =
   /\b(?:req|request|ctx\.request|ctx\.req|event|c\.req)\b[\w.?]*\.(?:headers|header|cookies|cookie|body|query|params|get)\b|\bauthorization\b|\bcookies\(\)|\bheaders\(\)|\bgetHeader\s*\(|\bBearer\b/i;
 
+/**
+ * Python modules whose router is mounted only while developing (`if settings.ENVIRONMENT == "local":
+ * app.include_router(private.router)`): they are not part of the deployed app.
+ */
+function devOnlyRouters(ctx: ProjectContext): Set<string> {
+  const names = new Set<string>();
+  const re =
+    /^[ \t]*if\b[^\n]{0,200}?(?:development|\blocal\b|\bdev\b|DEBUG)[^\n]{0,200}:[ \t]*\r?\n[ \t]+\w+\.include_router\(\s*(\w+)\.router/gim;
+  for (const f of ctx.files) {
+    if (!f.path.endsWith('.py')) continue;
+    for (const m of ctx.codeOf(f).matchAll(re)) names.add(m[1]!);
+  }
+  return names;
+}
+
+/** A React hook or a Vue composable runs in the browser, where reading the session is the normal way to get it. */
+const isBrowserHook = (code: string, path: string): boolean =>
+  /(^|\/)(?:hooks|composables)\/|(^|\/)use[-A-Z][\w-]*\.[cm]?[jt]sx?$/.test(path) ||
+  /\buse(?:Effect|State|Callback|Memo|Ref|SWR|Query)\s*\(|\b(?:onMounted|watchEffect)\s*\(/.test(code);
+
 export const accessCheck: Check = {
   id: 'access',
   name: 'Access control',
@@ -749,11 +783,25 @@ export const accessCheck: Check = {
   run(ctx) {
     const server = serverCode(ctx);
     const client = clientCode(ctx);
-    const sqlFiles = ctx.files.filter((f) => f.path.endsWith('.sql') && !/(^|\/)(?:seed|tests?)\b/.test(f.path));
+    const sqlFiles = ctx.files.filter(
+      (f) =>
+        f.path.endsWith('.sql') &&
+        !/(^|\/)(?:seed|tests?)\b/.test(f.path) &&
+        !isSqliteSql(ctx, f) &&
+        !isOtherProjectSql(ctx, f),
+    );
     const projectPythonAuth =
       ctx.files.some((f) => f.path.endsWith('.py') && /LoginRequiredMiddleware/.test(ctx.codeOf(f))) ||
       ctx.files.some((f) => f.path.endsWith('.py') && /include_router\([^)]*dependencies\s*=/s.test(ctx.codeOf(f)));
-    const units = findUnits(ctx, server, (f) => isRouteLike(f) || f.path.endsWith('.py'), projectPythonAuth);
+    const devOnly = devOnlyRouters(ctx);
+    const notDevOnly = (f: SourceFile) =>
+      !devOnly.has(f.path.replace(/^.*\//, '').replace(/\.py$/, '')) || !f.path.endsWith('.py');
+    const units = findUnits(
+      ctx,
+      (f) => server(f) && notDevOnly(f),
+      (f) => isRouteLike(f) || f.path.endsWith('.py'),
+      projectPythonAuth,
+    );
     const authLib = detectAuth(ctx);
     const hasAccounts =
       authLib !== null ||
@@ -802,7 +850,7 @@ export const accessCheck: Check = {
         severity: use.dangerous ? 'critical' : 'warning',
         title: `Anyone can call this, and it ${use.what} with your admin key (${label(u)})`,
         display: {
-          title: `Anyone can ${use.dangerous ? 'change, delete or list' : 'read'} data through ${label(u)}`,
+          title: `Anyone can ${anyoneCan(use.what)} through ${label(u)}`,
           reason: 'it uses your server secret and never asks who is calling',
         },
         why:
@@ -1336,7 +1384,10 @@ export const accessCheck: Check = {
     // 8. Supabase getSession() trusted on the server.
     if (usesSupabase) {
       const hits = ctx
-        .findCode(/\.auth\.getSession\s*\(/, (f) => server(f) && /\.[cm]?[jt]sx?$/.test(f.path))
+        .findCode(
+          /\.auth\.getSession\s*\(/,
+          (f) => server(f) && /\.[cm]?[jt]sx?$/.test(f.path) && !isBrowserHook(ctx.codeOf(f), f.path),
+        )
         .filter((m) => !/\.auth\.(?:getUser|getClaims)\s*\(/.test(ctx.codeOf(m.file)));
       const sessionFiles = fileOnce(hits.map((h) => ({ file: h.file, index: h.index })));
       for (const m of sessionFiles.slice(0, MAX_PER_ID)) {

@@ -14,7 +14,7 @@ const CONFIG_OR_SCRIPT =
 
 /** Places where localhost is expected: docs and examples, setup and seed scripts, test and tool config, framework settings files. */
 const LOCALHOST_DEV_PATH =
-  /(^|\/)(?:docs?|docs_src|examples?|tutorials?|samples?|setup|scripts?|tools|seed|e2e|cypress|docker|\.github)\/|(^|\/)(?:setup|seed|settings|conftest|dev|local|development)[\w.-]*\.(?:py|rb|php|[cm]?[jt]s)$|(^|\/)settings\/|(^|\/)config\.(?:py|rb)$|\.config\.[cm]?[jt]s$|\/tutorial\/|(^|\/)environments\/environment(?:\.dev|\.development|\.local)?\.ts$/i;
+  /(^|\/)(?:docs?|docs_src|examples?|tutorials?|samples?|setup|scripts?|tools|seed|e2e|cypress|playwright|cli|docker|\.github)\/|(^|\/)(?:setup|seed|settings|conftest|dev|local|development)[\w.-]*\.(?:py|rb|php|[cm]?[jt]s)$|(^|\/)settings\/|(^|\/)config\.(?:py|rb)$|\.config\.[cm]?[jt]s$|\/tutorial\/|(^|\/)environments\/environment(?:\.dev|\.development|\.local)?\.ts$/i;
 
 /** Words that show a localhost URL is a fallback or only used in development. */
 const LOCALHOST_GUARD =

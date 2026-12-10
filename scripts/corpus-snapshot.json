@@ -694,7 +694,7 @@
       ],
       "filesScanned": 789,
       "findings": [
-        "warning hardcoded-localhost container/process-monitor.ts:1229 | Your app calls localhost in 6 places",
+        "warning hardcoded-localhost container/process-monitor.ts:1229 | Your app calls localhost in 4 places",
         "warning no-social-preview (project-wide) | No preview image when your link is shared"
       ],
       "manual": [
@@ -1105,7 +1105,7 @@
     "full-stack-fastapi-template": {
       "sha": "f8c6c147b12bb1c4d3253cc1b06f8b5ef81b10dd",
       "grade": "B",
-      "score": 78,
+      "score": 83,
       "stack": [
         "Vite",
         "React",
@@ -1113,7 +1113,6 @@
       ],
       "filesScanned": 205,
       "findings": [
-        "warning api-write-no-auth backend/app/api/routes/private.py:24 | Endpoint changes data without checking who is calling (create_user (POST /users/))",
         "warning default-favicon frontend/index.html:5 | Your site icon is still the Vite logo",
         "warning env-committed .env | .env is saved in git",
         "warning env-committed frontend/.env | frontend/.env is saved in git",
