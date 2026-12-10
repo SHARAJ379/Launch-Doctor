@@ -4,7 +4,7 @@
  * so the two can't drift apart.
  */
 import { existsSync, rmSync, statSync } from 'node:fs';
-import { isAbsolute, relative, resolve } from 'node:path';
+import { basename, isAbsolute, relative, resolve } from 'node:path';
 import { type ChangeMode, changedFiles } from './changed.js';
 import { createDemoProject } from './demo.js';
 import { explainRule, type RuleExplanation } from './explanations.js';
@@ -98,7 +98,11 @@ export function projectRoot(path: string, cwd = process.cwd()): string {
   const root = resolve(cwd, path);
   if (existsSync(root) && !statSync(root).isDirectory())
     throw new CoreError('not-found', `${root} is a file, not a folder: give the folder that contains it`);
-  if (!existsSync(root)) throw new CoreError('not-found', `Folder not found: ${root}`);
+  if (!existsSync(root)) {
+    const word = basename(root);
+    const hint = word === 'version' || word === 'help' ? ` Did you mean --${word}?` : '';
+    throw new CoreError('not-found', `Folder not found: ${root}.${hint}`);
+  }
   return root;
 }
 

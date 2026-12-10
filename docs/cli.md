@@ -86,7 +86,7 @@ Category ids for `--only` and `--skip`: `secrets`, `database`, `access`, `paymen
 | `0` | The scan finished (and with `--ci`, no findings at or above `--fail-on`) |
 | `1` | `--ci` was given and there are findings at or above `--fail-on` (baseline findings excluded); also when Node.js is older than 22 |
 | `42` | The same, with `--pre-commit` added (the git hook uses this) |
-| `2` | Usage error (unknown flag, invalid argument, folder not found, no project files in the folder) or a crash |
+| `2` | Usage error (unknown flag, invalid argument, folder not found, no project files in the folder), a file you asked for with `--out` or `--sarif` that could not be written, or a crash. The default `LAUNCH_FIXES.md` and `--report` failing to save only print a note and keeps the code at `0` |
 
 ## Example output
 

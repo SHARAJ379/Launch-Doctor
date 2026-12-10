@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { appendFileSync, existsSync, statSync } from 'node:fs';
-import { isAbsolute, join, relative, resolve } from 'node:path';
+import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { shouldShowBanner } from './banner.js';
 import { applyBaseline, BASELINE_FILE, loadBaseline, writeBaseline } from './baseline.js';
 import type { ChangeMode } from './changed.js';
@@ -338,6 +338,23 @@ function tell(notes: string[]): void {
   }
 }
 
+/** A file we could not write, in a sentence a person can act on instead of "ENOENT ... .tmp". */
+function writeProblem(target: string, err: unknown): string {
+  const code = (err as NodeJS.ErrnoException).code;
+  const name = relative(process.cwd(), target) || target;
+  try {
+    if (statSync(target).isDirectory())
+      return `Couldn't write ${name}: it is a folder. Give a file name, for example --out fixes.md.`;
+  } catch {
+    // Not there yet: the usual case.
+  }
+  if (code === 'ENOENT')
+    return `Couldn't write ${name}: the folder ${dirname(target)} does not exist. Create it first.`;
+  if (code === 'EPERM' || code === 'EACCES' || code === 'EROFS')
+    return `Couldn't write ${name}: no permission to save files in ${dirname(target)}. Use --no-file, or --out with a folder you can write to.`;
+  return `Couldn't write ${name}: ${(err as Error).message}`;
+}
+
 function fail(message: string): never {
   process.stderr.write(`launch-doctor: ${message}\n`);
   process.exit(2);
@@ -601,8 +618,9 @@ async function scan(argv: string[]): Promise<void> {
       if (!out && (findGitRoot(here) || existsSync(join(here, '.gitignore'))))
         tell(keepOutOfGit(here, LIVE_FIXES_FILE));
     } catch (err) {
-      process.stderr.write(`${dim(`Couldn't write ${target}: ${(err as Error).message}`)}
+      process.stderr.write(`${dim(writeProblem(target, err))}
 `);
+      if (out) process.exitCode = 2;
     }
   }
 
@@ -753,6 +771,7 @@ async function prompt(argv: string[]): Promise<void> {
       if (!v || v.startsWith('--')) fail('--domain needs a value');
       domain = cleanDomain(v!);
     } else if (a.startsWith('--domain=')) domain = cleanDomain(a.slice(9));
+    else if (/^-\d+$/.test(a)) fail('Prompt numbers start at 1. Run "launch-doctor" to see the numbers.');
     else if (a.startsWith('-')) fail(`Unknown option ${a}. Run "launch-doctor prompt --help" to see the options.`);
     else if (n === undefined) {
       // A fix-prompt number (1, 2...) or a finding's id from the report (8 hexadecimal characters).
@@ -1012,7 +1031,8 @@ async function main(): Promise<void> {
       fixFile = rel && !rel.startsWith('..') ? rel : target;
       if (!args.out && !args.demo) tell(keepOutOfGit(root, FIXES_FILE));
     } catch (err) {
-      process.stderr.write(`${dim(`Couldn't write ${target}: ${(err as Error).message}`)}\n`);
+      process.stderr.write(`${dim(writeProblem(target, err))}\n`);
+      if (args.out) process.exitCode = 2;
     }
   }
 
@@ -1031,7 +1051,7 @@ async function main(): Promise<void> {
       const rel = relative(process.cwd(), path);
       reportFile = rel && !rel.startsWith('..') ? rel.replace(/\\/g, '/') : path;
     } catch (err) {
-      process.stderr.write(`${dim(`Couldn't write ${path}: ${(err as Error).message}`)}
+      process.stderr.write(`${dim(writeProblem(path, err))}
 `);
     }
   }
@@ -1044,7 +1064,7 @@ async function main(): Promise<void> {
     try {
       writeRegularFile(sarifPath, renderSarif(report, { fallbackUri }));
     } catch (err) {
-      fail(`Couldn't write ${sarifPath}: ${(err as Error).message}`);
+      fail(writeProblem(sarifPath, err));
     }
   }
 
