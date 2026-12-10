@@ -69,6 +69,11 @@ export function assignRefs(findings: Finding[], contextOf: (f: Finding) => strin
  * With `configFrom`, the file is read from that git ref instead of the working folder.
  */
 export function loadBaseline(root: string, configFrom?: string): Set<string> | null {
+  return readBaseline(root, configFrom).set;
+}
+
+/** Like loadBaseline, and says whether the file was there but could not be parsed. */
+export function readBaseline(root: string, configFrom?: string): { set: Set<string> | null; damaged: boolean } {
   let raw: string | null;
   if (configFrom) {
     raw = readAtRef(root, configFrom, BASELINE_FILE);
@@ -76,12 +81,15 @@ export function loadBaseline(root: string, configFrom?: string): Set<string> | n
     // Only a regular file in the project: a symlink or a FIFO counts as no baseline.
     raw = readRegularFile(join(root, BASELINE_FILE), CONFIG_FILE_MAX_BYTES);
   }
-  if (raw === null) return null;
+  if (raw === null) return { set: null, damaged: false };
   try {
     const data = JSON.parse(raw) as Partial<BaselineFile>;
-    return new Set((data.findings ?? []).map((e) => e.fingerprint).filter((f): f is string => typeof f === 'string'));
+    const set = new Set(
+      (data.findings ?? []).map((e) => e.fingerprint).filter((f): f is string => typeof f === 'string'),
+    );
+    return { set, damaged: false };
   } catch {
-    return null;
+    return { set: null, damaged: true };
   }
 }
 

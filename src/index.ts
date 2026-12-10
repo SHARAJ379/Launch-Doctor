@@ -1,6 +1,14 @@
 import { existsSync, statSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { applyBaseline, assignRefs, findingRef, fingerprint, lineContext, loadBaseline } from './baseline.js';
+import {
+  applyBaseline,
+  assignRefs,
+  BASELINE_FILE,
+  findingRef,
+  fingerprint,
+  lineContext,
+  readBaseline,
+} from './baseline.js';
 import { accessCheck } from './checks/access.js';
 import { costsCheck } from './checks/costs.js';
 import { databaseCheck } from './checks/database.js';
@@ -224,6 +232,9 @@ export async function runDoctor(root: string, options: Options = {}): Promise<Re
       if (otherLanguage || ctx.notRead.some((n) => n.reason === 'language')) c.passed = [];
     }
   }
+  const baseline =
+    options.baseline !== false ? readBaseline(ctx.root, options.configFrom) : { set: null, damaged: false };
+  if (baseline.damaged) ctx.notRead.push({ reason: 'damaged', path: BASELINE_FILE });
   // A report on some files only lists what it could not read among those files.
   const notRead = groupNotRead(only ? ctx.notRead.filter((n) => only.has(n.path)) : ctx.notRead);
   // No "passed" line may read as a statement about code that was not read.
@@ -277,10 +288,7 @@ export async function runDoctor(root: string, options: Options = {}): Promise<Re
     generatedAt: new Date().toISOString(),
   };
 
-  if (options.baseline !== false) {
-    const baseline = loadBaseline(ctx.root, options.configFrom);
-    if (baseline) applyBaseline(report, baseline);
-  }
+  if (baseline.set) applyBaseline(report, baseline.set);
   // Text from the scanned files (names, paths) can hold terminal escape sequences; none reach any output.
   return sanitizeReport(report);
 }

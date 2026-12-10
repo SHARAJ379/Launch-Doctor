@@ -689,7 +689,8 @@ export class ProjectContext {
             if (typeof script === 'string') this.scripts.push(script);
           }
         } catch {
-          // ignore
+          // Said, not skipped: with no package list, the checks that depend on it did not run.
+          this.notRead.push({ reason: 'damaged', path: file.path });
         }
       } else if (/^requirements.*\.txt$/i.test(name)) {
         for (const line of file.content.split(/\r?\n/)) {

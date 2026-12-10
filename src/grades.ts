@@ -113,7 +113,26 @@ function stateDir(root: string): string {
 }
 
 /** Add `entry` to the history and redraw the badge. Returns the history, oldest first, with the new entry last. */
+/** True when the grades file is there but is not a grades file (not JSON, or no list of entries). */
+export function gradesFileDamaged(root: string): boolean {
+  const raw = readRegularFile(join(root, GRADES_FILE), CONFIG_FILE_MAX_BYTES);
+  if (raw === null) return false;
+  try {
+    return !Array.isArray((JSON.parse(raw) as Partial<GradesFile>).entries);
+  } catch {
+    return true;
+  }
+}
+
+export const DAMAGED_GRADES_FILE = `${GRADES_FILE}.damaged`;
+
 export function recordGrade(root: string, entry: GradeEntry): GradeEntry[] {
+  // A damaged history is kept next to the new one, not overwritten without a word.
+  if (gradesFileDamaged(root)) {
+    const raw = readRegularFile(join(root, GRADES_FILE), CONFIG_FILE_MAX_BYTES);
+    stateDir(root);
+    if (raw !== null) writeRegularFile(join(root, DAMAGED_GRADES_FILE), raw);
+  }
   const entries = [...loadGrades(root), entry].slice(-MAX_GRADE_ENTRIES);
   stateDir(root);
   const file: GradesFile = { tool: 'launch-doctor', version: 1, entries };

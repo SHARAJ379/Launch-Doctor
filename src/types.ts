@@ -108,6 +108,7 @@ export type NotReadReason =
   | 'unreadable'
   | 'vanished'
   | 'undecodable'
+  | 'damaged'
   | 'ignored';
 
 /** Something in the project that was not checked. Never counted as passed. */
