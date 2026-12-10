@@ -7,12 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.12] - 2026-12-10
+
+A hardening release. It stops reporting samples as leaks, stops saying "all good" about things that were not read, and finds several ways to delete or spend without signing in.
+
+### If you used 0.4.11 or earlier
+
+- **A script that reads `grade` or `score` from `--json` or the MCP tools must allow `null`.** A project that cannot be graded now says so instead of reporting an A.
+- **`--out` into a folder that does not exist now exits `2`** (it exited `0`).
+- **If you installed hooks, run `npx launch-doctor@0.4.12 init --hooks --upgrade`.** Hooks you already have keep the old version until you do.
+
 ### Added
 
 - **New command `launch-doctor doctor [folder]`**: a read-only check that Launch Doctor works in a folder. It lists the Node version, how many files were read, what was not checked, damaged `package.json`, baseline and grades files, whether `LAUNCH_FIXES.md` is committed, and which hooks are installed. It writes nothing, uses no network and exits `1` when it finds a problem.
 
 ### Fixed
 
+- **Samples are not leaks.** A webhook secret, private key or database password in a test, a docs page, a `docs/`, `examples/`, `samples/` or `demo/` folder, or on a line marked dummy, example, sample, fake or mock is no longer critical, and neither are URL templates such as `postgres://[user][:password]@[host]`. `.d.ts` files are not app code. A real-looking value in app code, and any key with a strong prefix such as a Stripe live key, is still reported wherever it is.
+- **Fewer false alarms in access and database checks.** A Prisma or SQLite migration is not read as Supabase tables (a real `supabase/` folder is still checked); a wrapper such as `withWorkspace(...)` that rejects signed-out callers counts as a sign-in check; `getSession()` in a React hook is not server code; a `projectId` filter counts as an owner check; reading a bearer token and looking it up in the database identifies the caller; a router mounted only in development is skipped; SQLite in an `examples/` folder is not your database; `playwright/` and `cli/` folders may use localhost; a webhook file with several templates is checked per signature check. An open insert-only policy now says "add rows", and an open admin endpoint says what it does. Their severity does not change.
 - **Plain messages for files that cannot be saved, and exit code 2 when a file you asked for is missing.** `--out` or `--sarif` into a folder that does not exist now says `the folder ... does not exist. Create it first.` (no `ENOENT` or `.tmp` name), a permission error says to use `--no-file` or `--out`, and `--out .` says it is a folder. `--out` failing used to exit 0; it exits 2 like `--sarif`. `prompt -1` says prompt numbers start at 1, and `launch-doctor version` or `help` says `Did you mean --version?`.
 - **A damaged `package.json`, baseline or grades file is said out loud.** A truncated `package.json` left "not checked" with no reason, a damaged `.launchdoctor-baseline.json` was ignored silently, and a damaged `.launchdoctor/grades.json` showed "No grades recorded yet" and was then overwritten. Now `package.json` and the baseline are listed in `notRead` with reason `damaged` (and no output says "all good"), `grades` says the file is damaged, and `--record` keeps the old file as `grades.json.damaged`.
 - **`prompt <n>` and `explain <n>` mean the same finding as the report after `--only` or `--skip`.** After `--only legal`, `prompt 1` numbered the whole scan and printed the Stripe key prompt while the report's number 1 was the privacy policy. Both commands now take `--only` and `--skip`, and every `prompt n` line in the short report, `report.md` and `explain` repeats the flags the scan used.
