@@ -96,7 +96,7 @@ interface ImportRef {
   names: string[];
 }
 
-function importsOf(code: string): ImportRef[] {
+export function importsOf(code: string): ImportRef[] {
   const out: ImportRef[] = [];
   // Each clause starts and ends with a non-space character and is at most 2,000 characters long. Otherwise the
   // spaces around it could be split between \s+, the clause and \s* in every possible way (quadratic: a long run
