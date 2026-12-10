@@ -18,11 +18,13 @@ Launch Doctor is for people who ship with AI coding tools and may not read every
 You need Node.js 22 or newer.
 
 ```bash
-npx launch-doctor           # check the project in this folder
-npx launch-doctor --demo    # see the report for a sample app full of mistakes
+npx launch-doctor           # checks YOUR project in the current folder
 npx launch-doctor init      # add a .launchdoctorignore file and a GitHub Actions workflow
 npx launch-doctor doctor    # check that Launch Doctor works here; reads only, writes nothing
+npx launch-doctor --demo    # shows a built-in fake sample app full of mistakes (see below)
 ```
+
+`npx launch-doctor --demo` never reads your files, so use it only to see what a report looks like. If you see a Stripe or OpenAI key in a project that has none, you are probably looking at the `--demo` output.
 
 The report shows a verdict, two grades (Security basics and Launch readiness) and the problems to fix first. `npx launch-doctor prompt 1 --copy` copies the first fix prompt, and every prompt is also saved to `LAUNCH_FIXES.md`. That file lists your app's weak spots, so Launch Doctor adds it to your `.gitignore` by default. If a key leaked, rotate it first; the report says where. Run it again to see the grade change.
 
