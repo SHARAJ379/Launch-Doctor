@@ -7,8 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.13] - 2026-12-10
+
+A release about dependencies and a gap in webhook detection. Nothing changes unless you ask for it (`--online`), except the points under Fixed. `--json` field names are unchanged.
+
+### If you used 0.4.12
+
+- **`--online` is new and opt-in.** It sends package names and versions, and nothing else, to OSV.dev and the npm registry. Without it, nothing changes: a scan still makes no request except the email DNS lookups.
+- **The short report says "warnings" where it said "polish items".** A script that reads the text of the report should look for the new word. `--json` is the same.
+- **If you installed hooks, run `npx launch-doctor@0.4.13 init --hooks --upgrade`.** Hooks you already have keep the old version until you do.
+
 ### Added
 
+- **Ready for the official MCP Registry:** `package.json` has `mcpName` (`io.github.SHARAJ379/launch-doctor`) and the repository has a `server.json`. A test fails if their names or versions differ, and the release checklist now includes bumping `server.json`. New keywords: `mcp`, `mcp-server`.
 - **`--online`: an opt-in dependency check.** It looks up the npm packages your code imports (versions from `package-lock.json`, or the lowest version `package.json` allows) in OSV.dev and reports known vulnerabilities with the fixed version and a fix prompt (`dependency-vulnerable`, a warning; critical only for a package OSV lists as malware), and flags unscoped dependencies that do not exist on npm, which AI tools sometimes invent (`dependency-not-on-npm`). Only package names and versions are sent (to `api.osv.dev` and `registry.npmjs.org`); nothing else. It is off by default, and the MCP server, hooks, `--demo`, `--changed` and `--staged` never use it. If the network fails, the report says the dependency check was not done and gives no grade or pass for it. It adds a `Dependencies` category to Security basics only when you run it. `pnpm-lock.yaml`, `yarn.lock` and Python packages are not read.
 
 ### Fixed
@@ -32,7 +43,6 @@ A hardening release. It stops reporting samples as leaks, stops saying "all good
 
 ### Added
 
-- **Ready for the official MCP Registry:** `package.json` has `mcpName` (`io.github.SHARAJ379/launch-doctor`) and the repository has a `server.json`. A test fails if their names or versions differ, and the release checklist now includes bumping `server.json`. New keywords: `mcp`, `mcp-server`.
 - **New command `launch-doctor doctor [folder]`**: a read-only check that Launch Doctor works in a folder. It lists the Node version, how many files were read, what was not checked, damaged `package.json`, baseline and grades files, whether `LAUNCH_FIXES.md` is committed, and which hooks are installed. It writes nothing, uses no network and exits `1` when it finds a problem.
 
 ### Fixed
@@ -486,7 +496,9 @@ First release.
 - `.launchdoctorignore` for silencing findings by id or skipping paths.
 - Support for JavaScript / TypeScript and Python projects.
 
-[Unreleased]: https://github.com/SHARAJ379/Launch-Doctor/compare/v0.4.11...HEAD
+[Unreleased]: https://github.com/SHARAJ379/Launch-Doctor/compare/v0.4.13...HEAD
+[0.4.13]: https://github.com/SHARAJ379/Launch-Doctor/compare/v0.4.12...v0.4.13
+[0.4.12]: https://github.com/SHARAJ379/Launch-Doctor/compare/v0.4.11...v0.4.12
 [0.4.11]: https://github.com/SHARAJ379/Launch-Doctor/compare/v0.4.10...v0.4.11
 [0.4.10]: https://github.com/SHARAJ379/Launch-Doctor/compare/v0.4.9...v0.4.10
 [0.4.9]: https://github.com/SHARAJ379/Launch-Doctor/compare/v0.4.8...v0.4.9
