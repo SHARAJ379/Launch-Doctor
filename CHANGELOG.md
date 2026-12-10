@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- **Guessable secrets that sign logins are critical.** A value such as `supersecretkey`, `changeme`, `keyboard cat` or `password123` used as a JWT or session secret in server code, whether passed straight to `jwt.sign`, `jwt.encode`, `session({ secret })` and the like, or as a `process.env.JWT_SECRET || "supersecretkey"` fallback that the file then signs with, is now critical (it was a warning, or missed): anyone can forge a login. The same guessable value for a token or session secret in a `docker-compose` file is a warning (`weak-secret-value`). Tests, docs, examples, `.env.example` and development or test Compose files are never reported, and a weak admin password or API key stays a warning.
+- **Guessable secrets that sign logins are reported.** A value such as `supersecretkey`, `changeme`, `keyboard cat` or `password123` passed straight to `jwt.sign`, `jwt.encode`, `session({ secret })` or `cookieParser` in server code is now critical (it was missed): anyone can forge a login. A `process.env.JWT_SECRET || "supersecretkey"` fallback that the file signs with stays a warning, and says that it is only exploitable if the variable is not set in production. The same guessable value for a token or session secret in a `docker-compose` file is a warning (`weak-secret-value`). Tests, docs, examples, `.env.example` and development or test Compose files are never reported, and a weak admin password or API key stays a warning.
 
 ## [0.4.13] - 2026-12-10
 

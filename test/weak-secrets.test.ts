@@ -56,7 +56,7 @@ test('a weak literal passed to jwt.sign is critical; the fixed version is quiet'
   assert.deepEqual(good, []);
 });
 
-test('a weak fallback that signs tokens is critical; one that signs nothing stays a warning', async () => {
+test('a weak fallback is a warning, and the text says it only matters if the variable is unset in production', async () => {
   const signs = await run({
     'package.json': express,
     'auth.js':
@@ -64,9 +64,20 @@ test('a weak fallback that signs tokens is critical; one that signs nothing stay
   });
   assert.deepEqual(
     signs.map((f) => f.severity),
+    ['warning'],
+  );
+  assert.match(signs[0]!.why, /only exploitable if JWT_SECRET is not set in production/);
+  assert.match(signs[0]!.why, /If it is set, the fallback is never used/);
+  // The same value handed straight to the signing call is critical.
+  const direct = await run({
+    'package.json': express,
+    'auth.js': "const jwt = require('jsonwebtoken');\nexports.make = (u) => jwt.sign(u, 'changeme');\n",
+  });
+  assert.deepEqual(
+    direct.map((f) => f.severity),
     ['critical'],
   );
-  assert.match(signs[0]!.why, /anyone can guess/);
+  assert.match(direct[0]!.why, /written straight into the call that signs/);
   const idle = await run({
     'package.json': express,
     'config.js': "module.exports = { SESSION_SECRET: process.env.SESSION_SECRET || 'changeme' };\n",

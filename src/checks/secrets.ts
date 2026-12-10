@@ -815,19 +815,21 @@ function writtenSecretFinding({
   signs?: boolean;
 }): Finding {
   const loc = at(m);
-  // A guessable value that signs tokens or sessions: anyone can forge a login, even when it is only a fallback.
-  // The name has to be one that signs: a weak ADMIN_PASSWORD or API key in a file that also uses jwt is a different problem.
-  const forgeable =
-    weak === true && signs === true && (SIGNING_NAME.test(name) || name.startsWith('The secret that signs'));
+  // A guessable fallback that the file signs with: said plainly, since it only matters when the variable is unset.
+  const weakFallback = fallback && weak === true && signs === true && SIGNING_NAME.test(name);
+  // A guessable literal handed straight to the call that signs.
+  const weakDirect = !fallback && weak === true && signs === true && name.startsWith('The secret that signs');
   return {
     id: 'hardcoded-fallback-secret',
-    severity: fallback && !forgeable ? 'warning' : 'critical',
+    severity: fallback ? 'warning' : 'critical',
     title: fallback ? `${name} falls back to a value written in your code` : `${name} is written directly in your code`,
-    why: forgeable
-      ? `${name} is a value anyone can guess ("supersecretkey", "changeme" and the like are the first things an attacker tries), and your code uses it to sign logins or sessions. They can forge a token and sign in as any user, admin included.`
-      : fallback
-        ? `If ${name} is ever missing on the server, your app quietly uses the value in the code, which anyone who sees the code knows. They could sign in as anyone or forge requests.`
-        : `Anyone who can read this code, or an old copy of it, knows ${name} and can use it to get in or forge sessions.`,
+    why: weakDirect
+      ? `${name} is a value anyone can guess ("supersecretkey", "changeme" and the like are the first things an attacker tries), and it is written straight into the call that signs your logins or sessions. Anyone can forge a token and sign in as any user, admin included.`
+      : weakFallback
+        ? `${name} falls back to a value anyone can guess, and your code uses it to sign logins or sessions. This is only exploitable if ${name} is not set in production: then anyone can forge a token and sign in as any user, admin included. If it is set, the fallback is never used. Remove the fallback, so a missing value stops the app instead.`
+        : fallback
+          ? `If ${name} is ever missing on the server, your app quietly uses the value in the code, which anyone who sees the code knows. They could sign in as anyone or forge requests.`
+          : `Anyone who can read this code, or an old copy of it, knows ${name} and can use it to get in or forge sessions.`,
     location: loc,
     fixPrompt:
       `In ${where(loc)} ${name} ${fallback ? 'has a hard-coded fallback' : 'is hard-coded'}. Please read it only from an environment variable, and make the app stop with a clear error at start-up when it is missing. ` +
