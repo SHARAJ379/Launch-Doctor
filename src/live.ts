@@ -144,11 +144,15 @@ class Fetcher {
     return host.addresses;
   }
 
+  /** Why the last get() returned null, so the message can say more than "couldn't reach". */
+  failure?: 'timeout' | 'loop' | 'unreachable';
+
   /**
    * One GET. Returns null when the site can't be reached. Never throws. Redirects are followed here, one hop at a
    * time, so every address is checked before anything is sent to it.
    */
   async get(url: string, init: { headers?: Record<string, string>; follow?: boolean } = {}): Promise<Reply | null> {
+    this.failure = undefined;
     let current = url;
     for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
       let parsed: URL;
@@ -178,12 +182,26 @@ class Fetcher {
         }
         const cut = Buffer.byteLength(res.body) >= this.opts.maxBytes;
         return { url: current, status: res.status, headers: res.headers, body: res.body, ...(cut ? { cut } : {}) };
-      } catch {
+      } catch (err) {
+        this.failure = isTimeout(err) ? 'timeout' : 'unreachable';
         return null;
       }
     }
+    this.failure = 'loop';
     return null; // too many redirects
   }
+}
+
+function isTimeout(err: unknown): boolean {
+  const e = err as { name?: string; code?: string; message?: string; cause?: { code?: string } } | null;
+  return (
+    e?.message === 'The request timed out' ||
+    e?.name === 'TimeoutError' ||
+    e?.name === 'AbortError' ||
+    e?.code === 'ETIMEDOUT' ||
+    e?.cause?.code === 'ETIMEDOUT' ||
+    e?.cause?.code === 'UND_ERR_CONNECT_TIMEOUT'
+  );
 }
 
 async function readCapped(res: Response, maxBytes: number): Promise<string> {
@@ -667,9 +685,22 @@ export async function runLiveScan(input: string, options: LiveOptions = {}): Pro
   if (!home) {
     if (fetcher.blocked.length)
       throw new Error(`${target.origin} redirected to ${fetcher.blocked[0]}, so it wasn't scanned.`);
+    if (fetcher.failure === 'loop')
+      throw new Error(
+        `${target.origin} keeps redirecting in a loop, so nothing was checked. Fix the redirect and scan again.`,
+      );
+    if (fetcher.failure === 'timeout')
+      throw new Error(
+        `${target.origin} did not answer within ${Math.round((options.timeoutMs ?? 10_000) / 1000)} seconds, so nothing was checked. Try again later.`,
+      );
     throw new Error(`Couldn't reach ${target.origin}. Check the address and that the site is online.`);
   }
   if (home.status >= 500) throw new Error(`${target.origin} answered with an error (${home.status}). Try again later.`);
+  // A page that did not load (404, 401, 403...) has nothing to grade. Grading it would say "A" for a site nobody looked at.
+  if (home.status >= 400)
+    throw new Error(
+      `${target.origin} answered ${home.status} instead of a page, so nothing was checked. Scan an address that opens in a browser.`,
+    );
 
   const page = await loadPage(fetcher, home, options.maxBytes ?? 3_000_000);
 
