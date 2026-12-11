@@ -120,3 +120,26 @@ test('an open FastAPI route using the older openai.ChatCompletion.create is flag
   });
   assert.ok(found.includes('ai-endpoint-no-auth'));
 });
+
+test('an open FastAPI route using openai.Image.create is flagged', async () => {
+  const found = await run({
+    'requirements.txt': 'fastapi\nopenai==0.28\n',
+    'main.py':
+      'import openai\nfrom fastapi import FastAPI\napp = FastAPI()\n\n@app.post("/img")\nasync def img(prompt: str):\n    return openai.Image.create(prompt=prompt)\n',
+  });
+  assert.ok(found.includes('ai-endpoint-no-auth'));
+});
+
+for (const [name, call] of [
+  ['Mongoose-style Image.create', 'Image.create({ url: b.url })'],
+  ['Sequelize-style Embedding.create', 'Embedding.create({ docId: b.id, vector: b.vector })'],
+  ['Completion.create on an app model', 'Completion.create({ text: b.text })'],
+] as const) {
+  test(`an open route that only saves a record with ${name} is not flagged as a paid AI endpoint`, async () => {
+    const found = await run({
+      'package.json': pkg(),
+      'src/app/api/x/route.ts': `import { Image, Embedding, Completion } from '@/models';\nexport async function POST(r: Request) {\n  const b = await r.json();\n  return Response.json(await ${call});\n}\n`,
+    });
+    assert.ok(!found.includes('ai-endpoint-no-auth'));
+  });
+}
