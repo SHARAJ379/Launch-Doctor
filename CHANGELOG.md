@@ -8,7 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
-- An open endpoint that calls a paid AI API is now flagged for more call styles: `chat.completions.parse` and `.stream`, `responses.parse` and `.stream`, embeddings, audio transcription and translation, image edits and variations, legacy `completions.create`, and the older Python `openai.ChatCompletion.create`. Before, only `create`-style chat, `images.generate` and speech calls were recognised.
+- An open endpoint that calls a paid AI API is now flagged for more call styles: `chat.completions.parse` and `.stream`, `responses.parse` and `.stream`, embeddings, audio transcription and translation, image edits and variations, legacy `completions.create`, and the older Python `openai.ChatCompletion.create`. Before, only `create`-style chat, `images.generate` and speech calls were recognised. The older Python names count only with the `openai.` prefix, so an app model called `Image` or `Embedding` is not mistaken for a paid call. Thanks to Arihant Kaul (#122) for the original change.
 
 ## [0.4.13] - 2026-12-10
 
