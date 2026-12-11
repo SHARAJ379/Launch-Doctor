@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- An open endpoint that calls a paid AI API is now flagged for more call styles: `chat.completions.parse` and `.stream`, `responses.parse` and `.stream`, embeddings, audio transcription and translation, image edits and variations, legacy `completions.create`, and the older Python `openai.ChatCompletion.create`. Before, only `create`-style chat, `images.generate` and speech calls were recognised.
+
 ## [0.4.13] - 2026-12-10
 
 A release about dependencies and a gap in webhook detection. Nothing changes unless you ask for it (`--online`), except the points under Fixed. `--json` field names are unchanged.
