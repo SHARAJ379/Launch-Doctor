@@ -92,6 +92,10 @@ export function signingLiterals(code: string): SigningLiteral[] {
     args.length > 1 ? literals(args[1]!.replace(/^key\s*=\s*/, '')) : [],
   );
 
+  each(/require\(\s*["'](?:jsonwebtoken|jwt-simple)["']\s*\)\s*\.\s*(?:sign|encode)\s*\(/g, (args) =>
+    literals(args[1] ?? ''),
+  );
+
   // jose: new SignJWT(...)....sign(key), in one statement.
   for (const m of code.matchAll(/\bnew\s+(?:jose\.)?SignJWT\b/g)) {
     const chain = code.slice(m.index, m.index + 600).split(';')[0]!;

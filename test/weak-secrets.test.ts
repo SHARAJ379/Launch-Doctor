@@ -192,6 +192,7 @@ test('a weak literal in a real signing call is critical', async () => {
     "const auth = require('express-jwt');\napp.use(auth({ secret: 'secret' }));\n",
     "import { jwt } from 'hono/jwt';\napp.use('/api/*', jwt({ secret: 'supersecretkey' }));\n",
     "const jwtLib = require('jsonwebtoken');\njwtLib.sign({ a: 1 }, 'secret');\n",
+    "require('jsonwebtoken').sign({ a: 1 }, 'secret');\n",
     "const sess = require('express-session');\napp.use(sess({ secret: 'keyboard cat' }));\n",
     "app.use(require('express-session')({ secret: 'keyboard cat' }));\n",
     "import cookieSession from 'cookie-session';\napp.use(cookieSession({ keys: ['secret'] }));\n",
