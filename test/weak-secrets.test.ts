@@ -162,3 +162,52 @@ test('a weak secret in docker-compose is a warning; a variable reference or a do
   });
   assert.deepEqual(docs, []);
 });
+
+const inServer = (code: string) => run({ 'package.json': express, 'server.js': code });
+const LIB = "const jwt = require('jsonwebtoken');\n";
+
+test('code that signs no token is not reported, even beside jsonwebtoken', async () => {
+  for (const code of [
+    "const argon2 = require('argon2');\nexports.f = (h) => argon2.verify(h, 'password123');\n",
+    "const b = new TextEncoder().encode('test');\n",
+    "mock.verify(x, 'secret');\n",
+    "const field = { type: 'password', secret: 'default' };\njwt.verify(t, process.env.JWT_SECRET);\n",
+    "const o = { clientId: 'a', secret: 'changeme' };\n",
+    "jwt.verify(token, 'secret');\n",
+    "queue.session({ secret: 'changeme' });\n",
+    "jwt.sign({ note: 'secret' }, process.env.JWT_SECRET);\n",
+  ])
+    assert.deepEqual(await inServer(LIB + code), [], code);
+});
+
+test('a weak literal in a real signing call is critical', async () => {
+  for (const code of [
+    `${LIB}jwt.sign(\n  { user: { id: 1 } },\n  'secret',\n);\n`,
+    "new SignJWT({ a: 1 }).setProtectedHeader({ alg: 'HS256' }).sign(new TextEncoder().encode('secret'));\n",
+    "fastify.register(require('@fastify/jwt'), { secret: 'supersecret' });\n",
+    "fastify.register(jwt, { secret: 'supersecret' });\n",
+    "app.use(expressjwt({ secret: 'secret', algorithms: ['HS256'] }));\n",
+    "JwtModule.register({ secret: 'secretKey' });\n",
+    "passport.use(new JwtStrategy({ secretOrKey: 'secret' }, done));\n",
+    "const auth = require('express-jwt');\napp.use(auth({ secret: 'secret' }));\n",
+    "import { jwt } from 'hono/jwt';\napp.use('/api/*', jwt({ secret: 'supersecretkey' }));\n",
+    "const jwtLib = require('jsonwebtoken');\njwtLib.sign({ a: 1 }, 'secret');\n",
+    "const sess = require('express-session');\napp.use(sess({ secret: 'keyboard cat' }));\n",
+    "app.use(require('express-session')({ secret: 'keyboard cat' }));\n",
+    "import cookieSession from 'cookie-session';\napp.use(cookieSession({ keys: ['secret'] }));\n",
+    "const cookieParser = require('cookie-parser');\napp.use(cookieParser('secret'));\n",
+  ])
+    assert.deepEqual(
+      (await inServer(code)).map((f) => f.severity),
+      ['critical'],
+      code,
+    );
+});
+
+test('a weak fallback inside a signing call stays a warning or unreported, never critical', async () => {
+  const r = await inServer(`${LIB}jwt.sign({ a: 1 }, process.env.JWT_SECRET || 'secret');\n`);
+  assert.deepEqual(
+    r.map((f) => f.severity),
+    ['warning'],
+  );
+});

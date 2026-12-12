@@ -7,9 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Fixed
+### Added
+- A new logo and a social preview image in `assets/`, and the logo at the top of the README. The images are not part of the npm package.
 
-- **Guessable secrets that sign logins are reported.** A value such as `supersecretkey`, `changeme`, `keyboard cat` or `password123` passed straight to `jwt.sign`, `jwt.encode`, `session({ secret })` or `cookieParser` in server code is now critical (it was missed): anyone can forge a login. A `process.env.JWT_SECRET || "supersecretkey"` fallback that the file signs with stays a warning, and says that it is only exploitable if the variable is not set in production. The same guessable value for a token or session secret in a `docker-compose` file is a warning (`weak-secret-value`). Tests, docs, examples, `.env.example` and development or test Compose files are never reported, and a weak admin password or API key stays a warning.
+### Fixed
+- An open endpoint that calls a paid AI API is now flagged for more call styles: `chat.completions.parse` and `.stream`, `responses.parse` and `.stream`, embeddings, audio transcription and translation, image edits and variations, legacy `completions.create`, and the older Python `openai.ChatCompletion.create`. Before, only `create`-style chat, `images.generate` and speech calls were recognised. The older Python names count only with the `openai.` prefix, so an app model called `Image` or `Embedding` is not mistaken for a paid call. Thanks to Arihant Kaul (#122) for the original change.
+- **Guessable secrets that sign logins are reported.** A value such as `supersecretkey`, `changeme`, `keyboard cat` or `password123` passed straight to a call that signs (`jwt.sign`, `jwt.encode`, jose `SignJWT`, a framework JWT set-up, an express-session or cookie-session secret, `cookieParser`) in server code is now critical (it was missed): anyone can forge a login. A `process.env.JWT_SECRET || "supersecretkey"` fallback stays a warning, and says that it is only exploitable if the variable is not set in production. The same guessable value for a token or session secret in a `docker-compose` file is a warning (`weak-secret-value`). Tests, docs, examples, `.env.example` and development or test Compose files are never reported, and a weak admin password or API key stays a warning.
 
 ## [0.4.13] - 2026-12-10
 

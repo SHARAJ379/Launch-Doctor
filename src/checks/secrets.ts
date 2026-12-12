@@ -11,6 +11,7 @@ import {
 import type { Check, Finding, FindingDisplay, Location, Severity } from '../types.js';
 import { decodeJwtPayload, lineTextAt, looksLikePlaceholder, mask } from '../util.js';
 import { at, emptyOutput, noteCut, where } from './common.js';
+import { signingLiterals } from './signing-calls.js';
 
 interface KeyPattern {
   id: string;
@@ -710,31 +711,25 @@ const WEAK_SECRET_VALUE =
 export const isWeakSecretValue = (value: string): boolean =>
   value.length <= 40 && WEAK_SECRET_VALUE.test(value.toLowerCase().replace(/[-_.\s]/g, ''));
 
-/** Code that signs or checks tokens or sessions with a secret: what makes a weak value forgeable. */
-const SIGNING_USE =
-  /\b(?:jwt|jsonwebtoken|jose|jws)\b|\bSignJWT\b|\.(?:sign|verify)\s*\(|\bjwt\.(?:encode|decode)\s*\(|\bexpress-session\b|\bsession\s*\(\s*\{|\bcookie-?parser\s*\(|\bcookieParser\s*\(|\bURLSafeTimedSerializer\b|SECRET_KEY\b/i;
+interface Written {
+  m: Match;
+  name: string;
+  fallback: boolean;
+  /** The value is one anyone can guess. */
+  weak?: boolean;
+  /** The guessable value is written straight into a signing call. */
+  direct?: boolean;
+}
 
-/** A weak literal handed straight to the call that signs: jwt.sign(p, "secret"), jwt.encode(p, "secret"), session({ secret: "..." }). */
-const SIGN_LITERAL_RES = [
-  /\.(?:sign|verify)\s{0,4}\(\s{0,4}(?:[\w.$]{1,60}|\{[^{}]{0,200}\})\s{0,4},\s{0,4}(["'`])([^"'`\n]{3,40})\1/g,
-  /\bjwt\.(?:encode|decode)\s{0,4}\(\s{0,4}[^,()\n]{1,80}(?:\([^()\n]{0,60}\))?\s{0,4},\s{0,4}(["'])([^"'\n]{3,40})\1/g,
-  /\bsecret\s{0,4}:\s{0,4}(["'`])([^"'`\n]{3,40})\1/g,
-  /\bcookie-?[pP]arser\s{0,4}\(\s{0,4}(["'`])([^"'`\n]{3,40})\1/g,
-  /\bencode\s{0,4}\(\s{0,4}(["'`])([^"'`\n]{3,40})\1\s{0,4}\)/g,
-];
-
-function writtenSecrets(
-  ctx: ProjectContext,
-): { m: Match; name: string; fallback: boolean; weak?: boolean; signs?: boolean }[] {
+function writtenSecrets(ctx: ProjectContext): Written[] {
   const inCode = (f: SourceFile) => isCodeFile(f) && !isTestPath(f.path) && !NOT_CODE_THAT_SHIPS.test(f.path);
-  const out: { m: Match; name: string; fallback: boolean; weak?: boolean; signs?: boolean }[] = [];
+  const out: Written[] = [];
   const seen = new Set<string>();
-  const add = (m: Match, name: string, fallback: boolean, value = '') => {
+  const add = (m: Match, name: string, fallback: boolean, value = '', direct = false) => {
     const key = `${m.file.path}:${m.line}`;
     if (seen.has(key) || matchKeys(m.match[0]).length) return; // a provider key is reported as that key
     seen.add(key);
-    const weak = isWeakSecretValue(value);
-    out.push({ m, name, fallback, ...(weak ? { weak, signs: SIGNING_USE.test(ctx.codeOf(m.file)) } : {}) });
+    out.push({ m, name, fallback, weak: isWeakSecretValue(value), direct });
   };
   for (const re of FALLBACK_RES) {
     for (const m of ctx.findCode(re, inCode, 200)) {
@@ -751,11 +746,12 @@ function writtenSecrets(
     if (!notAValue(m.match[3]!, m.match[1]!)) add(m, m.match[1]!, false, m.match[3]!);
   }
   // The weak value handed straight to the call that signs (no constant, no variable name to look at).
-  for (const re of SIGN_LITERAL_RES) {
-    for (const m of ctx.findCode(re, inCode, 200)) {
-      const value = m.match[2]!;
-      if (!isWeakSecretValue(value) || !SIGNING_USE.test(ctx.codeOf(m.file))) continue;
-      add(m, 'The secret that signs your tokens', false, value);
+  for (const file of ctx.files) {
+    if (!inCode(file)) continue;
+    for (const { index, value } of signingLiterals(ctx.codeOf(file))) {
+      if (!isWeakSecretValue(value)) continue;
+      const m: Match = { file, index, line: ctx.lineOf(file, index), match: [value] as unknown as RegExpExecArray };
+      add(m, 'The secret that signs your tokens', false, value, true);
     }
   }
   return out;
@@ -801,32 +797,18 @@ function weakComposeSecrets(ctx: ProjectContext): Finding[] {
   return out;
 }
 
-function writtenSecretFinding({
-  m,
-  name,
-  fallback,
-  weak,
-  signs,
-}: {
-  m: Match;
-  name: string;
-  fallback: boolean;
-  weak?: boolean;
-  signs?: boolean;
-}): Finding {
+function writtenSecretFinding({ m, name, fallback, weak, direct }: Written): Finding {
   const loc = at(m);
-  // A guessable fallback that the file signs with: said plainly, since it only matters when the variable is unset.
-  const weakFallback = fallback && weak === true && signs === true && SIGNING_NAME.test(name);
-  // A guessable literal handed straight to the call that signs.
-  const weakDirect = !fallback && weak === true && signs === true && name.startsWith('The secret that signs');
+  // A guessable fallback for a signing secret: said plainly, since it only matters when the variable is unset.
+  const weakFallback = fallback && weak === true && SIGNING_NAME.test(name);
   return {
     id: 'hardcoded-fallback-secret',
     severity: fallback ? 'warning' : 'critical',
     title: fallback ? `${name} falls back to a value written in your code` : `${name} is written directly in your code`,
-    why: weakDirect
+    why: direct
       ? `${name} is a value anyone can guess ("supersecretkey", "changeme" and the like are the first things an attacker tries), and it is written straight into the call that signs your logins or sessions. Anyone can forge a token and sign in as any user, admin included.`
       : weakFallback
-        ? `${name} falls back to a value anyone can guess, and your code uses it to sign logins or sessions. This is only exploitable if ${name} is not set in production: then anyone can forge a token and sign in as any user, admin included. If it is set, the fallback is never used. Remove the fallback, so a missing value stops the app instead.`
+        ? `${name} falls back to a value anyone can guess, for a secret that signs logins or sessions. This is only exploitable if ${name} is not set in production: then anyone can forge a token and sign in as any user, admin included. If it is set, the fallback is never used. Remove the fallback, so a missing value stops the app instead.`
         : fallback
           ? `If ${name} is ever missing on the server, your app quietly uses the value in the code, which anyone who sees the code knows. They could sign in as anyone or forge requests.`
           : `Anyone who can read this code, or an old copy of it, knows ${name} and can use it to get in or forge sessions.`,
