@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- `launch-doctor report-false-alarm [finding id] [folder]` prints a link to a prefilled GitHub issue. It opens nothing and sends nothing. The text holds only the Launch Doctor version, the check id and title, the severity and the flagged file's extension, never code, paths or secret values.
+
+### Changed
+- The package description, keywords and the start of the README say more plainly what the tool is for, and the README now says it is not a security audit.
+
 ## [0.4.14] - 2026-12-13
 
 A release about guessable signing secrets and open AI endpoints. A project that passed with 0.4.13 can now fail `--ci`: both changes under Fixed can add findings, and both can add critical ones.
