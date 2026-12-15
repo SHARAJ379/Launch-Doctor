@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- The access checks now follow Express code across files, so results can change in both directions.
+  - A handler passed by name (`app.post('/x', mw, createThing)`), in the same file or imported, is analysed. Before, the route was skipped.
+  - A router mounted from another file (`app.use('/api', requireAuth, router)`) takes the mount's path and sign-in. This removes false `api-write-no-auth` and `api-list-no-auth` findings, and some routes can now get `missing-ownership-check`.
+  - Routes behind an admin-only `router.use(...)` are no longer asked who owns the record.
+- A handler or router that cannot be followed is listed under "check yourself" as needing manual review, and is not counted as passed. How a middleware is judged has not changed.
+
 ## [0.4.14] - 2026-12-13
 
 A release about guessable signing secrets and open AI endpoints. A project that passed with 0.4.13 can now fail `--ci`: both changes under Fixed can add findings, and both can add critical ones.
