@@ -36,7 +36,7 @@ Launch Doctor is useful because it is fast and specific. That also means it has 
 
 **Express routes**
 These are not reported, so their absence from a report says nothing about them:
-- Chained routes such as `app.route("/notes").post(...)` are not analysed.
+- Chained routes are read when the path is written in the call, as in `app.route("/notes").post(...)`. With the path in a variable they are not analysed.
 - Fastify plugins are not analysed: routes registered as `fastify.post(...)`, and prefixes or sign-in added with `register`.
 - Routes are read on objects named `app`, `router`, `routes` or ending in `Router`. Others (for example `authRoutes.post(...)`) are not analysed. Mounting such a router may be listed as not checked.
 - Methods of class controllers (`const notes = new NotesController(); app.post("/notes", notes.create)`) are not followed. They are listed as not checked.
