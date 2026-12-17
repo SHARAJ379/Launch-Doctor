@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### If you use `--ci`, the Action or the grade
+
+- **A run that passed before can now fail `--ci`**, because of new critical findings: a webhook that skips the signature check when no signature is sent (`webhook-missing-signature-fallback`), Firebase rules that let any signed-in user write everything (`firebase-signed-in-rules`; a warning when it is read only), and live keys in `src/build/`, `src/generated/` or AI tool settings files such as `.cursor/mcp.json`.
+- **With `--fail-on warning`, it can also fail** because of the new warning `supabase-self-escalation-policy`, or read-only `firebase-signed-in-rules`.
+- **A Supabase, Firebase or Appwrite app whose access rules are not in the repository now gets a B instead of an A**, for Security basics and overall (score 89 at most). Apps with any other database keep their grade. This does not change the `--ci` exit code: `--ci` looks at findings, not at the grade. The `grade` and `score` values in `--json`, the badge and `--record` do change.
+
+### Added
+- `webhook-missing-signature-fallback`: `if (sig) verify; else JSON.parse(body)` and similar handlers.
+- `firebase-signed-in-rules`: `request.auth != null` as the only condition on a catch-all such as `match /{document=**}`, in Firestore and Storage rules.
+- `supabase-self-escalation-policy`: users can update their own row in a table with a `role`, `is_admin`, `plan` or `credits` column, and no revoke or trigger was found that would stop them changing it.
+- Keys are searched for in AI tool settings files (`.cursor/mcp.json`, `.vscode/mcp.json`, `.claude/settings.json` and a few more) and in `build` and `generated` folders under `src/`. Those folders are listed as checked for keys only (`keys-only` in `notRead`).
+
+### Changed
+- No A, for Security basics or overall, while a Supabase, Firebase or Appwrite app's access rules could not be checked.
+
 ## [0.4.16] - 2026-12-16
 
 ### Fixed
