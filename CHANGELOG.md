@@ -7,11 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### If you use `--ci`, the Action or the grade
+## [0.4.17] - 2026-12-17
 
-- **A run that passed before can now fail `--ci`**, because of new critical findings: a webhook that skips the signature check when no signature is sent (`webhook-missing-signature-fallback`), Firebase rules that let any signed-in user write everything (`firebase-signed-in-rules`; a warning when it is read only), and live keys in `src/build/`, `src/generated/` or AI tool settings files such as `.cursor/mcp.json`.
-- **With `--fail-on warning`, it can also fail** because of the new warning `supabase-self-escalation-policy`, or read-only `firebase-signed-in-rules`.
-- **A Supabase, Firebase or Appwrite app whose access rules are not in the repository now gets a B instead of an A**, for Security basics and overall (score 89 at most). Apps with any other database keep their grade. This does not change the `--ci` exit code: `--ci` looks at findings, not at the grade. The `grade` and `score` values in `--json`, the badge and `--record` do change.
+A release about cases that got an A and should not have. A project that passed with 0.4.16 can now fail `--ci`.
+
+### If you used 0.4.16
+
+- **Security basics can now show B instead of A** when a Supabase, Firebase or Appwrite app's access rules are not in the repo, because Launch Doctor could not check them. The overall grade is capped at B too. Apps with any other database keep their grade.
+- **New findings can add critical findings, so `--ci` can fail a run that passed before:**
+  - a webhook that uses the message without checking it when no signature header is sent (`webhook-missing-signature-fallback`, critical)
+  - Firestore or Storage rules where a catch-all such as `match /{document=**}` only checks `request.auth != null` (`firebase-signed-in-rules`, critical when it allows writes, a warning when it is read only)
+  - a live key in `.cursor/mcp.json` and similar AI tool settings files, or in `src/build/` or `src/generated/`
+- **Role escalation on own-row updates is a new warning** (`supabase-self-escalation-policy`): users can update their own row in a table with a `role`, `is_admin`, `plan` or `credits` column. A warning fails `--ci` only with `--fail-on warning`.
+- **The grade cap alone never changes the exit code.** `--ci` looks at findings, not at the grade. The `grade` and `score` values in `--json`, the badge and `--record` do change.
+- If you installed hooks, run `npx launch-doctor@0.4.17 init --hooks --upgrade`. Hooks you already have keep the old version until you do.
 
 ### Added
 - `webhook-missing-signature-fallback`: `if (sig) verify; else JSON.parse(body)` and similar handlers.
