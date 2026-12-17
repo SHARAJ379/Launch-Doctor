@@ -22,6 +22,7 @@ import {
   middlewareSources,
 } from './common.js';
 import { replaySql } from './sql-replay.js';
+import { corsCredentials } from './cors.js';
 import { MIDDLEWARE_BLOCKS, matcherEntries } from './costs.js';
 
 /*
@@ -776,6 +777,7 @@ export const accessCheck: Check = {
     'missing-ownership-check',
     'user-metadata-role',
     'mass-assignment',
+    'cors-any-origin-credentials',
     'client-only-admin-check',
     'jwt-not-verified',
     'jwt-none-algorithm',
@@ -1442,6 +1444,8 @@ export const accessCheck: Check = {
           `${seen.length > 5 ? `; and ${seen.length - 5} more` : ''}. Open each and confirm that it rejects callers who aren't signed in, where it should.`,
       });
     }
+
+    corsCredentials(ctx, server, out);
 
     // 9. What only a real test can show.
     if (hasAccounts || usesSupabase || units.length) {

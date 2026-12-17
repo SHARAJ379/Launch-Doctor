@@ -346,6 +346,15 @@ export const RULE_EXPLANATIONS: Record<string, RuleExplanation> = {
       'Keep roles in app_metadata (Supabase) or publicMetadata (Clerk), which only the server can change, or in your own table.',
     falsePositiveHint: `Metadata that only drives cosmetic things (a theme, a display name) is fine. ${IGNORE_HINT}`,
   },
+  'cors-any-origin-credentials': {
+    title: 'CORS allows any website together with cookies',
+    whyItMatters:
+      'If any origin is allowed to send credentials, another website can read your users’ data while they are signed in.',
+    howToConfirm:
+      'Send a request with an Origin header for a site you do not own and look at the Access-Control-Allow-Origin and Access-Control-Allow-Credentials headers in the answer.',
+    howToFix: 'List the origins that are allowed, and allow credentials only for those.',
+    falsePositiveHint: `An API that uses no cookies, or is only reachable from a private network, is not exposed this way. ${IGNORE_HINT}`,
+  },
   'mass-assignment': {
     title: 'Whole request body saved to the database',
     whyItMatters:

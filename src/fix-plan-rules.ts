@@ -133,6 +133,7 @@ export const FIX_RULES: Record<string, FixRule> = {
   'missing-ownership-check': code('server-auth', 'about 30 min', 'file'),
   'user-metadata-role': code('server-auth', 'about 30 min', 'file'),
   'mass-assignment': code('server-auth', 'about 30 min', 'file'),
+  'cors-any-origin-credentials': code('server-auth', 'about 30 min', 'file'),
   'client-only-admin-check': code('client-gate', 'about 30 min', 'project'),
   'jwt-not-verified': code('server-auth', 'about 30 min', 'file'),
   'jwt-none-algorithm': code('server-auth', 'about 5 min', 'file'),
