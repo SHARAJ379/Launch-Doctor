@@ -40,9 +40,38 @@ export const gradeText = (report: Pick<Report, 'grade' | 'ungraded'>): string =>
  * The verdict with warnings and no critical issue. An A needs every warning fixed, so that is the number. `grades`
  * are the grades shown with it: "Almost ready" is only for a B, so one C or D among them reads "Getting there".
  */
-export function warningsVerdict(warnings: number, grades: (Grade | null | undefined)[]): string {
+export function warningsVerdict(
+  warnings: number,
+  grades: (Grade | null | undefined)[],
+  categories: readonly CategoryResult[] = [],
+): string {
   const lead = grades.some((g) => g === 'C' || g === 'D') ? 'Getting there' : 'Almost ready';
-  return `${lead}: fix ${plural(warnings, 'thing')} to get an A`;
+  // With a security check that could not be made, fixing the warnings leads to a B, so no A is promised.
+  const promise = uncheckedSecurity(categories).length ? '' : ' to get an A';
+  return `${lead}: fix ${plural(warnings, 'thing')}${promise}`;
+}
+
+/** Checklist items that mean the database's access rules were not in the files, whatever else the check could verify. */
+export const RULES_NOT_SEEN: ReadonlySet<string> = new Set([
+  'supabase-rls-dashboard',
+  'firebase-rules-console',
+  'appwrite-permissions-console',
+]);
+
+/**
+ * The security categories that apply to the project and were not checked: nothing in them could be verified, the
+ * database rules are not in the files, or the check crashed. While there is one, the best grade is a B. A category
+ * left out with --only or --skip is the user's choice and is not one of them.
+ */
+export function uncheckedSecurity(categories: readonly CategoryResult[]): CategoryResult[] {
+  return categories.filter(
+    (c) =>
+      (GRADE_GROUPS.security as readonly string[]).includes(c.id) &&
+      !c.skipped &&
+      (c.notChecked ||
+        c.note?.startsWith('This check crashed') ||
+        (c.id === 'database' && c.manual.some((m) => RULES_NOT_SEEN.has(m.id)))),
+  );
 }
 
 /** The score of a list of categories and the counts behind it. */
@@ -61,7 +90,7 @@ function tally(categories: CategoryResult[]) {
   // Any critical issue means "not ready" (an F), whatever the average says.
   // An A means nothing left to fix.
   if (critical > 0) score = Math.min(score, CRITICAL_CAP);
-  else if (warning > 0) score = Math.min(score, 89);
+  else if (warning > 0 || uncheckedSecurity(categories).length) score = Math.min(score, 89);
 
   return { score, grade: toGrade(score), counts: { critical, warning, manual, baseline: 0 } };
 }
@@ -75,7 +104,7 @@ export function overall(categories: CategoryResult[]) {
     counts.critical > 0
       ? `Not ready to launch: fix ${plural(counts.critical, 'critical issue')} first`
       : counts.warning > 0
-        ? warningsVerdict(counts.warning, [grade, ...groups])
+        ? warningsVerdict(counts.warning, [grade, ...groups], categories)
         : CLEAN_VERDICT;
 
   return { score, grade, verdict, counts };

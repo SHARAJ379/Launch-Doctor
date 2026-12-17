@@ -173,3 +173,296 @@ function fallback(ctx: ProjectContext, file: SourceFile, index: number, provider
     },
   };
 }
+
+// ---------- no signature header, so no check at all ----------
+
+/** A variable or header that holds the signature the sender attached. */
+const SIGNATURE_NAME = /\b\w*sig(?:nature)?(?:_?header)?\b|stripe-signature/i;
+const MAX_IFS = 500;
+
+/** The index of the ")" that closes the "(" at `open`, or -1. */
+function closingParen(bare: string, open: number): number {
+  let depth = 0;
+  for (let i = open; i < Math.min(bare.length, open + MAX_BLOCK); i++) {
+    if (bare[i] === '(') depth++;
+    else if (bare[i] === ')' && --depth === 0) return i;
+  }
+  return -1;
+}
+
+/** The body of an if or else that starts at `from`: a braced block, or one statement. Offsets into `bare`. */
+function branch(bare: string, from: number): { start: number; end: number } | null {
+  let i = from;
+  while (i < bare.length && /\s/.test(bare[i]!)) i++;
+  if (bare[i] === '{') {
+    const end = closing(bare, i);
+    return end < 0 ? null : { start: i + 1, end };
+  }
+  const stop = bare.slice(i, i + 400).search(/[;\n]/);
+  return stop < 0 ? null : { start: i, end: i + stop + 1 };
+}
+
+/** Is this condition true when the signature is missing ("!sig", "sig == null")? */
+function asksForMissing(condition: string): boolean {
+  return (
+    /!\s*\(?\s*(?:[\w$]+(?:\?\.|\.))*\w*sig(?:nature)?(?:_?header)?\b(?!\s*[.(])/i.test(condition) ||
+    /\bsig(?:nature)?(?:_?header)?\w*\s*===?\s*(?:null|undefined|["']{2})/i.test(condition) ||
+    /\bnot\s+\w*sig/i.test(condition) ||
+    /\bsig\w*\s+is\s+None\b/i.test(condition)
+  );
+}
+
+/** Is this condition true only when the signature is there ("sig", "sig && secret")? */
+function asksForPresent(condition: string): boolean {
+  if (/\|\||\bor\b|[=!]==?|[<>]/.test(condition)) return false;
+  return condition
+    .split(/&&|\band\b/)
+    .some((part) => /^\s*\(?\s*(?:[\w$]+(?:\?\.|\.))*\w*sig(?:nature)?(?:_?header)?\s*\)?\s*$/i.test(part));
+}
+
+function takesBody(block: string, bareBlock: string): RegExpExecArray | null {
+  if (/NODE_ENV|\bDEBUG\b|\bis_?dev\w*/i.test(block)) return null;
+  if (VERIFY_CALL.test(block) || refuses(topLevel(bareBlock), block)) return null;
+  return UNVERIFIED_DATA.exec(block);
+}
+
+/** The offset where the body is used because no signature was sent, in JavaScript, or -1. */
+function jsMissingSignature(code: string): number {
+  const bare = withoutStrings(code);
+  for (const m of [...bare.matchAll(/\bif\s*\(/g)].slice(0, MAX_IFS)) {
+    const open = m.index + m[0].length - 1;
+    const close = closingParen(bare, open);
+    if (close < 0 || close - open > 400) continue;
+    const condition = code.slice(open + 1, close);
+    if (!SIGNATURE_NAME.test(condition) || /NODE_ENV|\bis_?dev\w*/i.test(condition)) continue;
+    const then = branch(bare, close + 1);
+    if (!then) continue;
+    const thenCode = code.slice(then.start, then.end);
+    if (asksForPresent(condition) && VERIFY_CALL.test(thenCode)) {
+      const elseWord = /^[\s}]*else\b(?!\s+if\b)/.exec(bare.slice(then.end, then.end + 200));
+      const otherwise = elseWord ? branch(bare, then.end + elseWord[0].length) : null;
+      if (otherwise) {
+        const used = takesBody(code.slice(otherwise.start, otherwise.end), bare.slice(otherwise.start, otherwise.end));
+        if (used) return otherwise.start + used.index;
+      } else if (!elseWord) {
+        // let event = JSON.parse(body); if (sig) event = constructEvent(...)
+        const target = /(?:^|[;{}\n])\s*(\w+)\s*=\s*(?:await\s+)?[^;\n]{0,200}construct_?event/i.exec(thenCode)?.[1];
+        const from = Math.max(0, m.index - 600);
+        const first = target
+          ? new RegExp(`\\b${target}\\b(?:\\s*:[^=\\n]{0,80})?\\s*=\\s*JSON\\.parse\\s*\\(`).exec(
+              code.slice(from, m.index),
+            )
+          : null;
+        if (first) return from + first.index;
+      }
+    } else if (asksForMissing(condition)) {
+      const used = takesBody(thenCode, bare.slice(then.start, then.end));
+      if (used && VERIFY_CALL.test(code.slice(then.end, then.end + 4000))) return then.start + used.index;
+    }
+  }
+  // event = sig ? stripe.webhooks.constructEvent(...) : JSON.parse(body)
+  const ternary =
+    /\w*sig(?:nature)?(?:_?header)?\s*\?\s*(?:await\s+)?[\w$.]{0,80}construct_?event(?:async)?\s*\([^;{}]{0,300}\)\s*:\s*(?=\(?\s*(?:JSON\.parse|await\s+(?:req|request)\.json))/i.exec(
+      code,
+    );
+  return ternary ? ternary.index + ternary[0].length : -1;
+}
+
+/** The same in Python, by indentation. */
+function pyMissingSignature(code: string): number {
+  const lines = code.split('\n');
+  const indentOf = (line: string) => line.length - line.trimStart().length;
+  const starts: number[] = [];
+  let offset = 0;
+  for (const line of lines) {
+    starts.push(offset);
+    offset += line.length + 1;
+  }
+  const bodyEnd = (i: number): number => {
+    const own = indentOf(lines[i]!);
+    let j = i + 1;
+    while (j < lines.length && j - i < 500 && (!lines[j]!.trim() || indentOf(lines[j]!) > own)) j++;
+    return j;
+  };
+  let ifs = 0;
+  for (let i = 0; i < lines.length && ifs < MAX_IFS; i++) {
+    const head = /^\s*if\s+(.{1,300}):\s*(?:#.*)?$/.exec(lines[i]!);
+    if (!head) continue;
+    ifs++;
+    const condition = head[1]!;
+    if (!SIGNATURE_NAME.test(condition) || /\bDEBUG\b|\bis_?dev/i.test(condition)) continue;
+    const after = bodyEnd(i);
+    let from: number;
+    let to: number;
+    if (asksForMissing(condition) && VERIFY_CALL.test(lines.slice(after, after + 120).join('\n'))) {
+      from = i + 1;
+      to = after;
+    } else if (
+      asksForPresent(condition) &&
+      VERIFY_CALL.test(lines.slice(i + 1, after).join('\n')) &&
+      /^\s*else\s*:/.test(lines[after] ?? '')
+    ) {
+      from = after + 1;
+      to = bodyEnd(after);
+    } else continue;
+    const block = lines.slice(from, to);
+    const text = block.join('\n');
+    const first = block.find((l) => l.trim());
+    const own = block.filter((l) => l.trim() && indentOf(l) === indentOf(first!)).join('\n');
+    const used = UNVERIFIED_DATA.exec(text);
+    if (!used || VERIFY_CALL.test(text) || /\bDEBUG\b/.test(text) || refuses(own, text)) continue;
+    return starts[from]! + used.index;
+  }
+  return -1;
+}
+
+// ---------- the check runs, and nobody looks at the answer ----------
+
+const RESULT_CALL =
+  /\b(constructEventAsync|constructEvent|construct_event|validateWebhookSignature|validatePaymentVerification|isSignatureValid)\s*\(/g;
+/** These answer true or false. They do not throw, so ignoring the answer accepts everything. */
+const ANSWERS = /^(?:validateWebhookSignature|validatePaymentVerification|isSignatureValid)$/;
+/** What may stand between the start of a statement and the call: "stripe.webhooks.", "getStripe().webhooks.". */
+const RECEIVER = String.raw`(?:(?:[\w$]+(?:\(\))?)\s*(?:\?\.|\.)\s*)*`;
+const BARE_CALL = new RegExp(`^\\s*(await\\s+)?${RECEIVER}$`);
+const ASSIGNED_CALL = new RegExp(
+  `^\\s*(?:(?:const|let|var)\\s+)?([A-Za-z_$][\\w$]*)\\s*(?::[^=]{0,80})?=\\s*(await\\s+)?${RECEIVER}$`,
+);
+
+/** Is `index` inside a try whose catch neither throws nor returns? */
+function inSwallowingTry(bare: string, index: number): boolean {
+  for (const m of [...bare.slice(0, index).matchAll(/\btry\s*\{/g)].slice(-MAX_TRIES)) {
+    const open = m.index + m[0].length - 1;
+    const end = closing(bare, open);
+    if (end < index) continue;
+    const handler = /^\s*catch\s*(?:\([^)]*\)\s*)?\{/.exec(bare.slice(end + 1, end + 200));
+    if (!handler) continue;
+    const from = end + handler[0].length;
+    const to = closing(bare, from);
+    if (to < 0) continue;
+    if (!/\b(?:throw|return)\b|\bnext\s*\(|\b[45]\d\d\b/.test(bare.slice(from + 1, to))) return true;
+  }
+  return false;
+}
+
+/** A signature check whose answer is thrown away. `stops` says whether a bad signature still ends the request. */
+function unusedResult(code: string, python: boolean): { index: number; stops: boolean } | null {
+  const bare = withoutStrings(code);
+  for (const m of [...bare.matchAll(RESULT_CALL)].slice(0, MAX_TRIES)) {
+    const name = m[1]!;
+    const close = closingParen(bare, m.index + m[0].length - 1);
+    if (close < 0) continue;
+    const lineStart = bare.lastIndexOf('\n', m.index - 1) + 1;
+    const from = Math.max(lineStart, m.index - 300);
+    const lead = bare.slice(from, m.index);
+    const cut = Math.max(lead.lastIndexOf(';'), lead.lastIndexOf('{'), lead.lastIndexOf('}')) + 1;
+    const statement = lead.slice(cut);
+    // A call that continues the line above ("event =\n  stripe...", "if (\n  !isValid(") is part of that line.
+    const before = bare.slice(Math.max(0, lineStart - 200), lineStart).trimEnd();
+    if (!cut && !statement.includes('=') && /(?:[=(,?:&|.+!\\]|=>|\breturn)$/.test(before)) continue;
+    if (/^\s*(?:\.|\?|&&|\|\||\)|,|==|!=|\[)/.test(bare.slice(close + 1, close + 40))) continue;
+    const call = BARE_CALL.exec(statement);
+    const assigned = call ? null : ASSIGNED_CALL.exec(statement);
+    let awaited: boolean;
+    if (call) awaited = python || Boolean(call[1]);
+    else if (assigned) {
+      const variable = assigned[1]!.replace(/\$/g, '\\$');
+      const rest = `${code.slice(0, from + cut)}\n${code.slice(close + 1)}`;
+      const uses = [...rest.matchAll(new RegExp(`(?<![\\w$.])${variable}(?![\\w$])`, 'g'))].filter(
+        // "let event;" declares it, which is not a use.
+        (u) => !/\b(?:let|var)\s+$/.test(rest.slice(Math.max(0, u.index - 12), u.index)),
+      );
+      if (uses.length) continue;
+      awaited = python || Boolean(assigned[2]);
+    } else continue;
+    // A method being defined or declared, not called: "constructEvent(body) {", or "constructEvent(body: string): Event"
+    // in an interface.
+    if (/^\s*[:{]/.test(bare.slice(close + 1, close + 160)) || /\b(?:function|def)\s/.test(statement)) continue;
+    if (ANSWERS.test(name)) return { index: m.index, stops: false };
+    if (name === 'constructEventAsync' && !awaited) return { index: m.index, stops: false };
+    if (!python && inSwallowingTry(bare, m.index)) return { index: m.index, stops: false };
+    // It throws on a bad signature, so this only matters when the body is then read some other way.
+    if (UNVERIFIED_DATA.test(code.slice(close))) return { index: m.index, stops: true };
+  }
+  return null;
+}
+
+/** Signature checks that can be walked around: skipped when no header is sent, or run and then ignored. */
+export function signatureGaps(ctx: ProjectContext, server: FileFilter): Fallback[] {
+  const out: Fallback[] = [];
+  for (const file of ctx.files) {
+    if (!server(file) || !/\.(?:[cm]?[jt]sx?|py)$/.test(file.path)) continue;
+    const code = ctx.codeOf(file);
+    if (!VERIFY_CALL.test(code)) continue;
+    const python = file.path.endsWith('.py');
+    const provider = providerOf(code);
+    const missing = python ? pyMissingSignature(code) : jsMissingSignature(code);
+    if (missing >= 0) out.push(missingSignature(ctx, file, missing, provider));
+    const unused = unusedResult(code, python);
+    if (unused) out.push(unusedFinding(ctx, file, unused.index, unused.stops, provider));
+  }
+  return out;
+}
+
+function missingSignature(ctx: ProjectContext, file: SourceFile, index: number, provider: string): Fallback {
+  const loc: Location = { file: file.path, line: ctx.lineOf(file, index) };
+  const name = provider ? `${provider} ` : '';
+  return {
+    provider,
+    finding: {
+      id: 'webhook-missing-signature-fallback',
+      severity: 'critical',
+      title: `Your ${name}webhook skips the signature check when no signature is sent`,
+      display: {
+        title: `Anyone can fake a ${name}webhook: leaving out the signature skips the check`,
+        reason: 'without the header, the body is used as it is',
+      },
+      why: 'The signature is only checked if the request has one. When it is missing, the code parses the body and carries on. The sender decides which headers to send, so anyone can post a made-up message (for a payment webhook, "payment succeeded") without one.',
+      location: loc,
+      fixPrompt:
+        `My ${name}webhook (${where(loc)}) uses the unverified request body when the signature header is missing. Please:\n` +
+        `1. Return a 400 response when the signature header is missing, before reading the body as data.\n` +
+        `2. Always run the signature check, and use only the event it returns.\n` +
+        `3. Make sure the webhook signing secret is set in every environment.\n` +
+        `Tell me how to test that a request with no signature header is refused.`,
+    },
+  };
+}
+
+function unusedFinding(
+  ctx: ProjectContext,
+  file: SourceFile,
+  index: number,
+  stops: boolean,
+  provider: string,
+): Fallback {
+  const loc: Location = { file: file.path, line: ctx.lineOf(file, index) };
+  const name = provider ? `${provider} ` : '';
+  return {
+    provider,
+    finding: {
+      id: 'webhook-verify-unused',
+      severity: stops ? 'warning' : 'critical',
+      title: stops
+        ? `Your ${name}webhook checks the signature but then reads the body itself`
+        : `Your ${name}webhook checks the signature and never looks at the answer`,
+      ...(stops
+        ? {}
+        : {
+            display: {
+              title: `Anyone can fake a ${name}webhook: the result of the signature check is ignored`,
+              reason: 'a failed check does not stop the request',
+            },
+          }),
+      why: stops
+        ? 'The signature check is called, but what it returns is thrown away and the body is parsed separately. That is safe only as long as the check throws, runs first and covers exactly the bytes that are parsed. One small edit and fake messages get through. Use the event the check returns.'
+        : 'The signature check is called, but its result is not used and a failed check does not end the request. So a message with a wrong signature is handled like a real one, and anyone can send "payment succeeded".',
+      location: loc,
+      fixPrompt:
+        `My ${name}webhook (${where(loc)}) calls the signature check but does not use its result. Please:\n` +
+        `1. Wait for the check, and return a 400 response if it throws or returns false.\n` +
+        `2. Use the event the check returns (or, if it only returns true or false, parse the raw body only after it returned true).\n` +
+        `Tell me how to test that a request with a wrong signature is refused.`,
+    },
+  };
+}

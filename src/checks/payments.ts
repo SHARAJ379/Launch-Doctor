@@ -3,7 +3,7 @@ import type { Check, CheckOutput, Finding, Location } from '../types.js';
 import { uniqueBy } from '../util.js';
 import { importsOf, resolveImport } from '../routes.js';
 import { appCode, at, emptyOutput, isRouteLike, notApplicable, serverCode, where } from './common.js';
-import { verifyFallbacks } from './webhook-fallback.js';
+import { signatureGaps, verifyFallbacks } from './webhook-fallback.js';
 
 const OTHER_PROVIDERS: Record<string, string> = {
   '@polar-sh/sdk': 'Polar',
@@ -339,6 +339,8 @@ export const paymentsCheck: Check = {
     'paddle-webhook-parsed-body',
     'paddle-no-webhook',
     'webhook-verify-fallback',
+    'webhook-missing-signature-fallback',
+    'webhook-verify-unused',
     'other-provider-webhooks',
     'live-test-purchase',
     'failed-and-cancelled',
@@ -364,7 +366,7 @@ export const paymentsCheck: Check = {
     ];
 
     // A webhook that ignores a failed signature check counts whoever sends it.
-    const fallbacks = verifyFallbacks(ctx, server);
+    const fallbacks = [...verifyFallbacks(ctx, server), ...signatureGaps(ctx, server)];
     const paying = stripeServer || stripeClient || stripeLinks || razorpay || lemon || paddle || others.length > 0;
     if (!paying && !fallbacks.length) return notApplicable('No payment provider found');
     const out = emptyOutput();
@@ -502,7 +504,7 @@ export const paymentsCheck: Check = {
     }
 
     // Never say a provider's webhooks check the signature when one of them ignores the answer.
-    for (const f of fallbacks) {
+    for (const f of fallbacks.filter((x) => x.finding.severity === 'critical')) {
       out.passed = out.passed.filter((line) => !f.provider || !line.startsWith(f.provider));
     }
     if (!paying) return out;
