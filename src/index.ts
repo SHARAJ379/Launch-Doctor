@@ -25,6 +25,7 @@ import {
   groupGrade,
   overall,
   RULES_NOT_SEEN,
+  RULES_NOT_SEEN_NOTE,
   scoreCategory,
   toGrade,
   TOO_LITTLE_VERDICT,
@@ -172,6 +173,9 @@ export async function runDoctor(root: string, options: Options = {}): Promise<Re
         (check.id === 'email' && out.manual.some((m) => m.id === 'email-dns')) ||
         // A pass about migrations says nothing about who can read the tables.
         (check.id === 'database' && out.manual.some((m) => RULES_NOT_SEEN.has(m.id))));
+    // Noted before ignores are applied: it is what caps the grade, and silencing the reminder must not lift that.
+    const rulesNotSeen = !only && check.id === 'database' && out.manual.some((m) => RULES_NOT_SEEN.has(m.id));
+    if (rulesNotSeen) out = { ...out, note: RULES_NOT_SEEN_NOTE };
     const outside = only ? out.findings.filter((f) => !f.location || !only.has(f.location.file)).length : 0;
     // Reporting on some files only: keep findings in those files. "Passed" lines and the checklist describe
     // the whole project, so they would mislead here.

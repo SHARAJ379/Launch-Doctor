@@ -301,7 +301,7 @@ export function gradePath(report: Report, scope: GradeScope = 'overall'): GradeP
   const unchecked = uncheckedSecurity(scoped);
   if (unchecked.length)
     notes.push(
-      `No A is possible while a security category is not checked (${unchecked.map((c) => c.name).join(', ')}): the best grade until then is a B, whatever is fixed.`,
+      `No A is possible while the Supabase, Firebase or Appwrite access rules are not checked: the best grade until then is a B, whatever is fixed.`,
     );
   if (current.grade === 'A') notes.push('The grade is already an A: there is nothing left to fix for it.');
   if (all.some((f) => f.baseline))

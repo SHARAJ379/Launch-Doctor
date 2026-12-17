@@ -316,78 +316,7 @@ function pyMissingSignature(code: string): number {
   return -1;
 }
 
-// ---------- the check runs, and nobody looks at the answer ----------
-
-const RESULT_CALL =
-  /\b(constructEventAsync|constructEvent|construct_event|validateWebhookSignature|validatePaymentVerification|isSignatureValid)\s*\(/g;
-/** These answer true or false. They do not throw, so ignoring the answer accepts everything. */
-const ANSWERS = /^(?:validateWebhookSignature|validatePaymentVerification|isSignatureValid)$/;
-/** What may stand between the start of a statement and the call: "stripe.webhooks.", "getStripe().webhooks.". */
-const RECEIVER = String.raw`(?:(?:[\w$]+(?:\(\))?)\s*(?:\?\.|\.)\s*)*`;
-const BARE_CALL = new RegExp(`^\\s*(await\\s+)?${RECEIVER}$`);
-const ASSIGNED_CALL = new RegExp(
-  `^\\s*(?:(?:const|let|var)\\s+)?([A-Za-z_$][\\w$]*)\\s*(?::[^=]{0,80})?=\\s*(await\\s+)?${RECEIVER}$`,
-);
-
-/** Is `index` inside a try whose catch neither throws nor returns? */
-function inSwallowingTry(bare: string, index: number): boolean {
-  for (const m of [...bare.slice(0, index).matchAll(/\btry\s*\{/g)].slice(-MAX_TRIES)) {
-    const open = m.index + m[0].length - 1;
-    const end = closing(bare, open);
-    if (end < index) continue;
-    const handler = /^\s*catch\s*(?:\([^)]*\)\s*)?\{/.exec(bare.slice(end + 1, end + 200));
-    if (!handler) continue;
-    const from = end + handler[0].length;
-    const to = closing(bare, from);
-    if (to < 0) continue;
-    if (!/\b(?:throw|return)\b|\bnext\s*\(|\b[45]\d\d\b/.test(bare.slice(from + 1, to))) return true;
-  }
-  return false;
-}
-
-/** A signature check whose answer is thrown away. `stops` says whether a bad signature still ends the request. */
-function unusedResult(code: string, python: boolean): { index: number; stops: boolean } | null {
-  const bare = withoutStrings(code);
-  for (const m of [...bare.matchAll(RESULT_CALL)].slice(0, MAX_TRIES)) {
-    const name = m[1]!;
-    const close = closingParen(bare, m.index + m[0].length - 1);
-    if (close < 0) continue;
-    const lineStart = bare.lastIndexOf('\n', m.index - 1) + 1;
-    const from = Math.max(lineStart, m.index - 300);
-    const lead = bare.slice(from, m.index);
-    const cut = Math.max(lead.lastIndexOf(';'), lead.lastIndexOf('{'), lead.lastIndexOf('}')) + 1;
-    const statement = lead.slice(cut);
-    // A call that continues the line above ("event =\n  stripe...", "if (\n  !isValid(") is part of that line.
-    const before = bare.slice(Math.max(0, lineStart - 200), lineStart).trimEnd();
-    if (!cut && !statement.includes('=') && /(?:[=(,?:&|.+!\\]|=>|\breturn)$/.test(before)) continue;
-    if (/^\s*(?:\.|\?|&&|\|\||\)|,|==|!=|\[)/.test(bare.slice(close + 1, close + 40))) continue;
-    const call = BARE_CALL.exec(statement);
-    const assigned = call ? null : ASSIGNED_CALL.exec(statement);
-    let awaited: boolean;
-    if (call) awaited = python || Boolean(call[1]);
-    else if (assigned) {
-      const variable = assigned[1]!.replace(/\$/g, '\\$');
-      const rest = `${code.slice(0, from + cut)}\n${code.slice(close + 1)}`;
-      const uses = [...rest.matchAll(new RegExp(`(?<![\\w$.])${variable}(?![\\w$])`, 'g'))].filter(
-        // "let event;" declares it, which is not a use.
-        (u) => !/\b(?:let|var)\s+$/.test(rest.slice(Math.max(0, u.index - 12), u.index)),
-      );
-      if (uses.length) continue;
-      awaited = python || Boolean(assigned[2]);
-    } else continue;
-    // A method being defined or declared, not called: "constructEvent(body) {", or "constructEvent(body: string): Event"
-    // in an interface.
-    if (/^\s*[:{]/.test(bare.slice(close + 1, close + 160)) || /\b(?:function|def)\s/.test(statement)) continue;
-    if (ANSWERS.test(name)) return { index: m.index, stops: false };
-    if (name === 'constructEventAsync' && !awaited) return { index: m.index, stops: false };
-    if (!python && inSwallowingTry(bare, m.index)) return { index: m.index, stops: false };
-    // It throws on a bad signature, so this only matters when the body is then read some other way.
-    if (UNVERIFIED_DATA.test(code.slice(close))) return { index: m.index, stops: true };
-  }
-  return null;
-}
-
-/** Signature checks that can be walked around: skipped when no header is sent, or run and then ignored. */
+/** Signature checks that are skipped when the sender leaves out the header. */
 export function signatureGaps(ctx: ProjectContext, server: FileFilter): Fallback[] {
   const out: Fallback[] = [];
   for (const file of ctx.files) {
@@ -398,8 +327,6 @@ export function signatureGaps(ctx: ProjectContext, server: FileFilter): Fallback
     const provider = providerOf(code);
     const missing = python ? pyMissingSignature(code) : jsMissingSignature(code);
     if (missing >= 0) out.push(missingSignature(ctx, file, missing, provider));
-    const unused = unusedResult(code, python);
-    if (unused) out.push(unusedFinding(ctx, file, unused.index, unused.stops, provider));
   }
   return out;
 }
@@ -425,44 +352,6 @@ function missingSignature(ctx: ProjectContext, file: SourceFile, index: number, 
         `2. Always run the signature check, and use only the event it returns.\n` +
         `3. Make sure the webhook signing secret is set in every environment.\n` +
         `Tell me how to test that a request with no signature header is refused.`,
-    },
-  };
-}
-
-function unusedFinding(
-  ctx: ProjectContext,
-  file: SourceFile,
-  index: number,
-  stops: boolean,
-  provider: string,
-): Fallback {
-  const loc: Location = { file: file.path, line: ctx.lineOf(file, index) };
-  const name = provider ? `${provider} ` : '';
-  return {
-    provider,
-    finding: {
-      id: 'webhook-verify-unused',
-      severity: stops ? 'warning' : 'critical',
-      title: stops
-        ? `Your ${name}webhook checks the signature but then reads the body itself`
-        : `Your ${name}webhook checks the signature and never looks at the answer`,
-      ...(stops
-        ? {}
-        : {
-            display: {
-              title: `Anyone can fake a ${name}webhook: the result of the signature check is ignored`,
-              reason: 'a failed check does not stop the request',
-            },
-          }),
-      why: stops
-        ? 'The signature check is called, but what it returns is thrown away and the body is parsed separately. That is safe only as long as the check throws, runs first and covers exactly the bytes that are parsed. One small edit and fake messages get through. Use the event the check returns.'
-        : 'The signature check is called, but its result is not used and a failed check does not end the request. So a message with a wrong signature is handled like a real one, and anyone can send "payment succeeded".',
-      location: loc,
-      fixPrompt:
-        `My ${name}webhook (${where(loc)}) calls the signature check but does not use its result. Please:\n` +
-        `1. Wait for the check, and return a 400 response if it throws or returns false.\n` +
-        `2. Use the event the check returns (or, if it only returns true or false, parse the raw body only after it returned true).\n` +
-        `Tell me how to test that a request with a wrong signature is refused.`,
     },
   };
 }

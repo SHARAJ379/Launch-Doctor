@@ -340,7 +340,6 @@ export const paymentsCheck: Check = {
     'paddle-no-webhook',
     'webhook-verify-fallback',
     'webhook-missing-signature-fallback',
-    'webhook-verify-unused',
     'other-provider-webhooks',
     'live-test-purchase',
     'failed-and-cancelled',
@@ -504,7 +503,7 @@ export const paymentsCheck: Check = {
     }
 
     // Never say a provider's webhooks check the signature when one of them ignores the answer.
-    for (const f of fallbacks.filter((x) => x.finding.severity === 'critical')) {
+    for (const f of fallbacks) {
       out.passed = out.passed.filter((line) => !f.provider || !line.startsWith(f.provider));
     }
     if (!paying) return out;

@@ -46,7 +46,7 @@ export function warningsVerdict(
   categories: readonly CategoryResult[] = [],
 ): string {
   const lead = grades.some((g) => g === 'C' || g === 'D') ? 'Getting there' : 'Almost ready';
-  // With a security check that could not be made, fixing the warnings leads to a B, so no A is promised.
+  // With access rules that could not be checked, fixing the warnings leads to a B, so no A is promised.
   const promise = uncheckedSecurity(categories).length ? '' : ' to get an A';
   return `${lead}: fix ${plural(warnings, 'thing')}${promise}`;
 }
@@ -58,19 +58,20 @@ export const RULES_NOT_SEEN: ReadonlySet<string> = new Set([
   'appwrite-permissions-console',
 ]);
 
+/** Set as the database category's `note` by the scan, so hiding the checklist item does not lift the cap. */
+export const RULES_NOT_SEEN_NOTE = 'The Supabase, Firebase or Appwrite access rules could not be checked';
+
 /**
- * The security categories that apply to the project and were not checked: nothing in them could be verified, the
- * database rules are not in the files, or the check crashed. While there is one, the best grade is a B. A category
- * left out with --only or --skip is the user's choice and is not one of them.
+ * The categories that cap the grade at a B: a Supabase, Firebase or Appwrite database whose access rules are not in
+ * the files, so the checks we have for them could not run. Any other category that was not checked (including a
+ * database we have no access-rule checks for) is named in the report and does not cap the grade.
  */
 export function uncheckedSecurity(categories: readonly CategoryResult[]): CategoryResult[] {
   return categories.filter(
     (c) =>
-      (GRADE_GROUPS.security as readonly string[]).includes(c.id) &&
+      c.id === 'database' &&
       !c.skipped &&
-      (c.notChecked ||
-        c.note?.startsWith('This check crashed') ||
-        (c.id === 'database' && c.manual.some((m) => RULES_NOT_SEEN.has(m.id)))),
+      (c.note === RULES_NOT_SEEN_NOTE || c.manual.some((m) => RULES_NOT_SEEN.has(m.id))),
   );
 }
 

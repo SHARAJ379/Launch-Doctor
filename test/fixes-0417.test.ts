@@ -8,7 +8,7 @@ import { renderShortReport } from '../src/short-report.js';
 import type { CategoryResult, Finding } from '../src/types.js';
 import { category, fakeKey, makeProject } from './helpers.js';
 
-// The 0.4.17 fixes: an A with a security category unchecked, two webhook bypasses, Firebase catch-all rules,
+// The 0.4.17 fixes: an A with a security category unchecked, a webhook bypass, Firebase catch-all rules,
 // keys in folders that were skipped, and Supabase users editing their own role.
 
 type Files = Record<string, string>;
@@ -32,22 +32,28 @@ const cat = (id: string, extra: Partial<CategoryResult> = {}): CategoryResult =>
 });
 const unchecked = { notChecked: true as const, passed: [], score: null, grade: null };
 
-test('a security category that was not checked caps the grade at B', () => {
-  assert.equal(overall([cat('secrets'), cat('database', unchecked)]).grade, 'B');
-  assert.equal(overall([cat('secrets'), cat('database', unchecked)]).score, 89);
-  assert.equal(overall([cat('secrets'), cat('payments', unchecked)]).grade, 'B');
+const rulesNotSeen = (id: string): Partial<CategoryResult> => ({
+  ...unchecked,
+  manual: [{ id, title: 'check', how: 'check' }],
+});
+
+for (const id of ['supabase-rls-dashboard', 'firebase-rules-console', 'appwrite-permissions-console']) {
+  test(`access rules that could not be checked (${id}) cap the grade at B`, () => {
+    const result = overall([cat('secrets'), cat('database', rulesNotSeen(id))]);
+    assert.equal(result.grade, 'B');
+    assert.equal(result.score, 89);
+  });
+}
+
+test('nothing else that was not checked caps the grade', () => {
+  assert.equal(overall([cat('secrets'), cat('database')]).grade, 'A');
+  assert.equal(overall([cat('secrets'), cat('database', rulesNotSeen('backups'))]).grade, 'A');
+  assert.equal(overall([cat('secrets'), cat('access', unchecked)]).grade, 'A');
+  assert.equal(overall([cat('secrets'), cat('payments', unchecked)]).grade, 'A');
+  assert.equal(overall([cat('secrets'), cat('email', unchecked)]).grade, 'A');
   assert.equal(
     overall([cat('secrets'), cat('access', { applicable: false, note: 'This check crashed: boom', score: null })])
       .grade,
-    'B',
-  );
-});
-
-test('no cap when everything applicable was checked, for launch categories, and for skipped ones', () => {
-  assert.equal(overall([cat('secrets'), cat('database')]).grade, 'A');
-  assert.equal(overall([cat('secrets'), cat('email', unchecked)]).grade, 'A');
-  assert.equal(
-    overall([cat('secrets'), cat('payments', { applicable: false, note: 'No payment provider found' })]).grade,
     'A',
   );
   assert.deepEqual(uncheckedSecurity([cat('database', { applicable: false, skipped: true })]), []);
@@ -89,6 +95,34 @@ test('a passed migrations check does not hide Supabase rules that were never see
   assert.equal(report.grades?.security.grade, 'B');
 });
 
+test('an Appwrite app with no permissions in the code does not get an A', async () => {
+  const report = await scan({
+    ...SUPABASE_DASHBOARD,
+    'package.json': pkg({ vite: '6', react: '19', appwrite: '17' }),
+    'src/db.ts': '',
+  });
+  assert.equal(report.grades?.security.grade, 'B');
+});
+
+for (const [name, dep] of [
+  ['MongoDB', 'mongoose'],
+  ['Postgres', 'pg'],
+] as const) {
+  test(`${name}: the database is named as not checked, and the grade is not capped`, async () => {
+    const report = await scan({
+      ...SUPABASE_DASHBOARD,
+      'package.json': pkg({ vite: '6', react: '19', [dep]: '8' }),
+      'src/db.ts': 'export const n = 2;\n',
+    });
+    assert.equal(category(report, 'database').notChecked, true);
+    assert.equal(report.grades?.security.grade, 'A');
+    const text = renderShortReport(report).replace(/\s+/g, ' ');
+    assert.match(text, /nothing found \(not checked: [^)]*database/);
+    assert.doesNotMatch(text, /No A while/);
+    assert.ok(!gradePath(report, 'security').notes.some((n) => n.startsWith('No A is possible')));
+  });
+}
+
 test('silencing the dashboard reminder does not bring the A back', async () => {
   const report = await scan({ ...SUPABASE_DASHBOARD, '.launchdoctorignore': 'supabase-rls-dashboard\n' });
   assert.equal(report.grades?.security.grade, 'B');
@@ -112,7 +146,7 @@ test('a project with no database is not affected', async () => {
   assert.equal(report.grades?.security.grade, 'A');
 });
 
-// ---------- Stripe webhook: no header, or a result nobody uses ----------
+// ---------- Stripe webhook: no signature header, so no check ----------
 
 const route = (handler: string): Files => ({
   'package.json': pkg({ next: '15', react: '19', stripe: '17' }),
@@ -211,64 +245,6 @@ test('webhook: the same in Python', async () => {
     "    if not sig:\n        return 'no', 400\n    event = stripe.Webhook.construct_event(payload, sig, os.environ['WH'])",
   );
   assert.ok(!ids(category(await scan(good), 'payments').findings).includes(MISSING));
-});
-
-const UNUSED = 'webhook-verify-unused';
-for (const [name, severity, handler] of [
-  ['discarded, then the body is parsed', 'warning', `  ${VERIFY};\n  const event = JSON.parse(raw);\n${USE}`],
-  [
-    'assigned to a variable nobody reads',
-    'warning',
-    `  const checked = ${VERIFY};\n  const event = JSON.parse(raw);\n${USE}`,
-  ],
-  [
-    'async and not awaited',
-    'critical',
-    `  stripe.webhooks.constructEventAsync(raw, sig!, secret);\n  const event = JSON.parse(raw);\n${USE}`,
-  ],
-  [
-    'inside a catch that only logs',
-    'critical',
-    `  try {\n    ${VERIFY};\n  } catch (e) {\n    console.log('bad signature');\n  }\n  const event = JSON.parse(raw);\n${USE}`,
-  ],
-  [
-    'a true/false helper called bare',
-    'critical',
-    `  validateWebhookSignature(raw, sig, secret);\n  const event = JSON.parse(raw);\n${USE}`,
-  ],
-] as const) {
-  test(`webhook: a check that is ${name} is a ${severity}`, async () => {
-    const c = category(await scan(route(handler)), 'payments');
-    assert.equal(c.findings.find((f) => f.id === UNUSED)?.severity, severity);
-  });
-}
-
-for (const [name, handler] of [
-  ['assigned and used', `  const event = ${VERIFY};\n${USE}`],
-  ['assigned on the next line', `  const event =\n    ${VERIFY};\n${USE}`],
-  [
-    'declared first, assigned in a try that refuses',
-    `  let event;\n  try {\n    event = ${VERIFY};\n  } catch {\n    return new Response('no', { status: 400 });\n  }\n${USE}`,
-  ],
-  ['returned from a helper', `  const read = () => {\n    return ${VERIFY};\n  };\n  const event = read();\n${USE}`],
-  ['passed to another call', `  const event = remember(\n    ${VERIFY},\n  );\n${USE}`],
-  [
-    'a true/false helper that is tested',
-    `  if (!validateWebhookSignature(raw, sig, secret)) return new Response('no', { status: 400 });\n  const event = JSON.parse(raw);\n${USE}`,
-  ],
-  [
-    'awaited, with the event used',
-    `  const event = await stripe.webhooks.constructEventAsync(raw, sig!, secret);\n${USE}`,
-  ],
-] as const) {
-  test(`webhook: a check that is ${name} is not flagged as unused`, async () => {
-    assert.ok(!ids(category(await scan(route(handler)), 'payments').findings).includes(UNUSED));
-  });
-}
-
-test('webhook: an interface that declares constructEventAsync is not a call', async () => {
-  const handler = `  type Client = {\n    webhooks: {\n      constructEventAsync(\n        payload: string,\n        header: string,\n      ): Promise<Stripe.Event>;\n      constructEvent(payload: string, header: string): Stripe.Event;\n    };\n  };\n  const event = ${VERIFY};\n  const meta = JSON.parse(raw);\n${USE}`;
-  assert.ok(!ids(category(await scan(route(handler)), 'payments').findings).includes(UNUSED));
 });
 
 // ---------- Firebase catch-all rules that only ask for a sign-in ----------

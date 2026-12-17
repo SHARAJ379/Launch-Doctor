@@ -396,15 +396,6 @@ export const RULE_EXPLANATIONS: Record<string, RuleExplanation> = {
     howToFix: 'Return a 400 response when the header is missing, and only use the event the signature check returns.',
     falsePositiveHint: `If something in front of the handler already refuses requests without a valid signature, this is safe. ${IGNORE_HINT}`,
   },
-  'webhook-verify-unused': {
-    title: 'Result of the webhook signature check is not used',
-    whyItMatters:
-      'A check that returns false, or runs without being awaited, stops nothing unless the code acts on it. Even a check that throws is easy to break later when the body is parsed separately.',
-    howToConfirm:
-      'Find the signature check and follow what happens to its result: it should either end the request on failure or be the event the handler uses.',
-    howToFix: 'Await the check, refuse the request if it throws or returns false, and use the event it returns.',
-    falsePositiveHint: `As a warning it can be deliberate: the check throws first and the same raw body is parsed afterwards. ${IGNORE_HINT}`,
-  },
   'webhook-verify-fallback': {
     title: 'Webhook ignores a failed signature check',
     whyItMatters:

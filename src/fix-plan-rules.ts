@@ -147,7 +147,6 @@ export const FIX_RULES: Record<string, FixRule> = {
   'stripe-no-webhook': code('webhook', 'about 30 min', 'provider', 'stripe'),
   'webhook-verify-fallback': code('webhook', 'about 30 min', 'provider', 'other'),
   'webhook-missing-signature-fallback': code('webhook', 'about 30 min', 'provider', 'other'),
-  'webhook-verify-unused': code('webhook', 'about 30 min', 'provider', 'other'),
   'razorpay-unverified': code('webhook', 'about 30 min', 'provider', 'razorpay'),
   'lemonsqueezy-webhook-unverified': code('webhook', 'about 30 min', 'provider', 'lemonsqueezy'),
   'lemonsqueezy-webhook-parsed-body': code('webhook', 'about 30 min', 'provider', 'lemonsqueezy'),
