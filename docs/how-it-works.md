@@ -133,6 +133,7 @@ The report shows two grades: **Security basics** (secrets, database, access cont
 - **Caps on the overall score:**
   - Any critical finding anywhere caps the overall score at 39 (F).
   - Any warning caps it at 89, so an A requires zero warnings and zero critical issues.
+  - A security category that applies and was not checked also caps it at 89, and the Security basics grade with it: nothing in the category could be verified from the code, the Supabase, Firebase or Appwrite access rules are not in the files, or the check crashed. Categories left out with `--only` or `--skip` do not count for this.
 - **Grade tiers:** A ≥ 90, B ≥ 75, C ≥ 60, D ≥ 40, F < 40.
 - "Check yourself" items do not alter the numerical grade. Baseline findings count toward the grade for awareness, but are ignored by the `--ci` exit code.
 

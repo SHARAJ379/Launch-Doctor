@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### If you use `--ci`, the Action or the grade
+
+- **New critical findings can fail a run that passed before:** a webhook that skips the signature check when no signature is sent (`webhook-missing-signature-fallback`), a signature check whose answer is ignored (`webhook-verify-unused`, a warning when the check still throws), Firebase rules that let any signed-in user write everything (`firebase-signed-in-rules`, a warning when it is read only), and live keys in `src/build/`, `src/generated/` or AI tool settings files such as `.cursor/mcp.json`.
+- **New warning, which fails `--ci --fail-on warning`:** `supabase-self-escalation-policy`.
+- **Some A grades become a B with no new findings.** Security basics, and the overall grade with it, is capped at B (score 89) while a security category that applies was not checked. This includes a Supabase or Firebase app whose rules are not in the repository, and also an app with a database Launch Doctor has no checks for. The `grade` and `score` values in `--json`, the badge and `--record` change with it; no field names change. The grade alone never changes the `--ci` exit code.
+
+### Added
+- `webhook-missing-signature-fallback`: `if (sig) verify; else JSON.parse(body)` and similar handlers.
+- `webhook-verify-unused`: a signature check whose result is never used.
+- `firebase-signed-in-rules`: `request.auth != null` as the only condition on a catch-all such as `match /{document=**}`, in Firestore and Storage rules.
+- `supabase-self-escalation-policy`: users can update their own row in a table with a `role`, `is_admin`, `plan` or `credits` column, and no revoke or trigger was found that would stop them changing it.
+- Keys are searched for in AI tool settings files (`.cursor/mcp.json`, `.vscode/mcp.json`, `.claude/settings.json` and a few more) and in `build` and `generated` folders under `src/`. Those folders are listed as checked for keys only (`keys-only` in `notRead`).
+
+### Changed
+- No A for Security basics, or overall, while an applicable security category was not checked. The report names the category.
+
 ## [0.4.16] - 2026-12-16
 
 ### Fixed
