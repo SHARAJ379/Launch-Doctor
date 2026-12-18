@@ -34,8 +34,8 @@ export function loginRateLimit(ctx: ProjectContext, server: (f: SourceFile) => b
   out.findings.push({
     id: 'no-login-rate-limit',
     severity: 'warning',
-    title: `No rate limit on password sign-in (${login.file.path})`,
-    why: 'Your app checks passwords itself, and nothing we could see limits how often someone can try. A script can guess thousands of passwords, or replay leaked ones. If a gateway, CDN or your host already limits sign-in attempts, you can ignore this.',
+    title: `No rate limit found for password sign-in (${login.file.path})`,
+    why: 'Your app checks passwords itself, and no rate limit was found in this code. Without one, a script can guess thousands of passwords or replay leaked ones. Ignore this if you limit at your host or gateway.',
     location: l,
     fixPrompt:
       `In ${where(l)} my app checks a password, and Launch Doctor found no rate limiting. First check whether sign-in attempts are already limited somewhere it couldn't see (a gateway, a CDN or my host's settings). ` +

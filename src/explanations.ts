@@ -435,12 +435,12 @@ export const RULE_EXPLANATIONS: Record<string, RuleExplanation> = {
     falsePositiveHint: `A free public demo can be intended; then a strict rate limit and a provider spending cap are a must. ${IGNORE_HINT}`,
   },
   'no-login-rate-limit': {
-    title: 'No rate limit on password sign-in',
+    title: 'No rate limit found for password sign-in',
     whyItMatters: 'Without a limit, a script can guess passwords or replay leaked ones as fast as your server answers.',
     howToConfirm:
       'Send the sign-in request with a wrong password 20 times in a row and see whether you are ever refused with HTTP 429.',
     howToFix: 'Limit sign-in attempts per account and per IP address, and answer 429 past the limit.',
-    falsePositiveHint: `Limits at a gateway, a CDN or your host can't be seen in code. ${IGNORE_HINT}`,
+    falsePositiveHint: `No rate limit was found in this code; ignore this if you limit at your host or gateway. ${IGNORE_HINT}`,
   },
   'no-rate-limit': {
     title: 'No rate limiting on AI features',
