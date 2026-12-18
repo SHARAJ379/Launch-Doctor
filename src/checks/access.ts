@@ -21,6 +21,7 @@ import {
   noteCut,
   middlewareSources,
 } from './common.js';
+import { loginRateLimit } from './login-limit.js';
 import { replaySql } from './sql-replay.js';
 import { MIDDLEWARE_BLOCKS, matcherEntries } from './costs.js';
 
@@ -779,6 +780,7 @@ export const accessCheck: Check = {
     'client-only-admin-check',
     'jwt-not-verified',
     'jwt-none-algorithm',
+    'no-login-rate-limit',
     'supabase-getsession-server',
     'test-other-users-data',
     'express-unresolved',
@@ -1397,6 +1399,8 @@ export const accessCheck: Check = {
     }
     if (!out.findings.some((f) => f.id.startsWith('jwt-')) && usesTokens)
       out.passed.push('Login tokens are verified, not just decoded');
+
+    loginRateLimit(ctx, server, out);
 
     // 8. Supabase getSession() trusted on the server.
     if (usesSupabase) {
