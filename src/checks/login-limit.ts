@@ -5,7 +5,7 @@ import { hasCustomLimiter, RATE_LIMIT_PACKAGES, RATE_LIMIT_USAGE } from './costs
 
 /** The app compares a password itself, so no sign-in provider is limiting the guesses for it. */
 const PASSWORD_CHECK =
-  /\b(?:bcrypt|bcryptjs|argon2)\s*\.\s*(?:compare|compareSync|verify|checkpw)\s*\(|\b(?:check_password_hash|verify_password|check_password)\s*\(|\bpwd_context\s*\.\s*verify\s*\(/;
+  /\b(?:bcrypt|bcryptjs|argon2)\s*\.\s*(?:compare|compareSync|verify|checkpw)\s*\(|(?<!\bdef\s)(?<!\bfunction\s)\b(?:check_password_hash|verify_password|check_password)\s*\(|\bpwd_context\s*\.\s*verify\s*\(/;
 
 /** The file is about signing in, not about changing a password you already proved. */
 const LOGIN_PATH = /log[_-]?in|sign[_-]?in|auth|session|token|passport/i;

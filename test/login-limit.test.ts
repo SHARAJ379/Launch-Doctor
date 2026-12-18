@@ -55,3 +55,15 @@ export async function changePassword(user, old) {
 `;
   assert.deepEqual(await scan({ 'package.json': express, 'src/login.js': provider }), []);
 });
+
+test('the finding points at the password check, not at the helper that is only defined there', async () => {
+  const code = `def verify_password(plain, hashed):
+    return pwd_context.verify(plain, hashed)
+
+@app.post("/login")
+def login(form):
+    return verify_password(form.password, user.hash)
+`;
+  const found = await scan({ 'requirements.txt': 'fastapi\n', 'auth.py': code });
+  assert.equal(found[0]!.location?.line, 2);
+});
