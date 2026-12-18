@@ -76,7 +76,14 @@ export function createDemoProject(): string {
   const openaiKey = fakeKey(['sk', 'proj', ''].join('-'), 40, 3);
   const stripeKey = fakeKey(['sk', 'live', ''].join('_'), 28, 7);
 
+  const githubToken = fakeKey('ghp_', 36, 11);
+
   const files: Record<string, string> = {
+    '.cursor/mcp.json': JSON.stringify(
+      { mcpServers: { github: { command: 'npx', env: { GITHUB_PERSONAL_ACCESS_TOKEN: githubToken } } } },
+      null,
+      2,
+    ),
     'package.json': JSON.stringify(
       {
         name: 'my-weekend-saas',
