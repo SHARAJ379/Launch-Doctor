@@ -382,6 +382,7 @@ The server adds the `prompts` capability (`{ "listChanged": false }`) and two me
 > 4. When the next task is "needs a human", stop. Say in plain words what I have to do, which tasks wait for it, and ask me to tell you when it is done. Do not do it yourself and do not mark it done.
 > 5. At the end, call grade_path and give me a short summary: the grade now, what you changed, what is left.
 > Never edit .launchdoctorignore or the baseline file to make a finding go away, and never write a secret into your answers or into files.
+> Never edit launchdoctor.config.json to lower a finding severity or to pass the grade.
 
 **`launch-check`** (draft text): "Check whether this project is ready to launch, without changing anything. 1. Call scan_project. 2. Call coverage and tell me what was not checked and why. 3. Give me the manual checklist from coverage as a list with its how-to text, and the blind spots that apply to this stack. 4. Summarise in five lines: the grade, the three most important findings, what the tools could not see. Do not edit any file."
 

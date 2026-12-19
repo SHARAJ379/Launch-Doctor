@@ -1,3 +1,4 @@
+import { plural } from './util.js';
 import { readFileSync } from 'node:fs';
 import { gradeText } from './grade.js';
 import { isAbsolute, relative } from 'node:path';
@@ -252,6 +253,12 @@ function renderPrCommentListing(report: Report, placement: Placement, ctx: PrCon
     ...(report.historyCut ? [`**${report.historyCut}**`, ''] : []),
     ...notReadMd(report),
     ...gradeLines(report),
+    ...(report.severityChanged
+      ? [
+          `**Severity changed by launchdoctor.config.json for ${plural(report.severityChanged, 'finding')}.** The counts and grades include this.`,
+          '',
+        ]
+      : []),
     '### This pull request',
     '',
   ];

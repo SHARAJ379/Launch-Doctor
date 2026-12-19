@@ -5,7 +5,10 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { parseConfig } from '../src/config.js';
+import { placeFindings, renderPrComment } from '../src/github.js';
 import { runDoctor } from '../src/index.js';
+import { getPrompt, SERVER_INSTRUCTIONS } from '../src/mcp-prompts.js';
+import { renderReportMd } from '../src/report-md.js';
 
 const IDS = new Set(['hardcoded-localhost']);
 const config = (paths: string[], severity: string, id = 'hardcoded-localhost') =>
@@ -73,5 +76,45 @@ test('a config that cannot be applied as written is an error', () => {
     [config(['src/'], 'off'), /"critical" or "warning"/],
     [config(['src/'], 'warning', 'no-such-rule'), /unknown finding id "no-such-rule"/],
   ];
-  for (const [text, message] of bad) assert.throws(() => parseConfig(text, IDS), message, text);
+  for (const [text, message] of bad) assert.throws(() => parseConfig(text, IDS, new Set()), message, text);
+});
+
+test('report.md and the pull request comment say when severities were changed', async () => {
+  const dir = project(APP);
+  const ctx = { repo: 'o/r', headSha: 'abc', serverUrl: 'https://github.com', prefix: '' } as Parameters<
+    typeof renderPrComment
+  >[2];
+  const outputs = async () => {
+    const report = await runDoctor(dir);
+    return [renderReportMd(report), renderPrComment(report, placeFindings(report, new Map(), ''), ctx)];
+  };
+  try {
+    for (const text of await outputs()) assert.doesNotMatch(text, /Severity changed/);
+    writeFileSync(join(dir, 'launchdoctor.config.json'), config(['src/**'], 'critical'));
+    for (const text of await outputs())
+      assert.match(text, /Severity changed by launchdoctor\.config\.json for 1 finding\./);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('secret and key findings can be raised but never lowered', async () => {
+  const key = ['sk', 'live', ''].join('_') + 'a1B2c3D4e5F6g7H8i9J0k1L2m3N4';
+  const dir = project({ ...APP, 'src/pay.ts': `export const K = "${key}";\n` });
+  try {
+    for (const id of ['stripe-live-key', 'env-not-ignored', 'weak-secret-value', 'public-secret-variable']) {
+      writeFileSync(join(dir, 'launchdoctor.config.json'), config(['src/**'], 'warning', id));
+      await assert.rejects(runDoctor(dir), /never lowered/, id);
+    }
+    writeFileSync(join(dir, 'launchdoctor.config.json'), config(['src/**'], 'critical', 'stripe-live-key'));
+    assert.ok((await runDoctor(dir)).counts.critical >= 1);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('MCP instructions and the fix-my-app prompt forbid editing the config to lower a finding', () => {
+  const rule = /Never edit launchdoctor\.config\.json to lower a finding/;
+  assert.match(SERVER_INSTRUCTIONS, rule);
+  assert.match(getPrompt('fix-my-app', {}).messages[0]!.content.text, rule);
 });

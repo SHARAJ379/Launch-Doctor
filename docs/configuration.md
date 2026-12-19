@@ -16,10 +16,11 @@ Part of the [Launch Doctor](../README.md) documentation.
 ```
 
 - `paths` are read like the path lines of `.launchdoctorignore`.
+- Secret and key findings can only be raised to `"critical"`. A config that lowers one stops the scan.
 - `severity` is `"critical"` or `"warning"`. It changes the grade and what `--ci` fails on. To hide a finding instead, use `.launchdoctorignore`.
 - When two overrides match, the later one wins.
 - Findings about the whole project have no file, so they keep their severity.
-- The terminal report and `--json` say how many findings were changed.
+- The terminal report, `report.md`, the pull request comment and `--json` say how many findings were changed.
 - With `--config-from <ref>` the file is read from that ref, so a pull request cannot lower its own severities. The GitHub Action does this on pull requests.
 - A file that cannot be applied as written (bad JSON, an unknown key or finding id) stops the scan with a message.
 

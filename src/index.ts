@@ -118,7 +118,8 @@ export async function runDoctor(root: string, options: Options = {}): Promise<Re
   let ignored = 0;
   const knownIds = new Set([...CHECKS.flatMap((c) => c.ids), ...DEPENDENCY_IDS]);
   // Read before any check runs, so a config that can't be applied stops the scan at once.
-  const overrides = readOverrides(ctx.root, options.configFrom, knownIds);
+  const secretIds = new Set(CHECKS.filter((c) => c.id === 'secrets').flatMap((c) => c.ids));
+  const overrides = readOverrides(ctx.root, options.configFrom, knownIds, secretIds);
   let severityChanged = 0;
   /** Findings that an ignore file or comment hid, kept only to report their refs (Options.reportSilenced). */
   const silenced: Finding[] = [];

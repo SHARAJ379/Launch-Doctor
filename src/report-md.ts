@@ -41,6 +41,12 @@ export function renderReportMd(report: Report, opts: ReportMdOptions = {}): stri
     ...(g && needsScopeLine(g.security.grade) ? [securityScopeLine(report, md, mdCode), ''] : []),
     `${plural(report.counts.critical, 'critical problem')} · ${plural(report.counts.warning, 'warning')} · ${report.counts.manual} to check by hand${report.counts.baseline ? ` · ${report.counts.baseline} in the baseline` : ''}`,
     '',
+    ...(report.severityChanged
+      ? [
+          `**Severity changed by launchdoctor.config.json for ${plural(report.severityChanged, 'finding')}.** The counts and grades include this.`,
+          '',
+        ]
+      : []),
     '## What was checked',
     '',
     ...coverageNotes(report).map((n) => `- ${md(n)}`),

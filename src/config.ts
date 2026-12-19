@@ -28,7 +28,11 @@ function onlyKeys(value: Record<string, unknown>, allowed: string[], where: stri
 }
 
 /** The overrides in the text of a config file. Anything it can't apply exactly as written is an error. */
-export function parseConfig(text: string, knownIds: ReadonlySet<string>): SeverityOverride[] {
+export function parseConfig(
+  text: string,
+  knownIds: ReadonlySet<string>,
+  raiseOnly: ReadonlySet<string>,
+): SeverityOverride[] {
   let data: unknown;
   try {
     data = JSON.parse(text);
@@ -57,6 +61,9 @@ export function parseConfig(text: string, knownIds: ReadonlySet<string>): Severi
       onlyKeys(rule, ['severity'], `${where}.rules["${id}"]`);
       if (rule.severity !== 'critical' && rule.severity !== 'warning')
         fail(`${where}.rules["${id}"].severity must be "critical" or "warning"`);
+      // Otherwise a few lines of config would turn a leaked key into something --ci lets through.
+      if (rule.severity === 'warning' && raiseOnly.has(id))
+        fail(`${where}.rules["${id}"]: secret and key findings can be raised to "critical", never lowered`);
       out.set(id, rule.severity);
     }
     return { paths: compileIgnore(paths.join('\n')), rules: out };
@@ -68,6 +75,7 @@ export function readOverrides(
   root: string,
   ref: string | undefined,
   knownIds: ReadonlySet<string>,
+  raiseOnly: ReadonlySet<string>,
 ): SeverityOverride[] {
   let text: string | null;
   if (ref) {
@@ -76,7 +84,7 @@ export function readOverrides(
   } else {
     text = readRegularFile(join(root, CONFIG_FILE), CONFIG_FILE_MAX_BYTES, (bytes) => decodeText(bytes)?.text ?? null);
   }
-  return text === null ? [] : parseConfig(text, knownIds);
+  return text === null ? [] : parseConfig(text, knownIds, raiseOnly);
 }
 
 /**
