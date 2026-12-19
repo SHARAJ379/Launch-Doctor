@@ -99,7 +99,6 @@ test('--demo scans the built-in sample app and cleans up after itself', () => {
     'supabase-rls-missing',
     'stripe-webhook-unverified',
     'ai-in-browser',
-    'github-token',
   ]) {
     assert.ok(found.includes(id), `demo should show ${id}`);
   }

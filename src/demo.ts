@@ -76,11 +76,10 @@ export function createDemoProject(): string {
   const openaiKey = fakeKey(['sk', 'proj', ''].join('-'), 40, 3);
   const stripeKey = fakeKey(['sk', 'live', ''].join('_'), 28, 7);
 
-  const githubToken = fakeKey('ghp_', 36, 11);
 
   const files: Record<string, string> = {
     '.cursor/mcp.json': JSON.stringify(
-      { mcpServers: { github: { command: 'npx', env: { GITHUB_PERSONAL_ACCESS_TOKEN: githubToken } } } },
+      { mcpServers: { stripe: { command: 'npx', env: { STRIPE_SECRET_KEY: stripeKey } } } },
       null,
       2,
     ),
@@ -104,7 +103,6 @@ export function createDemoProject(): string {
     '.gitignore': 'node_modules\ndist\n*.local\n',
     'index.html':
       '<!doctype html>\n<html>\n  <head>\n    <link rel="icon" href="/vite.svg" />\n    <title>Vite + React + TS</title>\n  </head>\n  <body><div id="root"></div></body>\n</html>\n',
-    'src/lib/stripe.ts': `export const STRIPE_KEY = "${stripeKey}";\n`,
     'src/lib/supabase.ts':
       "import { createClient } from '@supabase/supabase-js';\nexport const supabase = createClient(import.meta.env.VITE_SUPABASE_URL, import.meta.env.VITE_SUPABASE_ANON_KEY);\n",
     'src/lib/ai.ts':

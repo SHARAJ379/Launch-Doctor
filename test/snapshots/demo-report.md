@@ -1,14 +1,14 @@
 # Launch Doctor report for my-weekend-saas
 
-Launch Doctor 0.0.0, 2026-01-01. Not ready to launch: fix 7 critical issues first.
+Launch Doctor 0.0.0, 2026-01-01. Not ready to launch: fix 6 critical issues first.
 
 **Security basics:** F · **Launch readiness:** D · overall F (38/100)
 
-7 critical problems · 16 warnings · 14 to check by hand
+6 critical problems · 16 warnings · 14 to check by hand
 
 ## What was checked
 
-- 13 files checked.
+- 12 files checked.
 - Not checked from the code: dashboard settings \(Supabase, Stripe, hosting\), production environment variables, backups and real sign-ins.
 
 ## What it cannot see
@@ -39,13 +39,13 @@ Launch Doctor 0.0.0, 2026-01-01. Not ready to launch: fix 7 critical issues firs
 - Files over 1 MB, minified .min.js files, source maps and binary files are not read.
 - Symlinks, FIFOs and other special files are not read.
 
-## Critical (7)
+## Critical (6)
 
 ### 1. Anyone can use your Stripe account: the live secret key is in your code
 
-**Where:** `src/lib/stripe.ts:1` · **Rule:** `stripe-live-key` · **Id:** `xxxxxxxx`
+**Where:** `.cursor/mcp.json:6` · **Rule:** `stripe-live-key` · **Id:** `xxxxxxxx`
 
-**This finding:** This file is sent to every visitor's browser, so anyone can copy the key \(sk\_live\_…exe9\) and use your account.
+**This finding:** Anyone who can see your code \(GitHub, collaborators, AI tools\) can copy this key \(sk\_live\_…exe9\) and use your account. Keys belong in environment variables.
 
 **Why it matters:** Anyone who can see this file \(a visitor's browser, a public repository, a collaborator, an AI tool\) can copy the key and charge cards, issue refunds and read your customers. Bots scan GitHub and websites for keys within minutes of them appearing.
 
@@ -61,27 +61,7 @@ Launch Doctor 0.0.0, 2026-01-01. Not ready to launch: fix 7 critical issues firs
 
 **Fix prompt:** `npx launch-doctor prompt 1 --copy` (also number 1 in LAUNCH_FIXES.md)
 
-### 2. Anyone can use your GitHub account: the token is in your code
-
-**Where:** `.cursor/mcp.json:6` · **Rule:** `github-token` · **Id:** `xxxxxxxx`
-
-**This finding:** Anyone who can see your code \(GitHub, collaborators, AI tools\) can copy this key \(ghp\_Mmgv…SwB7\) and use your account. Keys belong in environment variables.
-
-**Why it matters:** Anyone who can see this file \(a visitor's browser, a public repository, a collaborator, an AI tool\) can copy the key and read and change your repositories. Bots scan GitHub and websites for keys within minutes of them appearing.
-
-**How to confirm:** Open the file at the line shown and check that the value is a real key, not a placeholder. Then check the provider dashboard: if the key is listed there as active, it is live.
-
-**How to fix:** Rotate the key first in the provider dashboard \(it has already leaked\), then move the new one into an environment variable that only server code reads, and remove every copy from the code.
-
-**False alarm?** A documented example key, a key in a test fixture that was never valid, or a revoked key is not a risk. If it really is fine, add the rule id to .launchdoctorignore or put a launch-doctor-ignore comment on the line.
-
-**Rotate the key first:** <https://github.com/settings/tokens>
-
-**Check whether someone used it:** <https://github.com/settings/security-log>
-
-**Fix prompt:** `npx launch-doctor prompt 2 --copy` (also number 2 in LAUNCH_FIXES.md)
-
-### 3. Anyone can run up your OpenAI bill: the key is public in your website
+### 2. Anyone can run up your OpenAI bill: the key is public in your website
 
 **Where:** `.env:3` · **Rule:** `public-secret-variable` · **Id:** `xxxxxxxx`
 
@@ -99,9 +79,9 @@ Launch Doctor 0.0.0, 2026-01-01. Not ready to launch: fix 7 critical issues firs
 
 **Check whether someone used it:** <https://platform.openai.com/usage>
 
-**Fix prompt:** `npx launch-doctor prompt 3 --copy` (also number 3 in LAUNCH_FIXES.md)
+**Fix prompt:** `npx launch-doctor prompt 2 --copy` (also number 2 in LAUNCH_FIXES.md)
 
-### 4. Anyone can read, change or delete every row in the profiles table
+### 3. Anyone can read, change or delete every row in the profiles table
 
 **Where:** `supabase/migrations/20260101000000_init.sql:1` · **Rule:** `supabase-rls-missing` · **Id:** `xxxxxxxx`
 
@@ -115,9 +95,9 @@ Launch Doctor 0.0.0, 2026-01-01. Not ready to launch: fix 7 critical issues firs
 
 **False alarm?** A table enabled in a later migration, or in the dashboard, can be missed. If RLS is on in the dashboard, add the rule id to .launchdoctorignore.
 
-**Fix prompt:** `npx launch-doctor prompt 4 --copy` (also number 4 in LAUNCH_FIXES.md)
+**Fix prompt:** `npx launch-doctor prompt 3 --copy` (also number 3 in LAUNCH_FIXES.md)
 
-### 5. Anyone can add, edit or delete rows in the notes table
+### 4. Anyone can add, edit or delete rows in the notes table
 
 **Where:** `supabase/migrations/20260101000000_init.sql:13` · **Rule:** `supabase-open-policy` · **Id:** `xxxxxxxx`
 
@@ -131,9 +111,9 @@ Launch Doctor 0.0.0, 2026-01-01. Not ready to launch: fix 7 critical issues firs
 
 **False alarm?** A table that really is meant to be written by anyone \(a public guestbook\) is rare; add rate limits and if it really is fine, add the rule id to .launchdoctorignore or put a launch-doctor-ignore comment on the line.
 
-**Fix prompt:** `npx launch-doctor prompt 5 --copy` (also number 5 in LAUNCH_FIXES.md)
+**Fix prompt:** `npx launch-doctor prompt 4 --copy` (also number 4 in LAUNCH_FIXES.md)
 
-### 6. Anyone can fake a Stripe payment: your webhook doesn't check signatures
+### 5. Anyone can fake a Stripe payment: your webhook doesn't check signatures
 
 **Where:** `supabase/functions/stripe-webhook/index.ts:3` · **Rule:** `stripe-webhook-unverified` · **Id:** `xxxxxxxx`
 
@@ -147,9 +127,9 @@ Launch Doctor 0.0.0, 2026-01-01. Not ready to launch: fix 7 critical issues firs
 
 **False alarm?** Verification in a shared helper in another file can be missed. If it really is fine, add the rule id to .launchdoctorignore or put a launch-doctor-ignore comment on the line.
 
-**Fix prompt:** `npx launch-doctor prompt 6 --copy` (also number 6 in LAUNCH_FIXES.md)
+**Fix prompt:** `npx launch-doctor prompt 5 --copy` (also number 5 in LAUNCH_FIXES.md)
 
-### 7. Anyone can run up your AI bill: a paid AI API is called from the browser
+### 6. Anyone can run up your AI bill: a paid AI API is called from the browser
 
 **Where:** `src/lib/ai.ts:1` · **Rule:** `ai-in-browser` · **Id:** `xxxxxxxx`
 
@@ -163,11 +143,11 @@ Launch Doctor 0.0.0, 2026-01-01. Not ready to launch: fix 7 critical issues firs
 
 **False alarm?** Calls through your own proxy URL, or a browser SDK with per-user keys, are fine. If it really is fine, add the rule id to .launchdoctorignore or put a launch-doctor-ignore comment on the line.
 
-**Fix prompt:** `npx launch-doctor prompt 7 --copy` (also number 7 in LAUNCH_FIXES.md)
+**Fix prompt:** `npx launch-doctor prompt 6 --copy` (also number 6 in LAUNCH_FIXES.md)
 
 ## Warnings (16)
 
-### 8. .env is not in .gitignore
+### 7. .env is not in .gitignore
 
 **Where:** `.env` · **Rule:** `env-not-ignored` · **Id:** `xxxxxxxx`
 
@@ -181,9 +161,9 @@ Launch Doctor 0.0.0, 2026-01-01. Not ready to launch: fix 7 critical issues firs
 
 **False alarm?** If your project is not in git and never will be, it does not matter yet; it will the day you push it.
 
-**Fix prompt:** `npx launch-doctor prompt 8 --copy` (also number 8 in LAUNCH_FIXES.md)
+**Fix prompt:** `npx launch-doctor prompt 7 --copy` (also number 7 in LAUNCH_FIXES.md)
 
-### 9. Admin access is only checked in the browser \(src/pages/Admin.tsx\)
+### 8. Admin access is only checked in the browser \(src/pages/Admin.tsx\)
 
 **Where:** `src/pages/Admin.tsx:2` · **Rule:** `client-only-admin-check` · **Id:** `xxxxxxxx`
 
@@ -197,9 +177,9 @@ Launch Doctor 0.0.0, 2026-01-01. Not ready to launch: fix 7 critical issues firs
 
 **False alarm?** If every admin API route already checks the role on the server, the browser check is just for display. If it really is fine, add the rule id to .launchdoctorignore or put a launch-doctor-ignore comment on the line.
 
-**Fix prompt:** `npx launch-doctor prompt 9 --copy` (also number 9 in LAUNCH_FIXES.md)
+**Fix prompt:** `npx launch-doctor prompt 8 --copy` (also number 8 in LAUNCH_FIXES.md)
 
-### 10. No rate limiting on your AI features
+### 9. No rate limiting on your AI features
 
 **Where:** the whole project · **Rule:** `no-rate-limit` · **Id:** `xxxxxxxx`
 
@@ -213,9 +193,9 @@ Launch Doctor 0.0.0, 2026-01-01. Not ready to launch: fix 7 critical issues firs
 
 **False alarm?** Limits at a gateway, a CDN or the provider level can't be seen in code. If it really is fine, add the rule id to .launchdoctorignore or put a launch-doctor-ignore comment on the line.
 
-**Fix prompt:** `npx launch-doctor prompt 10 --copy` (also number 10 in LAUNCH_FIXES.md)
+**Fix prompt:** `npx launch-doctor prompt 9 --copy` (also number 9 in LAUNCH_FIXES.md)
 
-### 11. Emails are sent from Resend's test address \(onboarding@​resend.dev\)
+### 10. Emails are sent from Resend's test address \(onboarding@​resend.dev\)
 
 **Where:** `supabase/functions/welcome-email/index.ts:4` · **Rule:** `email-test-sender` · **Id:** `xxxxxxxx`
 
@@ -229,9 +209,9 @@ Launch Doctor 0.0.0, 2026-01-01. Not ready to launch: fix 7 critical issues firs
 
 **False alarm?** In local development the test sender is fine; make sure production uses your domain.
 
-**Fix prompt:** `npx launch-doctor prompt 11 --copy` (also number 11 in LAUNCH_FIXES.md)
+**Fix prompt:** `npx launch-doctor prompt 10 --copy` (also number 10 in LAUNCH_FIXES.md)
 
-### 12. No error tracking
+### 11. No error tracking
 
 **Where:** the whole project · **Rule:** `no-error-tracking` · **Id:** `xxxxxxxx`
 
@@ -245,9 +225,9 @@ Launch Doctor 0.0.0, 2026-01-01. Not ready to launch: fix 7 critical issues firs
 
 **False alarm?** Error tracking set up only in your hosting provider’s dashboard can’t be seen in code.
 
-**Fix prompt:** `npx launch-doctor prompt 12 --copy` (also number 12 in LAUNCH_FIXES.md)
+**Fix prompt:** `npx launch-doctor prompt 11 --copy` (also number 11 in LAUNCH_FIXES.md)
 
-### 13. No friendly error screen
+### 12. No friendly error screen
 
 **Where:** the whole project · **Rule:** `no-error-boundary` · **Id:** `xxxxxxxx`
 
@@ -261,9 +241,9 @@ Launch Doctor 0.0.0, 2026-01-01. Not ready to launch: fix 7 critical issues firs
 
 **False alarm?** An error boundary from a library or a custom name may not be recognised.
 
-**Fix prompt:** `npx launch-doctor prompt 13 --copy` (also number 13 in LAUNCH_FIXES.md)
+**Fix prompt:** `npx launch-doctor prompt 12 --copy` (also number 12 in LAUNCH_FIXES.md)
 
-### 14. No privacy policy page
+### 13. No privacy policy page
 
 **Where:** the whole project · **Rule:** `no-privacy-policy` · **Id:** `xxxxxxxx`
 
@@ -277,9 +257,9 @@ Launch Doctor 0.0.0, 2026-01-01. Not ready to launch: fix 7 critical issues firs
 
 **False alarm?** A policy hosted elsewhere \(Termly, Notion\) and linked by a full URL may be missed.
 
-**Fix prompt:** `npx launch-doctor prompt 14 --copy` (also number 14 in LAUNCH_FIXES.md)
+**Fix prompt:** `npx launch-doctor prompt 13 --copy` (also number 13 in LAUNCH_FIXES.md)
 
-### 15. No terms of service page
+### 14. No terms of service page
 
 **Where:** the whole project · **Rule:** `no-terms` · **Id:** `xxxxxxxx`
 
@@ -293,9 +273,9 @@ Launch Doctor 0.0.0, 2026-01-01. Not ready to launch: fix 7 critical issues firs
 
 **False alarm?** Terms hosted elsewhere and linked by a full URL may be missed.
 
-**Fix prompt:** `npx launch-doctor prompt 15 --copy` (also number 15 in LAUNCH_FIXES.md)
+**Fix prompt:** `npx launch-doctor prompt 14 --copy` (also number 14 in LAUNCH_FIXES.md)
 
-### 16. No refund or cancellation policy
+### 15. No refund or cancellation policy
 
 **Where:** the whole project · **Rule:** `no-refund-policy` · **Id:** `xxxxxxxx`
 
@@ -309,9 +289,9 @@ Launch Doctor 0.0.0, 2026-01-01. Not ready to launch: fix 7 critical issues firs
 
 **False alarm?** A refund section inside the terms page may not be recognised.
 
-**Fix prompt:** `npx launch-doctor prompt 16 --copy` (also number 16 in LAUNCH_FIXES.md)
+**Fix prompt:** `npx launch-doctor prompt 15 --copy` (also number 15 in LAUNCH_FIXES.md)
 
-### 17. No contact page or email
+### 16. No contact page or email
 
 **Where:** the whole project · **Rule:** `no-contact` · **Id:** `xxxxxxxx`
 
@@ -325,9 +305,9 @@ Launch Doctor 0.0.0, 2026-01-01. Not ready to launch: fix 7 critical issues firs
 
 **False alarm?** A chat widget loaded from a script tag may not be recognised.
 
-**Fix prompt:** `npx launch-doctor prompt 17 --copy` (also number 17 in LAUNCH_FIXES.md)
+**Fix prompt:** `npx launch-doctor prompt 16 --copy` (also number 16 in LAUNCH_FIXES.md)
 
-### 18. Users can't delete their account
+### 17. Users can't delete their account
 
 **Where:** the whole project · **Rule:** `no-account-deletion` · **Id:** `xxxxxxxx`
 
@@ -341,9 +321,9 @@ Launch Doctor 0.0.0, 2026-01-01. Not ready to launch: fix 7 critical issues firs
 
 **False alarm?** Deletion handled by email request can satisfy the law for web apps, but not the App Store.
 
-**Fix prompt:** `npx launch-doctor prompt 18 --copy` (also number 18 in LAUNCH_FIXES.md)
+**Fix prompt:** `npx launch-doctor prompt 17 --copy` (also number 17 in LAUNCH_FIXES.md)
 
-### 19. Your browser tab still says "Vite + React + TS"
+### 18. Your browser tab still says "Vite + React + TS"
 
 **Where:** `index.html:5` · **Rule:** `default-title` · **Id:** `xxxxxxxx`
 
@@ -357,9 +337,9 @@ Launch Doctor 0.0.0, 2026-01-01. Not ready to launch: fix 7 critical issues firs
 
 **False alarm?** If the title is set at runtime by your router, the template title only shows for a moment.
 
-**Fix prompt:** `npx launch-doctor prompt 19 --copy` (also number 19 in LAUNCH_FIXES.md)
+**Fix prompt:** `npx launch-doctor prompt 18 --copy` (also number 18 in LAUNCH_FIXES.md)
 
-### 20. Your site icon is still the Vite logo
+### 19. Your site icon is still the Vite logo
 
 **Where:** `index.html:4` · **Rule:** `default-favicon` · **Id:** `xxxxxxxx`
 
@@ -373,9 +353,9 @@ Launch Doctor 0.0.0, 2026-01-01. Not ready to launch: fix 7 critical issues firs
 
 **False alarm?** A file with the default name but your own image may be flagged.
 
-**Fix prompt:** `npx launch-doctor prompt 20 --copy` (also number 20 in LAUNCH_FIXES.md)
+**Fix prompt:** `npx launch-doctor prompt 19 --copy` (also number 19 in LAUNCH_FIXES.md)
 
-### 21. No page description
+### 20. No page description
 
 **Where:** the whole project · **Rule:** `no-description` · **Id:** `xxxxxxxx`
 
@@ -389,9 +369,9 @@ Launch Doctor 0.0.0, 2026-01-01. Not ready to launch: fix 7 critical issues firs
 
 **False alarm?** A description set at runtime by a head manager may be missed.
 
-**Fix prompt:** `npx launch-doctor prompt 21 --copy` (also number 21 in LAUNCH_FIXES.md)
+**Fix prompt:** `npx launch-doctor prompt 20 --copy` (also number 20 in LAUNCH_FIXES.md)
 
-### 22. No preview image when your link is shared
+### 21. No preview image when your link is shared
 
 **Where:** the whole project · **Rule:** `no-social-preview` · **Id:** `xxxxxxxx`
 
@@ -405,9 +385,9 @@ Launch Doctor 0.0.0, 2026-01-01. Not ready to launch: fix 7 critical issues firs
 
 **False alarm?** An image generated at runtime \(Next.js opengraph-image\) may not be recognised.
 
-**Fix prompt:** `npx launch-doctor prompt 22 --copy` (also number 22 in LAUNCH_FIXES.md)
+**Fix prompt:** `npx launch-doctor prompt 21 --copy` (also number 21 in LAUNCH_FIXES.md)
 
-### 23. Your app calls localhost
+### 22. Your app calls localhost
 
 **Where:** `src/api.ts:1` · **Rule:** `hardcoded-localhost` · **Id:** `xxxxxxxx`
 
@@ -421,7 +401,7 @@ Launch Doctor 0.0.0, 2026-01-01. Not ready to launch: fix 7 critical issues firs
 
 **False alarm?** Code that only runs in development \(behind a NODE\_ENV check\) is fine.
 
-**Fix prompt:** `npx launch-doctor prompt 23 --copy` (also number 23 in LAUNCH_FIXES.md)
+**Fix prompt:** `npx launch-doctor prompt 22 --copy` (also number 22 in LAUNCH_FIXES.md)
 
 ## Check by hand (14)
 
