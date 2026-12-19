@@ -21,6 +21,7 @@ import {
   noteCut,
   middlewareSources,
 } from './common.js';
+import { jwtExpiry } from './jwt-expiry.js';
 import { replaySql } from './sql-replay.js';
 import { MIDDLEWARE_BLOCKS, matcherEntries } from './costs.js';
 
@@ -797,6 +798,7 @@ export const accessCheck: Check = {
     'client-only-admin-check',
     'jwt-not-verified',
     'jwt-none-algorithm',
+    'jwt-no-expiry',
     'supabase-getsession-server',
     'test-other-users-data',
     'express-unresolved',
@@ -1415,6 +1417,8 @@ export const accessCheck: Check = {
     }
     if (!out.findings.some((f) => f.id.startsWith('jwt-')) && usesTokens)
       out.passed.push('Login tokens are verified, not just decoded');
+
+    jwtExpiry(ctx, server, out);
 
     // 8. Supabase getSession() trusted on the server.
     if (usesSupabase) {
