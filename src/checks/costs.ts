@@ -69,7 +69,7 @@ function callsAI(calls: string, scope: string): boolean {
 const PY_AI =
   /^[ \t]*(?:from[ \t]+google[ \t]+import[ \t]+genai\b|(?:from|import)[ \t]+(?:google\.generativeai|google\.genai|openai|anthropic|litellm|replicate|mistralai|cohere|groq|langchain_(?:openai|anthropic|google_genai))\b)|\.generate_content\s*\(/m;
 
-const RATE_LIMIT_PACKAGES = [
+export const RATE_LIMIT_PACKAGES = [
   '@upstash/ratelimit',
   'express-rate-limit',
   'rate-limiter-flexible',
@@ -83,7 +83,7 @@ const RATE_LIMIT_PACKAGES = [
   'koa-ratelimit',
 ];
 
-const RATE_LIMIT_USAGE =
+export const RATE_LIMIT_USAGE =
   /new\s+Ratelimit\s*\(|Ratelimit\.slidingWindow\s*\(|\brateLimit\s*\(\s*\{|new\s+RateLimiter\w*\s*\(|\blimiter\.(?:limit|consume|removeTokens)\s*\(|@limiter\.limit\s*\(|\barcjet\s*\(/;
 
 /**

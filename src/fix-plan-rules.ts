@@ -160,6 +160,7 @@ export const FIX_RULES: Record<string, FixRule> = {
   // ---------- costs ----------
   'ai-in-browser': { family: 'ai-cost', kind: 'code change', effort: 'about 30 min', scope: 'file', rotate: 'first' },
   'ai-endpoint-no-auth': code('server-auth', 'about 30 min', 'file'),
+  'no-login-rate-limit': code('rate-limit', 'about 30 min', 'project'),
   'no-rate-limit': code('rate-limit', 'about 30 min', 'project'),
   'spending-limits': human('checklist', 'about 5 min'),
   'twilio-geo': human('checklist', 'about 5 min'),
