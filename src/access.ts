@@ -228,7 +228,8 @@ function routeHandlers(ctx: ProjectContext, file: SourceFile): Unit[] {
   });
 }
 
-const EXPRESS_ROUTE = /\b(?:app|router|routes|\w+Router)\.(get|post|put|patch|delete|all)\s*\(\s*(["'`])([^"'`]*)\2/g;
+const EXPRESS_ROUTE =
+  /\b(?:app|router|routes|fastify|\w+Router)\.(get|post|put|patch|delete|all)\s*\(\s*(["'`])([^"'`]*)\2/g;
 /** Route middleware that signs the caller in (passed before the handler, or with app.use). */
 const EXPRESS_AUTH_MW =
   /\b(?:\w*[aA]uth\w*|protect\w*|requireUser|requireLogin|ensureLoggedIn|isLoggedIn|loggedIn|verifyToken|verifyJwt|checkJwt|jwtCheck|requireSession|passport\.authenticate|clerkMiddleware|requireAdmin|isAdmin)\b/;
@@ -277,6 +278,24 @@ function authMounts(code: string): { path: string; at: number }[] {
   return out;
 }
 
+const FASTIFY_AUTH_HOOK_NAMES = /^["'`](?:onRequest|preParsing|preValidation|preHandler)["'`]$/;
+
+/** `addHook('onRequest', requireAuth)` and similar in this file: Fastify runs it for the routes added after it. */
+function fastifyAuthHooks(code: string): { path: string; at: number }[] {
+  const out: { path: string; at: number }[] = [];
+  for (const m of code.matchAll(/\.addHook\s*\(/g)) {
+    const open = m.index + m[0].length - 1;
+    const close = matchBracket(code, open);
+    if (close === -1) continue;
+    const [event, hook] = argsOf(code, open, close);
+    if (!event || !hook || !FASTIFY_AUTH_HOOK_NAMES.test(event.text)) continue;
+    const inline = /=>|^(?:async\s+)?function\b/.test(hook.text);
+    if (inline ? /\bjwtVerify\s*\(|\b401\b|unauthori[sz]ed/i.test(hook.text) : isAuthArgument(hook.text))
+      out.push({ path: '', at: m.index });
+  }
+  return out;
+}
+
 function expressRoutes(
   ctx: ProjectContext,
   file: SourceFile,
@@ -286,7 +305,8 @@ function expressRoutes(
   unresolved: Unresolved[],
 ): Unit[] {
   const out: Unit[] = [];
-  const mounts = authMounts(code);
+  const fastify = ctx.uses('fastify');
+  const mounts = [...authMounts(code), ...(fastify ? fastifyAuthHooks(code) : [])];
   const mounted = routers.mounts.get(file.path);
   // Express runs middleware in the order it is registered: app.use(requireAuth) only guards the routes added
   // after it. A route registered earlier in the file is not protected by it.
@@ -294,6 +314,7 @@ function expressRoutes(
   const admins = adminMounts(code);
   EXPRESS_ROUTE.lastIndex = 0;
   for (let m = EXPRESS_ROUTE.exec(code); m; m = EXPRESS_ROUTE.exec(code)) {
+    if (!fastify && m[0].startsWith('fastify.')) continue;
     const open = code.indexOf('(', m.index);
     const close = matchBracket(code, open);
     if (close === -1) continue;
@@ -368,6 +389,89 @@ function expressRoutes(
       line: ctx.lineOf(found.file, found.start),
       reachedCode: [...new Set(reached)].map((f) => ctx.codeOf(f)).join('\n'),
     });
+  }
+  out.push(...chainedRoutes(ctx, file, code, routers, isServer, unresolved));
+  return out;
+}
+
+const ROUTE_CHAIN = /\b(?:app|router|routes|\w+Router)\s*\.\s*route\s*\(\s*(["'`])([^"'`]*)\1\s*\)/g;
+const CHAIN_LINK = /^\s*\.\s*(get|post|put|patch|delete|all)\s*\(/;
+
+/** `router.route('/notes').get(list).post(requireAuth, create)`: one unit for each method in the chain. */
+function chainedRoutes(
+  ctx: ProjectContext,
+  file: SourceFile,
+  code: string,
+  routers: MountMap,
+  isServer: (f: SourceFile) => boolean,
+  unresolved: Unresolved[],
+): Unit[] {
+  const out: Unit[] = [];
+  const mounts = authMounts(code);
+  const admins = adminMounts(code);
+  const mounted = routers.mounts.get(file.path);
+  for (const route of code.matchAll(ROUTE_CHAIN)) {
+    const own = route[2]!;
+    const path = mounted ? `${mounted.prefix.replace(/\/+$/, '')}${own}` : own;
+    // Middleware given to .all() runs before the methods chained after it.
+    let shared = '';
+    let pos = route.index + route[0].length;
+    for (
+      let link = CHAIN_LINK.exec(code.slice(pos, pos + 300));
+      link;
+      link = CHAIN_LINK.exec(code.slice(pos, pos + 300))
+    ) {
+      const open = pos + link[0].length - 1;
+      const close = matchBracket(code, open);
+      if (close === -1) break;
+      pos = close + 1;
+      const args = argsOf(code, open, close);
+      const last = args.at(-1);
+      if (!last) continue;
+      const inline = /=>|^(?:async\s+)?function\b/.test(last.text);
+      if (link[1] === 'all' && !inline && args.every((x) => isAuthArgument(x.text) || isAdminArgument(x.text))) {
+        shared += ` ${args.map((x) => x.text).join(' ')}`;
+        continue;
+      }
+      const method = link[1] === 'all' ? 'ANY' : link[1]!.toUpperCase();
+      const before = `${shared} ${code.slice(open + 1, last.at)}`;
+      let source: { file: SourceFile; start: number; end: number };
+      let wrapper = '';
+      if (inline) source = { file, start: open, end: close + 1 };
+      else {
+        const handler = resolveHandler(ctx, file, last.text);
+        if (handler === 'skip') continue;
+        if (handler && !isServer(handler.found.file)) continue;
+        if (!handler) {
+          unresolved.push({ file: file.path, line: ctx.lineOf(file, open), what: `handler of ${method} ${path}` });
+          continue;
+        }
+        source = handler.found;
+        wrapper = handler.wrapper;
+      }
+      const middleware = `${before} ${wrapper}`;
+      const text = ctx.codeOf(source.file).slice(source.start, source.end);
+      const reached = [...reach(ctx, source.file, text).files, ...reach(ctx, file, before).files];
+      out.push({
+        kind: 'express',
+        name: `${method} ${path}`,
+        method,
+        urlPath: path || null,
+        params: '',
+        paramsFromCaller: false,
+        shared: '',
+        authOutside:
+          Boolean(mounted?.authed) || coveredBy(mounts, own, route.index) || EXPRESS_AUTH_MW.test(middleware),
+        adminOnly:
+          Boolean(mounted?.adminOnly) || coveredBy(admins, own, route.index) || /\b\w*[aA]dmin\w*\b/.test(middleware),
+        followed: !inline || Boolean(mounted?.authed),
+        file: source.file,
+        text,
+        start: source.start,
+        line: ctx.lineOf(source.file, source.start),
+        reachedCode: [...new Set(reached)].map((f) => ctx.codeOf(f)).join('\n'),
+      });
+    }
   }
   return out;
 }
@@ -630,6 +734,10 @@ export function findUnits(
     coveredBy(authMounts(code), path, at),
   );
   unresolved.push(...routers.unresolved);
+  // A Fastify plugin inherits the hooks of whatever registers it, and we don't follow register().
+  const hookFiles = ctx.uses('fastify')
+    ? ctx.files.filter((f) => isServer(f) && isScript(f) && fastifyAuthHooks(ctx.codeOf(f)).length > 0)
+    : [];
   for (const file of ctx.files) {
     if (!isServer(file)) continue;
     const code = ctx.codeOf(file);
@@ -641,13 +749,21 @@ export function findUnits(
       const mounted = routers.mounts.has(file.path);
       if (!FILE_USE_SERVER.test(code) && !PAGE_FILE.test(file.path) && (isRoute(file) || mounted)) {
         let express = expressRoutes(ctx, file, code, routers, isServer, unresolved);
+        // A Fastify plugin's default export registers routes; it is not a handler itself.
+        const plugin = ctx.uses('fastify') && /\bfastify\.(?:get|post|put|patch|delete|all)\s*\(/.test(code);
         // A sign-in was mounted on a router we could not follow. It may be this one, so it is not judged.
         if (routers.lostAuth && !mounted && /\bRouter\s*\(/.test(code)) {
           for (const u of express.filter((x) => !x.authOutside))
             unresolved.push({ file: u.file.path, line: u.line, what: `sign-in for ${u.name}` });
           express = express.filter((x) => x.authOutside);
         }
-        units.push(...routeHandlers(ctx, file), ...express, ...trpcProcedures(ctx, file, code));
+        if (hookFiles.some((f) => f !== file) && /\bfastify\b|FastifyInstance/i.test(code)) {
+          for (const u of express.filter((x) => !x.authOutside))
+            unresolved.push({ file: u.file.path, line: u.line, what: `sign-in for ${u.name}` });
+          express = express.filter((x) => x.authOutside);
+        }
+        const handlers = routeHandlers(ctx, file).filter((u) => !(plugin && u.name === 'DEFAULT'));
+        units.push(...handlers, ...express, ...trpcProcedures(ctx, file, code));
       }
     }
     if (!units.length) continue;
