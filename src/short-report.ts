@@ -312,6 +312,11 @@ export function renderShortReport(report: Report, opts: ShortReportOptions = {})
       `  ${dim(`${plural(counts.baseline, 'existing issue')} (baseline) not shown. Use --no-baseline to list them.`)}`,
     );
   }
+  if (report.severityChanged) {
+    lines.push(
+      `  ${dim(`Severity changed by launchdoctor.config.json for ${plural(report.severityChanged, 'finding')}`)}`,
+    );
+  }
   if (report.ignored) {
     lines.push(
       `  ${dim(`${plural(report.ignored, 'item')} hidden by .launchdoctorignore or launch-doctor-ignore comments`)}`,
@@ -320,7 +325,8 @@ export function renderShortReport(report: Report, opts: ShortReportOptions = {})
   for (const id of report.unknownIgnoreIds) {
     lines.push(`  ${dim(`Warning: "${id}" in .launchdoctorignore doesn't match any check (typo?)`)}`);
   }
-  if (also.length || counts.baseline || report.ignored || report.unknownIgnoreIds.length) lines.push('');
+  if (also.length || counts.baseline || report.severityChanged || report.ignored || report.unknownIgnoreIds.length)
+    lines.push('');
 
   // 5. What to do next
   const target = opts.target ?? '';

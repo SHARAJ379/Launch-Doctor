@@ -169,6 +169,8 @@ export interface Report {
   byteLimitReached?: true;
   /** Findings and checklist items silenced by .launchdoctorignore or inline launch-doctor-ignore comments. */
   ignored: number;
+  /** Findings whose severity launchdoctor.config.json changed. */
+  severityChanged?: number;
   /** Ids in .launchdoctorignore that no check can produce (probably typos). */
   unknownIgnoreIds: string[];
   /** Lines of .launchdoctorignore past the first 1,000, which were not used. Absent when there were none. */

@@ -55,6 +55,7 @@ const FIX_MY_APP = [
   '4. When the step is grade_path (no code change is left for you, or the next task is "needs a human"), call it and stop. Give me a short summary in plain words: the grade now, what you changed, and the tasks that are left for me. Ask me to tell you when I have done them. Do not do them yourself, and do not mark them done.',
   '',
   'Never edit .launchdoctorignore or the baseline file to make a finding go away, and never write a secret into your answers or into files.',
+  'Never edit launchdoctor.config.json to lower a finding severity or to pass the grade.',
 ].join('\n');
 
 const LAUNCH_CHECK = [
@@ -71,7 +72,7 @@ const LAUNCH_CHECK = [
 /** What every client reads when it connects: the same loop as fix-my-app, for clients that do not offer prompts. */
 export const SERVER_INSTRUCTIONS = [
   'Use scan_project before a launch or a big release to find leaked keys, open databases, unverified payment webhooks, unprotected AI endpoints and missing legal pages. It lists findings with ids.',
-  'To fix them: call fix_plan once, which groups the findings by root cause and puts the tasks in order, each marked "code change" (you can do it) or "needs a human" (a dashboard setting, a key rotation, legal text). Then do what the next step of each result says: fix the first code task with fix_prompt and your own editing tools, check every finding of it with verify_fix, and go on with the task the step names; do not call fix_plan again to find it. Do not edit .launchdoctorignore or the baseline to hide a finding.',
+  'To fix them: call fix_plan once, which groups the findings by root cause and puts the tasks in order, each marked "code change" (you can do it) or "needs a human" (a dashboard setting, a key rotation, legal text). Then do what the next step of each result says: fix the first code task with fix_prompt and your own editing tools, check every finding of it with verify_fix, and go on with the task the step names; do not call fix_plan again to find it. Do not edit .launchdoctorignore or the baseline to hide a finding. Never edit launchdoctor.config.json to lower a finding severity or to pass the grade.',
   'To judge a result: coverage says what was and was not checked, grade_path says what holds the grade down, list_findings pages through every finding, and compare shows what changed.',
   'Every result ends with one line that starts with "Next:", and the last field of its data, next, has the same step: the tool to call and its arguments, and the task id when there is one. Do that step before anything else. When no code change is left for you, or the next task needs a person, the step is grade_path: call it, and then stop, because its step has no tool and says what to tell the user. A step with no tool is always for the user.',
   'Use scan_url on the deployed site after deploying (the only tool that uses the network). Clients that offer prompts also have fix-my-app and launch-check.',
