@@ -6,12 +6,12 @@
     "url": "https://github.com/SHARAJ379/Launch-Doctor",
     "source": "github"
   },
-  "version": "0.4.17",
+  "version": "0.4.18",
   "packages": [
     {
       "registryType": "npm",
       "identifier": "launch-doctor",
-      "version": "0.4.17",
+      "version": "0.4.18",
       "runtimeHint": "npx",
       "runtimeArguments": [
         {

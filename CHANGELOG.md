@@ -7,6 +7,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.18] - 2026-12-19
+
+A release about Fastify and chained Express routes, and JWT mistakes. A project that passed with 0.4.17 can now fail `--ci`.
+
+### If you used 0.4.17
+
+- **New findings can appear, so `--ci` can fail a run that passed before:** writes without sign-in on Fastify or `router.route(...)` routes, and unsigned JWTs accepted through `UnsecuredJWT.decode` or a constant.
+- **`jwt-no-expiry` is a new warning.** A warning fails `--ci` only with `--fail-on warning`. Ignore it for tokens that are meant to be permanent.
+- If you installed hooks, run `npx launch-doctor@0.4.18 init --hooks --upgrade`. Hooks you already have keep the old version until you do.
+
+### Added
+- Fastify routes registered as `fastify.post(...)` are checked for sign-in, including `preHandler` and `addHook`.
+- New warning `jwt-no-expiry`: tokens signed with no expiry time, or verified with `ignoreExpiration: true`.
+
+### Changed
+- Chained Express routes such as `router.route('/notes').post(...)` are checked for sign-in.
+- `jwt-none-algorithm` catches jose's `UnsecuredJWT.decode` and an algorithm list kept in a constant.
+- The demo's Stripe key now sits in `.cursor/mcp.json`, to show that keys in AI tool settings files are found.
+
+### Documentation
+- How `.launchdoctorignore` works, and how to read the A to F grade (`docs/grades.md`).
+
 ## [0.4.17] - 2026-12-17
 
 A release about cases that got an A and should not have. A project that passed with 0.4.16 can now fail `--ci`.
@@ -564,7 +586,11 @@ First release.
 - `.launchdoctorignore` for silencing findings by id or skipping paths.
 - Support for JavaScript / TypeScript and Python projects.
 
-[Unreleased]: https://github.com/SHARAJ379/Launch-Doctor/compare/v0.4.14...HEAD
+[Unreleased]: https://github.com/SHARAJ379/Launch-Doctor/compare/v0.4.18...HEAD
+[0.4.18]: https://github.com/SHARAJ379/Launch-Doctor/compare/v0.4.17...v0.4.18
+[0.4.17]: https://github.com/SHARAJ379/Launch-Doctor/compare/v0.4.16...v0.4.17
+[0.4.16]: https://github.com/SHARAJ379/Launch-Doctor/compare/v0.4.15...v0.4.16
+[0.4.15]: https://github.com/SHARAJ379/Launch-Doctor/compare/v0.4.14...v0.4.15
 [0.4.14]: https://github.com/SHARAJ379/Launch-Doctor/compare/v0.4.13...v0.4.14
 [0.4.13]: https://github.com/SHARAJ379/Launch-Doctor/compare/v0.4.12...v0.4.13
 [0.4.12]: https://github.com/SHARAJ379/Launch-Doctor/compare/v0.4.11...v0.4.12
