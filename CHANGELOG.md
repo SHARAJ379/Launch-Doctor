@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- `launchdoctor.config.json` can change the severity of a finding by path. The report says how many were changed, and `--config-from` reads the file from the ref.
+
 ## [0.4.17] - 2026-12-17
 
 A release about cases that got an A and should not have. A project that passed with 0.4.16 can now fail `--ci`.

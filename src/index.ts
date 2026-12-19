@@ -10,6 +10,7 @@ import {
   lineContext,
   readBaseline,
 } from './baseline.js';
+import { applyOverrides, readOverrides } from './config.js';
 import { accessCheck } from './checks/access.js';
 import { costsCheck } from './checks/costs.js';
 import { databaseCheck } from './checks/database.js';
@@ -115,6 +116,10 @@ export async function runDoctor(root: string, options: Options = {}): Promise<Re
   const ctx = new ProjectContext(root, options);
   const categories: CategoryResult[] = [];
   let ignored = 0;
+  const knownIds = new Set([...CHECKS.flatMap((c) => c.ids), ...DEPENDENCY_IDS]);
+  // Read before any check runs, so a config that can't be applied stops the scan at once.
+  const overrides = readOverrides(ctx.root, options.configFrom, knownIds);
+  let severityChanged = 0;
   /** Findings that an ignore file or comment hid, kept only to report their refs (Options.reportSilenced). */
   const silenced: Finding[] = [];
 
@@ -204,6 +209,11 @@ export async function runDoctor(root: string, options: Options = {}): Promise<Re
       };
       ignored += before - out.findings.length - out.manual.length;
     }
+    if (overrides.length) {
+      const applied = applyOverrides(out.findings, overrides);
+      out = { ...out, findings: applied.findings };
+      severityChanged += applied.changed;
+    }
     const score = out.applicable && !unchecked ? scoreCategory(out) : null;
     categories.push({
       ...out,
@@ -230,6 +240,11 @@ export async function runDoctor(root: string, options: Options = {}): Promise<Re
     const failed = out.manual.some((m) => m.id === 'dependencies-not-checked');
     if (ctx.ignoredIds.size) out = { ...out, findings: out.findings.filter((f) => !ctx.ignoredIds.has(f.id)) };
     const unchecked = out.applicable && (failed || (!out.findings.length && !out.passed.length));
+    if (overrides.length) {
+      const applied = applyOverrides(out.findings, overrides);
+      out = { ...out, findings: applied.findings };
+      severityChanged += applied.changed;
+    }
     const score = out.applicable && !unchecked ? scoreCategory(out) : null;
     categories.push({
       ...out,
@@ -283,7 +298,6 @@ export async function runDoctor(root: string, options: Options = {}): Promise<Re
   const summary = overall(categories);
   if (notRead.length && summary.verdict === CLEAN_VERDICT) summary.verdict = NOT_ALL_READ_VERDICT;
   const ungraded = !options.onlyFiles && !categories.some((c) => c.score !== null) && !summary.counts.critical;
-  const knownIds = new Set([...CHECKS.flatMap((c) => c.ids), ...DEPENDENCY_IDS]);
   const unknownIgnoreIds = [...ctx.ignoredIds].filter((id) => !knownIds.has(id)).sort();
   const gitSkipped = options.useGit === false ? null : gitMissingReason(ctx.root);
   const report: Report = {
@@ -299,6 +313,7 @@ export async function runDoctor(root: string, options: Options = {}): Promise<Re
     ...(gitSkipped ? { gitSkipped } : {}),
     ignored,
     unknownIgnoreIds,
+    ...(severityChanged ? { severityChanged } : {}),
     ...(ctx.ignoreLinesSkipped ? { ignoreLinesSkipped: ctx.ignoreLinesSkipped } : {}),
     ...(ctx.nestedRepos.length ? { nestedRepos: ctx.nestedRepos } : {}),
     ...(notRead.length ? { notRead } : {}),

@@ -189,6 +189,12 @@ export function renderReport(
     lines.push('');
   }
 
+  if (report.severityChanged) {
+    lines.push(
+      `  ${dim(`Severity changed by launchdoctor.config.json for ${plural(report.severityChanged, 'finding')}`)}`,
+      '',
+    );
+  }
   if (report.ignored) {
     lines.push(
       `  ${dim(`${plural(report.ignored, 'item')} hidden by .launchdoctorignore or launch-doctor-ignore comments`)}`,

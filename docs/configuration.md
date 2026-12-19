@@ -3,6 +3,26 @@
 Part of the [Launch Doctor](../README.md) documentation.
 
 
+## Severity by path
+
+`launchdoctor.config.json` in the project folder can change how severe a finding is in some files:
+
+```json
+{
+  "overrides": [
+    { "paths": ["scripts/**", "tools/"], "rules": { "hardcoded-localhost": { "severity": "critical" } } }
+  ]
+}
+```
+
+- `paths` are read like the path lines of `.launchdoctorignore`.
+- `severity` is `"critical"` or `"warning"`. It changes the grade and what `--ci` fails on. To hide a finding instead, use `.launchdoctorignore`.
+- When two overrides match, the later one wins.
+- Findings about the whole project have no file, so they keep their severity.
+- The terminal report and `--json` say how many findings were changed.
+- With `--config-from <ref>` the file is read from that ref, so a pull request cannot lower its own severities. The GitHub Action does this on pull requests.
+- A file that cannot be applied as written (bad JSON, an unknown key or finding id) stops the scan with a message.
+
 ## `.launchdoctorignore`
 
 One entry per line. Run `npx launch-doctor init` to generate a starter template.
