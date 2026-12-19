@@ -76,7 +76,6 @@ export function createDemoProject(): string {
   const openaiKey = fakeKey(['sk', 'proj', ''].join('-'), 40, 3);
   const stripeKey = fakeKey(['sk', 'live', ''].join('_'), 28, 7);
 
-
   const files: Record<string, string> = {
     '.cursor/mcp.json': JSON.stringify(
       { mcpServers: { stripe: { command: 'npx', env: { STRIPE_SECRET_KEY: stripeKey } } } },
